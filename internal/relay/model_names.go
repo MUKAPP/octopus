@@ -111,7 +111,7 @@ func (ra *relayAttempt) recordResponseModelName(data []byte, streaming bool) {
 		ra.modelNamesMu.Unlock()
 		return
 	}
-	name := extractResponseModelName(data, ra.channel.Type, streaming)
+	name := extractResponseModelName(data, ra.outboundFormat(), streaming)
 	if name == "" {
 		ra.modelNamesMu.Unlock()
 		return

@@ -515,7 +515,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		}
 
 		// 适配器准备完成后才占用探针，避免构造失败留下无人完成的 HalfOpen。
-		outAdapter, err := newOutbound(channel.Type, r.internalRequest, channel.GetBaseUrl(), usedKey.ChannelKey)
+		outAdapter, err := newOutbound(channel.Type, r.internalRequest, item.ModelName, channel.GetBaseUrl(), usedKey.ChannelKey)
 		if err != nil {
 			start := len(r.iter.Attempts())
 			r.iter.Skip(channel.ID, usedKey.ID, channel.Name, err.Error())
@@ -1096,17 +1096,18 @@ func (m *relayPipelineMiddleware) OnOutboundRawRequest(ctx context.Context, requ
 		request.Headers.Set("User-Agent", userAgent)
 	}
 	m.attempt.applyChannelRequestOptions(request)
+	outboundFormat := m.attempt.outboundFormat()
 	if m.attempt.channel != nil && m.attempt.internalRequest != nil {
 		thinkingEnabled := m.attempt.internalRequest.ReasoningEffort != "none"
 		if _, err := ensureDeepSeekChatReasoningContent(
 			request,
-			m.attempt.channel.Type,
+			outboundFormat,
 			thinkingEnabled,
 		); err != nil {
 			log.Warnf("failed to preserve DeepSeek reasoning_content: %v", err)
 		}
 	}
-	m.attempt.recordUpstreamModelName(extractUpstreamModelName(request, m.attempt.channel.Type))
+	m.attempt.recordUpstreamModelName(extractUpstreamModelName(request, outboundFormat))
 	return request, nil
 }
 

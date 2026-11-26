@@ -932,6 +932,10 @@
                     "label": "New API",
                     "description": "Unified API compatible with multiple model providers"
                 },
+                "anyrouter": {
+                    "label": "AnyRouter",
+                    "description": "Auto-routes Responses, Anthropic, and Gemini protocols by model name"
+                },
                 "openai": {
                     "label": "OpenAI",
                     "description": "Official OpenAI API"
@@ -1039,6 +1043,7 @@
             "typeAnthropic": "Anthropic",
             "typeGemini": "Gemini",
             "typeVolcengine": "Volcengine",
+            "typeAnyRouter": "AnyRouter",
             "autoSync": "Auto Sync",
             "rateMultiplier": "Rate Multiplier",
             "rateAutoSynced": "Rate automatically synced",

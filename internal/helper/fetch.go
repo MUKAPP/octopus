@@ -74,6 +74,8 @@ func FetchModels(ctx context.Context, request model.Channel) ([]string, error) {
 		fetchModel, err = fetchAnthropicModels(client, ctx, request)
 	case llm.APIFormatGeminiContents:
 		fetchModel, err = fetchGeminiModels(client, ctx, request)
+	case model.ChannelTypeAnyRouter:
+		fetchModel, err = fetchOpenAIModels(client, ctx, request)
 	default:
 		fetchModel, err = fetchOpenAIModels(client, ctx, request)
 	}

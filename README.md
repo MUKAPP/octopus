@@ -293,6 +293,7 @@ The program automatically appends API paths based on channel type. You only need
 | OpenAI Images | `/images/generations`, `/images/edits`, `/images/variations` | `https://api.openai.com/v1` | `https://api.openai.com/v1/images/generations` |
 | Anthropic | `/messages` | `https://api.anthropic.com/v1` | `https://api.anthropic.com/v1/messages` |
 | Gemini | `/models/:model:generateContent` | `https://generativelanguage.googleapis.com/v1beta` | `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent` |
+| AnyRouter | Auto-routed by model (`*-cc-format` / `claude-*` → `/v1/messages`, `gemini-*` → `/v1beta/models/:model:generateContent`, others → `/v1/responses`; models list via `/v1/models`) | `https://anyrouter.top` | `https://anyrouter.top/v1/responses`, `https://anyrouter.top/v1/messages`, `https://anyrouter.top/v1beta/models/gemini-4-neon:generateContent` |
 
 > 💡 **Tip**: No need to include specific API endpoint paths in the Base URL - the program handles this automatically.
 

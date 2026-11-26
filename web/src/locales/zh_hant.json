@@ -932,6 +932,10 @@
                     "label": "New API",
                     "description": "兼容多種模型服務商的統一介面"
                 },
+                "anyrouter": {
+                    "label": "AnyRouter",
+                    "description": "依模型名稱自動切換 Responses / Anthropic / Gemini 協定"
+                },
                 "openai": {
                     "label": "OpenAI",
                     "description": "OpenAI 官方 API"
@@ -1039,6 +1043,7 @@
             "typeAnthropic": "Anthropic",
             "typeGemini": "Gemini",
             "typeVolcengine": "火山引擎",
+            "typeAnyRouter": "AnyRouter",
             "autoSync": "自動同步",
             "rateMultiplier": "倍率",
             "rateAutoSynced": "倍率已自動同步",

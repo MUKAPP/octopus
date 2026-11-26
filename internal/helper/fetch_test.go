@@ -69,3 +69,36 @@ func TestFetchOpenAIModelsRejectsUpstreamErrorResponse(t *testing.T) {
 		t.Fatalf("上游异常时不应返回模型，实际为：%v", models)
 	}
 }
+
+func TestFetchModelsAnyRouterUsesOpenAIEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			t.Fatalf("AnyRouter 拉取模型路径不符合预期：%s", r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer sk-anyrouter-test" {
+			t.Fatalf("Authorization 不符合预期：%s", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"claude-opus-4-7"},{"id":"gemini-4-neon"},{"id":"gpt-6-astra-cc-format"},{"id":"gpt-6.1-sol"}]}`))
+	}))
+	defer server.Close()
+
+	channel := model.Channel{
+		Type:     model.ChannelTypeAnyRouter,
+		BaseUrls: []model.BaseUrl{{URL: server.URL}},
+		Keys:     []model.ChannelKey{{Enabled: true, ChannelKey: "sk-anyrouter-test"}},
+	}
+	models, err := FetchModels(context.Background(), channel)
+	if err != nil {
+		t.Fatalf("FetchModels 失败：%v", err)
+	}
+	want := []string{"claude-opus-4-7", "gemini-4-neon", "gpt-6-astra-cc-format", "gpt-6.1-sol"}
+	if len(models) != len(want) {
+		t.Fatalf("模型数量不符合预期：got %v, want %v", models, want)
+	}
+	for i := range want {
+		if models[i] != want[i] {
+			t.Errorf("models[%d] = %q, want %q", i, models[i], want[i])
+		}
+	}
+}

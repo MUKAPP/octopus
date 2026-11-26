@@ -90,6 +90,17 @@ func (ra *relayAttempt) responseFinalized() bool {
 	return ra.streamEventWritten || ra.streamTerminated || ra.clientStreamWriteFailed
 }
 
+// outboundFormat 返回本次尝试实际生效的出站协议；多协议渠道不能直接依赖 channel.Type。
+func (ra *relayAttempt) outboundFormat() llm.APIFormat {
+	if ra.outAdapter != nil {
+		return ra.outAdapter.APIFormat()
+	}
+	if ra.channel != nil {
+		return ra.channel.Type
+	}
+	return ""
+}
+
 func (r *relayRun) beginAttemptContext() (context.Context, context.CancelFunc) {
 	r.attemptCancelMu.Lock()
 	if r.attemptCancel != nil {

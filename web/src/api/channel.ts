@@ -13,6 +13,7 @@ export enum ChannelType {
 	Gemini = "gemini/contents",
 	Volcengine = "doubao",
 	OpenAIEmbedding = "openai/embeddings",
+	AnyRouter = "anyrouter",
 }
 
 /**

@@ -312,6 +312,7 @@ export function ChannelForm({
                             <SelectItem value={String(ChannelType.Gemini)}>{t('typeGemini')}</SelectItem>
                             <SelectItem value={String(ChannelType.Volcengine)}>{t('typeVolcengine')}</SelectItem>
                             <SelectItem value={String(ChannelType.OpenAIEmbedding)}>{t('typeOpenAIEmbedding')}</SelectItem>
+                            <SelectItem value={String(ChannelType.AnyRouter)}>{t('typeAnyRouter')}</SelectItem>
                         </SelectContent>
                     </Select>
                 </div>

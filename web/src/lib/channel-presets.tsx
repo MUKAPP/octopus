@@ -34,6 +34,12 @@ export const CHANNEL_PRESETS: ChannelPreset[] = [
         Icon: NewAPIIcon,
     },
     {
+        id: 'anyrouter',
+        type: ChannelType.AnyRouter,
+        baseUrl: 'https://anyrouter.top',
+        Icon: NewAPIIcon,
+    },
+    {
         id: 'openai',
         type: ChannelType.OpenAIChat,
         baseUrl: 'https://api.openai.com',
