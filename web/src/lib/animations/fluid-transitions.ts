@@ -129,9 +129,9 @@ export const REDUCED_MOTION_ENTRANCE_VARIANTS = {
 };
 
 export const ROUTE_TITLE_VARIANTS: Variants = {
-    initial: (direction: number) => ({ y: 32 * direction, opacity: 0, filter: "blur(8px)" }),
+    initial: (direction: number) => ({ y: 14 * direction, opacity: 0, filter: "blur(6px)" }),
     animate: { y: 0, opacity: 1, filter: "blur(0px)" },
-    exit: (direction: number) => ({ y: -32 * direction, opacity: 0, filter: "blur(8px)" }),
+    exit: (direction: number) => ({ y: -14 * direction, opacity: 0, filter: "blur(6px)" }),
 };
 
 export const REDUCED_MOTION_ROUTE_TITLE_VARIANTS: Variants = {

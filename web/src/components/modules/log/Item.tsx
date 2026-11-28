@@ -764,11 +764,11 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                     {hasDebugAttempts ? (
                         <Tabs value={isRawMode ? 'raw' : 'normal'} onValueChange={(value) => setViewMode(value as 'normal' | 'raw')}>
-                            <TabsList aria-label={t('debug.viewSwitch')} className="h-auto rounded-xl bg-muted/40 p-1">
-                                <TabsTrigger value="normal" className="rounded-lg px-2.5 py-1 text-xs">
+                            <TabsList aria-label={t('debug.viewSwitch')} className="h-auto">
+                                <TabsTrigger value="normal" className="px-2.5 py-1 text-xs">
                                     {t('debug.normalView')}
                                 </TabsTrigger>
-                                <TabsTrigger value="raw" className="gap-1 rounded-lg px-2.5 py-1 text-xs [&_svg:not([class*='size-'])]:size-3.5">
+                                <TabsTrigger value="raw" className="gap-1 px-2.5 py-1 text-xs [&_svg:not([class*='size-'])]:size-3.5">
                                     <Code2 className="size-3.5 shrink-0" aria-hidden="true" />
                                     {t('debug.toggle')}
                                 </TabsTrigger>
@@ -808,12 +808,12 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                         {isMobile ? (
                             <>
                                 <Tabs value={mobileRawTab} onValueChange={(value) => setMobileRawTab(value as 'request' | 'response')} className="shrink-0">
-                                    <TabsList aria-label={t('debug.kindGroup')} className="grid h-auto w-full grid-cols-2 rounded-xl bg-muted/40 p-1">
-                                        <TabsTrigger value="request" className="gap-1.5 rounded-lg py-1.5 text-xs [&_svg:not([class*='size-'])]:size-3.5">
+                                    <TabsList aria-label={t('debug.kindGroup')} className="grid h-auto w-full grid-cols-2">
+                                        <TabsTrigger value="request" className="gap-1.5 py-1.5 text-xs [&_svg:not([class*='size-'])]:size-3.5">
                                             <ArrowUpFromLine className="size-3.5 shrink-0 text-green-500" aria-hidden="true" />
                                             {t('debug.request')}
                                         </TabsTrigger>
-                                        <TabsTrigger value="response" className="gap-1.5 rounded-lg py-1.5 text-xs [&_svg:not([class*='size-'])]:size-3.5">
+                                        <TabsTrigger value="response" className="gap-1.5 py-1.5 text-xs [&_svg:not([class*='size-'])]:size-3.5">
                                             <ArrowDownToLine className="size-3.5 shrink-0 text-purple-500" aria-hidden="true" />
                                             {t('debug.response')}
                                         </TabsTrigger>
@@ -877,14 +877,14 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                         className="flex min-h-0 flex-1 flex-col gap-2.5"
                     >
                         <Tabs value={mobileNormalTab} onValueChange={(value) => setMobileNormalTab(value as 'response' | 'request' | 'attempts')} className="shrink-0">
-                            <TabsList aria-label={t('detailTabs')} className="grid h-auto w-full grid-cols-3 rounded-xl bg-muted/40 p-1">
-                                <TabsTrigger value="response" className="rounded-lg py-1.5 text-xs">
+                            <TabsList aria-label={t('detailTabs')} className="grid h-auto w-full grid-cols-3">
+                                <TabsTrigger value="response" className="py-1.5 text-xs">
                                     {t('tabResponse')}
                                 </TabsTrigger>
-                                <TabsTrigger value="request" className="rounded-lg py-1.5 text-xs">
+                                <TabsTrigger value="request" className="py-1.5 text-xs">
                                     {t('tabRequest')}
                                 </TabsTrigger>
-                                <TabsTrigger value="attempts" className="rounded-lg py-1.5 text-xs">
+                                <TabsTrigger value="attempts" className="py-1.5 text-xs">
                                     {t('tabAttempts', { count: attempts.length })}
                                 </TabsTrigger>
                             </TabsList>

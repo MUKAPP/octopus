@@ -38,7 +38,7 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                         <span />
                     </div>
                     <Logo size={48} />
-                    <div className="relative -my-2 min-w-0 flex-1 overflow-hidden py-2">
+                    <div className="relative min-w-0 flex-1">
                         <AnimatePresence mode="popLayout" custom={direction} initial={false}>
                             <motion.div
                                 key={activeItem}
@@ -48,7 +48,7 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                                 animate="animate"
                                 exit="exit"
                                 transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutCubic }}
-                                className="flex items-center"
+                                className="flex min-w-0 max-w-full items-center"
                             >
                                 <h1 className="mt-1 truncate text-3xl font-bold">{t(activeItem)}</h1>
                             </motion.div>
