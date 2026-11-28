@@ -622,6 +622,11 @@
         },
         "log": {
             "title": "日志设置",
+            "debug": {
+                "label": "调试模式",
+                "hint": "对新请求在内存中记录每次尝试的原始上游请求与响应，可能包含对话内容。",
+                "details": "原始请求完整保存，响应最多保留前 256 KiB；全部原始报文共用当前日志内存预算，随日志一起清理，不写入数据库或备份。"
+            },
             "clear": {
                 "label": "清空历史日志",
                 "button": "清空",
@@ -806,6 +811,19 @@
             "upstreamStatus": "上游 HTTP {code}",
             "noRequestContent": "(无请求内容)",
             "noResponseContent": "(无响应内容)",
+            "debug": {
+                "toggle": "原始报文",
+                "kindGroup": "原始报文方向",
+                "request": "原始请求",
+                "response": "原始响应",
+                "liveRefreshing": "实时刷新中",
+                "noticeTitle": "原始报文说明",
+                "capturedSize": "已采集",
+                "truncated": "仅保留前 256 KiB，复制和下载也仅包含此前缀。",
+                "incomplete": "上游响应未完整读取，当前显示已采集的部分。",
+                "base64": "二进制或非 UTF-8 内容以 Base64 展示和导出。",
+                "unavailable": "该次尝试未采集原始报文，或日志已被清理。"
+            },
             "firstTokenTime": "首字时间",
             "tokens": "Token",
             "cacheTokens": "缓存",

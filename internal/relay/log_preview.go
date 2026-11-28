@@ -12,7 +12,7 @@ import (
 )
 
 // 响应正文保存上限（字节）。请求正文不做大小限制。
-const responseLogMaxBytes = 262144
+const responseLogMaxBytes = model.RelayLogResponseMaxBytes
 
 const (
 	previewFormatJSON = "json"

@@ -126,6 +126,7 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		return nil, err
 	}
 
+	debugEnabled, _ := op.SettingGetBool(dbmodel.SettingKeyDebugMode)
 	return &relayRun{
 		c:               c,
 		inAdapter:       inAdapter,
@@ -133,6 +134,7 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		internalRequest: internalRequest,
 		clientHeaders:   clientHeaders,
 		metrics: &RelayMetrics{
+			DebugEnabled:    debugEnabled,
 			ClientProtocol:  string(inboundType),
 			APIKeyID:        apiKeyID,
 			RequestModel:    internalRequest.Model,
@@ -642,9 +644,10 @@ func (ra *relayAttempt) forward() (int, error) {
 	// 浅拷贝共享 client，仅包裹当前尝试的 transport；保留原连接池、代理和 client 配置。
 	attemptClient := *httpClient
 	transport := &relayStatusTransport{
-		base:       httpClient.Transport,
-		statusCode: &ra.upstreamStatusCode,
-		protocol:   ra.outAdapter.APIFormat(),
+		base:         httpClient.Transport,
+		statusCode:   &ra.upstreamStatusCode,
+		protocol:     ra.outAdapter.APIFormat(),
+		debugAttempt: ra,
 	}
 	if ra.internalRequest.Stream != nil && *ra.internalRequest.Stream {
 		transport.captureStreamError = ra.captureUpstreamError
@@ -1111,6 +1114,9 @@ func (m *relayPipelineMiddleware) OnOutboundRawRequest(ctx context.Context, requ
 		); err != nil {
 			log.Warnf("failed to preserve DeepSeek reasoning_content: %v", err)
 		}
+	}
+	if m.attempt.metrics.DebugEnabled {
+		op.RelayLogStoreDebugRequest(m.attempt.metrics.ID, m.attempt.attemptIndex, request.Body)
 	}
 	m.attempt.recordUpstreamModelName(extractUpstreamModelName(request, outboundFormat))
 	return request, nil

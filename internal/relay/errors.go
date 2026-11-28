@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/bestruirui/octopus/internal/op"
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/httpclient"
 	"github.com/tidwall/gjson"
@@ -23,12 +24,20 @@ type relayStatusTransport struct {
 	statusCode         *atomic.Int32
 	protocol           llm.APIFormat
 	captureStreamError func(*relayUpstreamError)
+	debugAttempt       *relayAttempt
 }
 
 func (t *relayStatusTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	var debugVersion uint64
+	if attempt := t.debugAttempt; attempt != nil && attempt.metrics.DebugEnabled {
+		debugVersion = op.RelayLogStoreDebugResponseStart(attempt.metrics.ID, attempt.attemptIndex)
+	}
 	response, err := t.base.RoundTrip(request)
 	if response != nil {
 		t.statusCode.Store(int32(response.StatusCode))
+		if attempt := t.debugAttempt; err == nil && debugVersion != 0 && response.Body != nil {
+			response.Body = &relayDebugResponseBody{ReadCloser: response.Body, logID: attempt.metrics.ID, attemptIndex: attempt.attemptIndex, responseVersion: debugVersion}
+		}
 		if err == nil && t.captureStreamError != nil && response.StatusCode >= 200 && response.StatusCode < 300 && response.Body != nil {
 			response.Body = &relayStreamErrorBody{
 				ReadCloser: response.Body,

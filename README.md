@@ -282,6 +282,8 @@ Channels are the basic configuration units for connecting to LLM providers.
 
 **Upstream streaming errors:** When an upstream returns a plain JSON error object with HTTP 2xx, even if labeled as SSE, the relay captures the complete error body up to 1 MiB before stream decoding discards it. The existing error path returns the specific cause and logs the actual HTTP status instead of replacing it with an empty-response error. Normal SSE reading and cancellation, timeout, and transport-error semantics remain unchanged.
 
+**Debug logging:** Enable **Debug mode** under Settings → Log Settings (off by default) to capture each new request’s original upstream request and response bodies by channel attempt. **Raw bodies** in log details includes failed attempts and original SSE. Requests are stored in full; responses retain a 256 KiB prefix and report truncation or incomplete reads. All attempt bodies share the existing log memory budget, 100-completed-record limit, and cleanup lifecycle, and remain in memory only. Disabling the setting affects new requests; existing debug bodies are removed with their logs.
+
 **Responses streaming compatibility:** Completed function calls always include a JSON arguments string; calls without arguments finish with `"{}"`. Reasoning items are marked completed in both item completion events and the final response snapshot.
 
 **Base URL Guide:**

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { ScrollText, Trash2 } from 'lucide-react';
+import { Bug, HelpCircle, ScrollText, Trash2 } from 'lucide-react';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -13,6 +13,9 @@ import {
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
+import { SettingKey, useSettingList, useSetSetting } from '@/api/setting';
 import { useClearLogs } from '@/api/endpoints/log';
 import { toast } from '@/components/common/Toast';
 
@@ -20,6 +23,30 @@ export function SettingLog() {
     const t = useTranslations('setting');
     const tCommon = useTranslations('common');
     const clearLogs = useClearLogs();
+    const debugModeId = useId();
+    const { data: settings } = useSettingList();
+    const setSetting = useSetSetting();
+    const [debugEnabled, setDebugEnabled] = useState(false);
+
+    useEffect(() => {
+        if (!settings) return;
+        const value = settings.find((setting) => setting.key === SettingKey.DebugMode)?.value === 'true';
+        queueMicrotask(() => setDebugEnabled(value));
+    }, [settings]);
+
+    const handleDebugMode = (enabled: boolean) => {
+        const previousValue = debugEnabled;
+        setDebugEnabled(enabled);
+        setSetting.mutate({ key: SettingKey.DebugMode, value: String(enabled) }, {
+            onSuccess: () => toast.success(t('saved')),
+            onError: (error) => {
+                setDebugEnabled(previousValue);
+                toast.error(t('saveFailed'), {
+                    description: error instanceof Error ? error.message : String(error),
+                });
+            },
+        });
+    };
 
     const [isClearing, setIsClearing] = useState(false);
 
@@ -45,6 +72,43 @@ export function SettingLog() {
                 <ScrollText className="h-5 w-5" />
                 {t('log.title')}
             </h2>
+
+            {/* 调试模式 */}
+            <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 flex flex-col gap-1">
+                    <div className="flex items-center gap-3">
+                        <Bug className="h-5 w-5 shrink-0 text-muted-foreground" />
+                        <label htmlFor={debugModeId} className="text-sm font-medium">{t('log.debug.label')}</label>
+                        <TooltipProvider>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <button
+                                        type="button"
+                                        aria-label={t('log.debug.details')}
+                                        className="-m-1 rounded-md p-1 text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                    >
+                                        <HelpCircle className="size-4 cursor-help" />
+                                    </button>
+                                </TooltipTrigger>
+                                <TooltipContent className="max-w-xs">
+                                    {t('log.debug.details')}
+                                </TooltipContent>
+                            </Tooltip>
+                        </TooltipProvider>
+                    </div>
+                    <p id={`${debugModeId}-hint`} className="ml-8 text-xs leading-relaxed text-muted-foreground">
+                        {t('log.debug.hint')}
+                    </p>
+                </div>
+                <Switch
+                    id={debugModeId}
+                    checked={debugEnabled}
+                    onCheckedChange={handleDebugMode}
+                    disabled={!settings || setSetting.isPending}
+                    aria-describedby={`${debugModeId}-hint`}
+                    className="mt-0.5 shrink-0"
+                />
+            </div>
 
             {/* 清空历史日志 */}
             <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">

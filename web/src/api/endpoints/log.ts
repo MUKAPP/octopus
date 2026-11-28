@@ -30,6 +30,7 @@ export interface LogContentPreview {
 
 /** 概览流发送的单条日志（正文和尝试详情可能按需补充）。 */
 export interface RelayLogOverview {
+    debug_enabled?: boolean;
     id: number;
     state: RequestState;
     started_at: string;
@@ -223,6 +224,7 @@ export function normalizeRelayLog(value: RelayLog | RelayLogOverview | unknown):
             use_time: duration,
             duration_observed_at_ms: state === 'running' || state === 'committed' ? performance.now() : undefined,
             cost: numberValue(record.total_cost ?? record.cost),
+            debug_enabled: boolValue(record.debug_enabled),
             request_content: stringValue(record.request_content ?? record.request_body),
             response_content: stringValue(record.response_content ?? record.response_body),
             response_content_preview: normalizeContentPreview(record.response_content_preview),
@@ -302,6 +304,7 @@ function normalizeAttemptsForLogState(attempts: ChannelAttempt[] | undefined, st
  * 日志数据
  */
 export interface RelayLog {
+    debug_enabled?: boolean;
     id: number;
     time: number;                // 时间戳
     request_model_name: string;  // 请求模型名称
@@ -527,6 +530,27 @@ export function useLogResponseBody(id: number, startedAt: string | undefined, en
         queryFn: async () => normalizeLogBody(await apiRequest<unknown>(`/api/v1/log/${id}/response-body`)),
         enabled,
         staleTime: Infinity,
+    });
+}
+
+export interface RelayLogDebugBody {
+    content: string;
+    encoding: 'utf-8' | 'base64';
+    truncated: boolean;
+    complete: boolean;
+    captured_bytes: number;
+    stored_bytes: number;
+}
+
+export function useLogDebugBody(id: number, startedAt: string | undefined, attemptIndex: number, kind: 'request' | 'response', running: boolean, enabled: boolean) {
+    return useQuery({
+        queryKey: ['logs', id, startedAt ?? '', 'debug-body', attemptIndex, kind, running],
+        queryFn: () => apiRequest<RelayLogDebugBody>(`/api/v1/log/${id}/${attemptIndex}/debug-body?kind=${kind}`),
+        enabled,
+        refetchInterval: enabled && running && kind === 'response' ? 2000 : false,
+        staleTime: running && kind === 'response' ? 0 : Infinity,
+        gcTime: 0,
+        retry: false,
     });
 }
 

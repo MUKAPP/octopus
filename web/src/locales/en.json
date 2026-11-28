@@ -622,6 +622,11 @@
         },
         "log": {
             "title": "Log Settings",
+            "debug": {
+                "label": "Debug mode",
+                "hint": "Keep each attempt's raw upstream request and response in memory for new requests. Content may include conversations.",
+                "details": "Requests are stored in full and responses keep up to the first 256 KiB. All raw bodies share the current log memory budget, are cleared with the log, and are not written to the database or backups."
+            },
             "clear": {
                 "label": "Clear History Logs",
                 "button": "Clear",
@@ -806,6 +811,19 @@
             "upstreamStatus": "Upstream HTTP {code}",
             "noRequestContent": "(No request content)",
             "noResponseContent": "(No response content)",
+            "debug": {
+                "toggle": "Raw bodies",
+                "kindGroup": "Raw body direction",
+                "request": "Raw request",
+                "response": "Raw response",
+                "liveRefreshing": "Live refreshing",
+                "noticeTitle": "Raw body notice",
+                "capturedSize": "Captured",
+                "truncated": "Only the first 256 KiB was retained. Copy and download include this prefix.",
+                "incomplete": "The upstream response was not fully read; only captured bytes are shown.",
+                "base64": "Binary or non-UTF-8 bytes are shown and exported as Base64.",
+                "unavailable": "No raw body was captured for this attempt, or the log has been cleared."
+            },
             "firstTokenTime": "First Token Time",
             "tokens": "tokens",
             "cacheTokens": "Cache",

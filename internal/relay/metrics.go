@@ -17,6 +17,7 @@ import (
 
 // RelayMetrics 负责最终的日志收集与持久化
 type RelayMetrics struct {
+	DebugEnabled bool
 	ID           int64 // Snowflake ID，进行中请求与最终日志共用
 	APIKeyID     int
 	APIKeyName   string
@@ -176,6 +177,7 @@ func finalChannel(attempts []model.ChannelAttempt) (int, string, float64) {
 func (m *RelayMetrics) buildRelayLog(err error, duration time.Duration, attempts []model.ChannelAttempt, channelID int, channelName string, rateMultiplier float64, apiKeyName string) model.RelayLog {
 	cachedTokens := int(m.CachedTokens)
 	relayLog := model.RelayLog{
+		DebugEnabled:       m.DebugEnabled,
 		ID:                 m.ID,
 		Time:               m.StartTime.Unix(),
 		RequestModelName:   m.RequestModel,

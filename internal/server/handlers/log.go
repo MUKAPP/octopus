@@ -47,6 +47,10 @@ func init() {
 		AddRoute(
 			router.NewRoute("/:request_id/:attempt_index/stop", http.MethodPost).
 				Handle(stopAttempt),
+		).
+		AddRoute(
+			router.NewRoute("/:request_id/:attempt_index/debug-body", http.MethodGet).
+				Handle(debugBody),
 		)
 
 	router.NewGroupRouter("/api/v1/log").
@@ -149,6 +153,26 @@ func responseBody(c *gin.Context) {
 		response["preview"] = body.Preview
 	}
 	resp.Success(c, response)
+}
+
+func debugBody(c *gin.Context) {
+	id, ok := parseRelayLogID(c)
+	if !ok {
+		return
+	}
+	attemptIndex, err := strconv.Atoi(c.Param("attempt_index"))
+	kind := c.Query("kind")
+	if err != nil || attemptIndex < 0 || (kind != "request" && kind != "response") {
+		resp.Error(c, http.StatusBadRequest, "invalid debug body selection")
+		return
+	}
+	body, exists := op.RelayLogStoreDebugBody(id, attemptIndex, kind == "response")
+	if !exists {
+		resp.Error(c, http.StatusNotFound, "debug body not found")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	resp.Success(c, body)
 }
 
 func logImage(c *gin.Context) {

@@ -11,6 +11,7 @@ import (
 type SettingKey string
 
 const (
+	SettingKeyDebugMode                 SettingKey = "debug_mode" // 按请求启用原始上游报文日志
 	SettingKeyProxyURL                  SettingKey = "proxy_url"
 	SettingKeyStatsSaveInterval         SettingKey = "stats_save_interval"          // 将统计信息写入数据库的周期(分钟)
 	SettingKeyModelInfoUpdateInterval   SettingKey = "model_info_update_interval"   // 模型信息更新间隔(小时)
@@ -30,6 +31,7 @@ type Setting struct {
 
 func DefaultSettings() []Setting {
 	return []Setting{
+		{Key: SettingKeyDebugMode, Value: "false"},
 		{Key: SettingKeyProxyURL, Value: ""},
 		{Key: SettingKeyStatsSaveInterval, Value: "10"},          // 默认10分钟保存一次统计信息
 		{Key: SettingKeyCORSAllowOrigins, Value: ""},             // CORS 默认不允许跨域，设置为 "*" 才允许所有来源
@@ -50,6 +52,11 @@ func (s *Setting) Validate() error {
 		_, err := strconv.Atoi(s.Value)
 		if err != nil {
 			return fmt.Errorf("model info update interval must be an integer")
+		}
+		return nil
+	case SettingKeyDebugMode:
+		if _, err := strconv.ParseBool(s.Value); err != nil {
+			return fmt.Errorf("debug mode must be a boolean")
 		}
 		return nil
 	case SettingKeyCircuitBreakerEnabled:

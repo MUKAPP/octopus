@@ -1,11 +1,12 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
-import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown } from 'lucide-react';
+import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown, Code2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { type RelayLog, type ChannelAttempt, useLogDetailStream, useLogRequestBody, useLogResponseBody, useStopAttempt } from '@/api/endpoints/log';
 import { getModelIcon } from '@/lib/model-icons';
 import { formatDuration } from './format';
 import { useLiveLogDuration } from './use-live-duration';
 import { LogBodyContent } from './Body';
+import { LogDebugBody } from './DebugBody';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { CopyIconButton } from '@/components/common/CopyButton';
@@ -328,6 +329,12 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
     const [requestExpanded, setRequestExpanded] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
     const [attemptHistoryExpanded, setAttemptHistoryExpanded] = useState(true);
     const [responseExpanded, setResponseExpanded] = useState(true);
+    const [showDebug, setShowDebug] = useState(false);
+    const [wasOpen, setWasOpen] = useState(isOpen);
+    if (wasOpen !== isOpen) {
+        setWasOpen(isOpen);
+        if (!isOpen && showDebug) setShowDebug(false);
+    }
     const isActive = log.state === 'running' || log.state === 'committed';
     const liveDuration = useLiveLogDuration(log);
 
@@ -362,6 +369,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
 
 
     const selectedAttempt = attempts.find((attempt) => getAttemptOrder(attempt) === selectedAttemptIndex) ?? finalActualAttempt ?? attempts[attempts.length - 1];
+    const canShowDebug = log.debug_enabled && selectedAttempt && selectedAttempt.status !== 'skipped' && selectedAttempt.status !== 'circuit_break';
     const selectedIsSuccessful = selectedAttempt?.status === 'success';
     const selectedIsCommitted = selectedAttempt?.status === 'running' && (detail.isCommitted || log.state === 'committed');
     const selectedIsFinalAttempt = selectedAttempt !== undefined && selectedAttempt === finalActualAttempt;
@@ -512,6 +520,22 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                             {(selectedAttempt?.status === 'failed' || selectedAttempt?.status === 'canceled') && <UpstreamStatusBadge code={selectedAttempt.upstream_status_code} />}
                             <ChevronDown className={cn("ml-auto size-4 text-muted-foreground transition-transform motion-reduce:transition-none md:hidden", responseExpanded && "rotate-180")} />
                         </button>
+                        {canShowDebug && (
+                            <button
+                                type="button"
+                                aria-pressed={showDebug}
+                                onClick={() => setShowDebug((value) => !value)}
+                                className={cn(
+                                    'flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                    showDebug
+                                        ? 'bg-primary/10 font-medium text-foreground'
+                                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                )}
+                            >
+                                <Code2 className="size-3.5 shrink-0" aria-hidden="true" />
+                                {t('debug.toggle')}
+                            </button>
+                        )}
                         {runningAttempt && <button type="button" onClick={(event) => { event.stopPropagation(); void handleStop(); }} disabled={stopAttempt.isPending} className="ml-auto flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-destructive transition-colors motion-reduce:transition-none hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50">{stopAttempt.isPending ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Square className="size-3.5" />}{t('stopAttempt')}</button>}
                     </div>
                     <div id={`response-panel-${log.id}`} className={cn("scrollbar overflow-auto md:min-h-0 md:flex-1 md:max-h-none", responseTruncated && responsePreview ? "max-h-[50dvh]" : "max-h-[30dvh]", !responseExpanded && "hidden md:block")}>
@@ -527,7 +551,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                             </div>
                             <div className="min-h-0 md:flex-1">
                                 {selectedError && <div className="relative border-b border-destructive/20 bg-destructive/5 p-3"><CopyIconButton text={selectedError} className="absolute right-2 top-2 rounded-md p-1 text-destructive/60 transition-colors hover:bg-destructive/10 hover:text-destructive" copyIconClassName="size-4" checkIconClassName="size-4" /><p className="whitespace-pre-wrap wrap-break-word pr-8 text-sm leading-relaxed text-destructive">{selectedError}</p></div>}
-                                {canShowFinalResponse ? <div className="min-h-0 md:flex-1">{responseTruncated && !responsePreview && <div className="px-3 pt-3"><Badge variant="outline" className="border-amber-500/40 text-xs text-amber-600 dark:text-amber-400">{t('truncated')}</Badge></div>}{responseLoading ? <div className="flex h-full items-center justify-center"><Loader2 className="size-5 animate-spin motion-reduce:animate-none text-muted-foreground" /></div> : responseBody.error && !responseContent && !selectedIsCommitted ? <div className="flex h-full items-center justify-center px-4 text-xs text-destructive">{t('detailUnavailable')}</div> : <LogBodyContent content={responseContent} preview={responsePreview} truncated={responseTruncated} fallbackText={selectedIsCommitted ? t('responseStreaming') : t('noResponseContent')} storedLabel={storedResponseLabel} images={responseBody.data?.images} />}</div> : selectedAttempt.status === 'running' ? <div className="flex min-h-[8rem] items-center justify-center px-4 text-xs text-muted-foreground">{t('responseStreaming')}</div> : <div className="flex min-h-[8rem] items-center justify-center px-4 text-xs text-muted-foreground">{t('noResponseContent')}</div>}
+                                {showDebug && canShowDebug ? <LogDebugBody log={log} attempt={selectedAttempt} /> : canShowFinalResponse ? <div className="min-h-0 md:flex-1">{responseTruncated && !responsePreview && <div className="px-3 pt-3"><Badge variant="outline" className="border-amber-500/40 text-xs text-amber-600 dark:text-amber-400">{t('truncated')}</Badge></div>}{responseLoading ? <div className="flex h-full items-center justify-center"><Loader2 className="size-5 animate-spin motion-reduce:animate-none text-muted-foreground" /></div> : responseBody.error && !responseContent && !selectedIsCommitted ? <div className="flex h-full items-center justify-center px-4 text-xs text-destructive">{t('detailUnavailable')}</div> : <LogBodyContent content={responseContent} preview={responsePreview} truncated={responseTruncated} fallbackText={selectedIsCommitted ? t('responseStreaming') : t('noResponseContent')} storedLabel={storedResponseLabel} images={responseBody.data?.images} />}</div> : selectedAttempt.status === 'running' ? <div className="flex min-h-[8rem] items-center justify-center px-4 text-xs text-muted-foreground">{t('responseStreaming')}</div> : <div className="flex min-h-[8rem] items-center justify-center px-4 text-xs text-muted-foreground">{t('noResponseContent')}</div>}
                             </div>
                         </div> : <div className="min-h-0 md:flex-1">
                             {log.error && <div className="relative border-b border-destructive/20 bg-destructive/5 p-3"><CopyIconButton text={log.error} className="absolute right-2 top-2 rounded-md p-1 text-destructive/60 transition-colors hover:bg-destructive/10 hover:text-destructive" copyIconClassName="size-4" checkIconClassName="size-4" /><p className="whitespace-pre-wrap wrap-break-word pr-8 text-sm leading-relaxed text-destructive">{log.error}</p></div>}

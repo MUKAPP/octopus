@@ -622,6 +622,11 @@
         },
         "log": {
             "title": "日誌設定",
+            "debug": {
+                "label": "偵錯模式",
+                "hint": "對新請求在記憶體中記錄每次嘗試的原始上游請求與回應，可能包含對話內容。",
+                "details": "原始請求完整保存，回應最多保留前 256 KiB；全部原始報文共用目前日誌記憶體預算，隨日誌一起清理，不寫入資料庫或備份。"
+            },
             "clear": {
                 "label": "清空歷史日誌",
                 "button": "清空",
@@ -806,6 +811,19 @@
             "upstreamStatus": "上游 HTTP {code}",
             "noRequestContent": "(無請求內容)",
             "noResponseContent": "(無回應內容)",
+            "debug": {
+                "toggle": "原始報文",
+                "kindGroup": "原始報文方向",
+                "request": "原始請求",
+                "response": "原始回應",
+                "liveRefreshing": "即時重新整理中",
+                "noticeTitle": "原始報文說明",
+                "capturedSize": "已擷取",
+                "truncated": "僅保留前 256 KiB，複製和下載也僅包含此前綴。",
+                "incomplete": "上游回應未完整讀取，目前顯示已擷取的部分。",
+                "base64": "二進位或非 UTF-8 內容以 Base64 顯示和匯出。",
+                "unavailable": "該次嘗試未擷取原始報文，或日誌已被清理。"
+            },
             "firstTokenTime": "首字時間",
             "tokens": "Token",
             "cacheTokens": "快取",

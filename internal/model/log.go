@@ -1,5 +1,8 @@
 package model
 
+// RelayLogResponseMaxBytes 是普通与调试响应正文共享的保存上限。
+const RelayLogResponseMaxBytes = 262144
+
 // AttemptStatus 尝试状态
 type AttemptStatus string
 
@@ -66,6 +69,7 @@ type RelayLogBody struct {
 }
 
 type RelayLog struct {
+	DebugEnabled             bool                    `json:"debug_enabled,omitempty" gorm:"-"`            // 请求开始时的调试开关快照
 	ID                       int64                   `json:"id" gorm:"primaryKey;autoIncrement:false"`    // Snowflake ID
 	Time                     int64                   `json:"time" gorm:"index:idx_relay_logs_time"`       // 时间戳（秒）
 	RequestModelName         string                  `json:"request_model_name"`                          // 请求模型名称
