@@ -385,14 +385,14 @@ html.dark,
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(5rem + var(--safe-area-bottom));
+  height: calc(3.25rem + var(--safe-area-bottom));
   z-index: 30;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
     transparent 0%,
-    color-mix(in oklch, var(--background) 42%, transparent) 45%,
-    color-mix(in oklch, var(--background) 82%, transparent) 78%,
+    color-mix(in oklch, var(--background) 45%, transparent) 48%,
+    color-mix(in oklch, var(--background) 88%, transparent) 80%,
     var(--background) 100%
   );
   transition: height 200ms var(--ease-out-emphasized);

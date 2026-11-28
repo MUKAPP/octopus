@@ -90,7 +90,7 @@ export function SettingLog() {
                                         <HelpCircle className="size-4 cursor-help" />
                                     </button>
                                 </TooltipTrigger>
-                                <TooltipContent className="max-w-xs">
+                                <TooltipContent className="max-w-[min(22rem,calc(100vw-2rem))]">
                                     {t('log.debug.details')}
                                 </TooltipContent>
                             </Tooltip>

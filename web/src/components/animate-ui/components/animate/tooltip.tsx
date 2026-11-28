@@ -51,7 +51,7 @@ function TooltipContent({
       )}
       {...props}
     >
-      <div className={cn('text-xs', innerClassName ?? 'overflow-hidden px-3 py-1.5 text-balance')}>
+      <div className={cn('text-xs', innerClassName ?? 'overflow-hidden px-3 py-1.5')}>
         <div>{children}</div>
       </div>
       <TooltipArrowPrimitive

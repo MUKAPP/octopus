@@ -36,9 +36,10 @@ export function NavBar() {
                 animate="animate"
                 onMouseLeave={() => setIsNavHovered(false)}
             >
+                {/* 24px(rounded-3xl) - 1px(border) - 12px(p-3) = 11px 同心内圆角 */}
                 <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-3 z-10 size-10 rounded-2xl bg-sidebar-primary transition-transform duration-300 ease-out motion-reduce:transition-none [transform:translateX(var(--nav-offset-x))] md:size-12 md:[transform:translateY(var(--nav-offset-y))]"
+                    className="pointer-events-none absolute left-3 top-3 z-10 size-10 rounded-[11px] bg-sidebar-primary transition-transform duration-300 ease-out motion-reduce:transition-none [transform:translateX(var(--nav-offset-x))] md:size-12 md:[transform:translateY(var(--nav-offset-y))]"
                     style={{
                         '--nav-offset-x': `${activeIndex * 2.75}rem`,
                         '--nav-offset-y': `${activeIndex * 3.75}rem`,
@@ -57,7 +58,7 @@ export function NavBar() {
                     } as CSSProperties}
                 >
                     <span
-                        className="absolute inset-0 rounded-2xl bg-sidebar-accent transition-opacity duration-300 ease-linear motion-reduce:transition-none"
+                        className="absolute inset-0 rounded-[11px] bg-sidebar-accent transition-opacity duration-300 ease-linear motion-reduce:transition-none"
                         style={{ opacity: isNavHovered ? 1 : 0 }}
                     />
                 </span>
@@ -91,7 +92,7 @@ export function NavBar() {
                                     onFocus={() => preload(route.id)}
                                     onTouchStart={() => preload(route.id)}
                                     className={cn(
-                                        "relative z-20 flex size-10 items-center justify-center rounded-2xl p-2 transition-[color,scale] duration-150 ease-linear motion-reduce:transition-none hover:z-30 [@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 md:size-12 md:p-3",
+                                        "relative z-20 flex size-10 items-center justify-center rounded-[11px] p-2 transition-[color,scale] duration-150 ease-linear motion-reduce:transition-none hover:z-30 [@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 md:size-12 md:p-3",
                                         isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground/75"
                                     )}
                                     initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.8 }}
