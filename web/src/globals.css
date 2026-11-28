@@ -380,6 +380,30 @@ html.dark,
   mask-image: linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%);
 }
 
+.mobile-bottom-fade {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(5rem + var(--safe-area-bottom));
+  z-index: 30;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in oklch, var(--background) 42%, transparent) 45%,
+    color-mix(in oklch, var(--background) 82%, transparent) 78%,
+    var(--background) 100%
+  );
+  transition: height 200ms var(--ease-out-emphasized);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-bottom-fade {
+    transition: none;
+  }
+}
+
 @utility pb-nav-clearance {
   padding-bottom: var(--nav-clearance);
 }
@@ -394,7 +418,7 @@ html.dark,
     --safe-area-right: env(safe-area-inset-right, 0px);
     --safe-area-bottom: env(safe-area-inset-bottom, 0px);
     --safe-area-left: env(safe-area-inset-left, 0px);
-    --nav-clearance: calc(6rem + var(--safe-area-bottom));
+    --nav-clearance: calc(5.5rem + var(--safe-area-bottom));
     --overlay-top: max(1rem, var(--safe-area-top));
     --overlay-right: max(1rem, var(--safe-area-right));
     --overlay-bottom: max(1rem, var(--safe-area-bottom));

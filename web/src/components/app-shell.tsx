@@ -58,6 +58,7 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                 </header>
                 {children}
             </main>
+            <div aria-hidden="true" className="mobile-bottom-fade md:hidden" />
         </motion.div>
     );
 }
