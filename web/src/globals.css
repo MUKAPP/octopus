@@ -333,6 +333,53 @@ html.dark,
   }
 }
 
+.progressive-blur-top {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    var(--background) 0%,
+    color-mix(in oklch, var(--background) 84%, transparent) 46%,
+    color-mix(in oklch, var(--background) 48%, transparent) 76%,
+    transparent 100%
+  );
+}
+
+.progressive-blur-top > span {
+  position: absolute;
+  inset: 0;
+}
+
+.progressive-blur-top > span:nth-child(1) {
+  -webkit-backdrop-filter: blur(1px);
+  backdrop-filter: blur(1px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%);
+}
+
+.progressive-blur-top > span:nth-child(2) {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 64%, transparent 90%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 64%, transparent 90%);
+}
+
+.progressive-blur-top > span:nth-child(3) {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 48%, transparent 78%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 48%, transparent 78%);
+}
+
+.progressive-blur-top > span:nth-child(4) {
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%);
+}
+
 @utility pb-nav-clearance {
   padding-bottom: var(--nav-clearance);
 }

@@ -30,7 +30,13 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
         >
             <NavBar />
             <main className="flex min-h-dvh w-full min-w-0 flex-1 flex-col">
-                <header className="sticky top-0 z-30 -ml-[calc(0.75rem+var(--safe-area-left))] -mr-[calc(0.75rem+var(--safe-area-right))] flex flex-none items-center gap-x-2 bg-background/85 pl-[calc(1.25rem+var(--safe-area-left))] pr-[calc(1.25rem+var(--safe-area-right))] pt-[calc(0.75rem+var(--safe-area-top))] pb-3 backdrop-blur-md md:-mx-3 md:px-5 md:pt-[calc(1.5rem+var(--safe-area-top))] md:pb-6">
+                <header className="sticky top-0 z-30 -ml-[calc(0.75rem+var(--safe-area-left))] -mr-[calc(0.75rem+var(--safe-area-right))] flex flex-none items-center gap-x-2 pl-[calc(1.25rem+var(--safe-area-left))] pr-[calc(1.25rem+var(--safe-area-right))] pt-[calc(0.75rem+var(--safe-area-top))] pb-4 md:-mx-3 md:px-5 md:pt-[calc(1.5rem+var(--safe-area-top))] md:pb-6">
+                    <div aria-hidden="true" className="progressive-blur-top">
+                        <span />
+                        <span />
+                        <span />
+                        <span />
+                    </div>
                     <Logo size={48} />
                     <div className="relative min-w-0 flex-1 overflow-hidden">
                         <AnimatePresence mode="popLayout" custom={direction} initial={false}>
