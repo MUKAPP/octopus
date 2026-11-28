@@ -38,7 +38,7 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                         <span />
                     </div>
                     <Logo size={48} />
-                    <div className="relative min-w-0 flex-1 overflow-hidden">
+                    <div className="relative -my-2 min-w-0 flex-1 overflow-hidden py-2">
                         <AnimatePresence mode="popLayout" custom={direction} initial={false}>
                             <motion.div
                                 key={activeItem}

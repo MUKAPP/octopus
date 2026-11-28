@@ -82,17 +82,27 @@ export function Activity() {
     const checkScroll = useCallback(() => {
         if (!scrollRef.current) return;
         const { scrollLeft, scrollWidth, clientWidth } = scrollRef.current;
-        const isStart = scrollLeft <= 1;
-        const isEnd = Math.abs(scrollWidth - clientWidth - scrollLeft) <= 1;
-
-        if (isStart && isEnd) {
+        const maxScroll = Math.max(0, scrollWidth - clientWidth);
+        if (maxScroll <= 1) {
             setMaskImage('none');
-        } else if (isStart) {
-            setMaskImage('linear-gradient(to left, transparent, rgba(0,0,0,0) 10px, black 40px)');
-        } else if (isEnd) {
-            setMaskImage('linear-gradient(to right, transparent, rgba(0,0,0,0) 10px,black 40px)');
+            return;
+        }
+        const leftOverflow = Math.max(0, scrollLeft);
+        const rightOverflow = Math.max(0, maxScroll - scrollLeft);
+        // 渐出宽度随该侧已卷出距离平滑增长，不再做生硬阶跃或透明段截断。
+        const maxFade = 44;
+        const rampDistance = 48;
+        const leftFade = leftOverflow <= 1 ? 0 : Math.min(maxFade, (leftOverflow / rampDistance) * maxFade);
+        const rightFade = rightOverflow <= 1 ? 0 : Math.min(maxFade, (rightOverflow / rampDistance) * maxFade);
+
+        if (leftFade <= 0 && rightFade <= 0) {
+            setMaskImage('none');
+        } else if (leftFade <= 0) {
+            setMaskImage(`linear-gradient(to right, black 0px, black calc(100% - ${rightFade.toFixed(1)}px), transparent 100%)`);
+        } else if (rightFade <= 0) {
+            setMaskImage(`linear-gradient(to right, transparent 0px, black ${leftFade.toFixed(1)}px, black 100%)`);
         } else {
-            setMaskImage('linear-gradient(to right, transparent, rgba(0,0,0,0) 10px, black 40px, black calc(100% - 40px),  rgba(0,0,0,0) calc(100% - 10px), transparent)');
+            setMaskImage(`linear-gradient(to right, transparent 0px, black ${leftFade.toFixed(1)}px, black calc(100% - ${rightFade.toFixed(1)}px), transparent 100%)`);
         }
     }, []);
 
@@ -156,7 +166,7 @@ export function Activity() {
             <div
                 ref={scrollRef}
                 onScroll={checkScroll}
-                className="overflow-x-auto scrollbar px-4 pb-4 pt-3"
+                className="overflow-x-auto scrollbar mx-4 pb-4 pt-3"
                 style={{ maskImage, WebkitMaskImage: maskImage }}
             >
                 {isLoading && !hasData ? (
