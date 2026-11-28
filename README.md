@@ -280,6 +280,8 @@ Channels are the basic configuration units for connecting to LLM providers.
 
 **Key selection and recovery:** Channels retain the group's scheduling order. Within each channel, enabled, non-empty keys outside the five-minute 429 cooldown are tried in ascending accumulated cost order; retryable failures continue to the next key or channel. Once normal candidates are exhausted, a second pass may retry previously deferred keys and circuits even before their cooldown expires. This also lets a single-key channel recover on the next request. Each channel/key/upstream-model combination is forwarded at most once per request; disabled keys and circuits with an active half-open probe remain excluded. Failed probes retain the circuit's backoff history; successful probes reset it. A finalized response stops further retries.
 
+**Upstream streaming errors:** When an upstream returns a plain JSON error object with HTTP 2xx, even if labeled as SSE, the relay captures the complete error body up to 1 MiB before stream decoding discards it. The existing error path returns the specific cause and logs the actual HTTP status instead of replacing it with an empty-response error. Normal SSE reading and cancellation, timeout, and transport-error semantics remain unchanged.
+
 **Responses streaming compatibility:** Completed function calls always include a JSON arguments string; calls without arguments finish with `"{}"`. Reasoning items are marked completed in both item completion events and the final response snapshot.
 
 **Base URL Guide:**

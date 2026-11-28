@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -16,20 +17,76 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-// relayStatusTransport 只观察当前尝试的真实 HTTP 响应，不读取正文或改变原 transport 的行为。
+// relayStatusTransport 记录真实 HTTP 状态，并在流解码器丢弃普通 JSON 正文前捕获上游错误。
 type relayStatusTransport struct {
-	base       http.RoundTripper
-	statusCode *atomic.Int32
+	base               http.RoundTripper
+	statusCode         *atomic.Int32
+	protocol           llm.APIFormat
+	captureStreamError func(*relayUpstreamError)
 }
 
 func (t *relayStatusTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	response, err := t.base.RoundTrip(request)
 	if response != nil {
 		t.statusCode.Store(int32(response.StatusCode))
+		if err == nil && t.captureStreamError != nil && response.StatusCode >= 200 && response.StatusCode < 300 && response.Body != nil {
+			response.Body = &relayStreamErrorBody{
+				ReadCloser: response.Body,
+				source: relayUpstreamError{
+					protocol:   t.protocol,
+					statusCode: response.StatusCode,
+					headers:    response.Header,
+					stream:     true,
+				},
+				captureError: t.captureStreamError,
+			}
+		}
 	} else if err != nil {
 		t.statusCode.Store(0)
 	}
 	return response, err
+}
+
+// relayStreamErrorBody 随正常读取有界观察 JSON 错误，不预读或改写交给解码器的字节。
+// 部分提供商以 HTTP 200 返回 JSON 错误，甚至仍标为 SSE；SSE 解码器会忽略这些正文。
+type relayStreamErrorBody struct {
+	io.ReadCloser
+	source       relayUpstreamError
+	captureError func(*relayUpstreamError)
+	done         bool
+}
+
+func (b *relayStreamErrorBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.done {
+		return n, err
+	}
+	chunk := p[:n]
+	if len(b.source.body) == 0 {
+		chunk = bytes.TrimLeft(chunk, " \t\r\n")
+		if len(chunk) > 0 && chunk[0] != '{' {
+			b.done = true
+			return n, err
+		}
+	}
+	if len(b.source.body)+len(chunk) > httpclient.MaxErrorBodySize {
+		b.done = true
+		b.source.body = nil
+		return n, err
+	}
+	b.source.body = append(b.source.body, chunk...)
+	if err != nil {
+		b.done = true
+		if errors.Is(err, io.EOF) {
+			if detail, explicit := decodeRelayErrorDetail(b.source.body, b.source.headers, ""); explicit {
+				b.source.detail = detail
+				b.captureError(&b.source)
+				return n, &b.source
+			}
+		}
+		b.source.body = nil
+	}
+	return n, err
 }
 
 // relayUpstreamError 保存不可变的上游错误事实；正文和 headers 引用已读取完成的输入。

@@ -641,10 +641,15 @@ func (ra *relayAttempt) forward() (int, error) {
 	}
 	// 浅拷贝共享 client，仅包裹当前尝试的 transport；保留原连接池、代理和 client 配置。
 	attemptClient := *httpClient
-	attemptClient.Transport = &relayStatusTransport{
+	transport := &relayStatusTransport{
 		base:       httpClient.Transport,
 		statusCode: &ra.upstreamStatusCode,
+		protocol:   ra.outAdapter.APIFormat(),
 	}
+	if ra.internalRequest.Stream != nil && *ra.internalRequest.Stream {
+		transport.captureStreamError = ra.captureUpstreamError
+	}
+	attemptClient.Transport = transport
 
 	relayMiddleware := &relayPipelineMiddleware{attempt: ra}
 	process := func(processCtx context.Context) (*pipeline.Result, error) {
