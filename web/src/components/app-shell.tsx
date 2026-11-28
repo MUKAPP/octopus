@@ -26,11 +26,11 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
             initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page }}
-            className="mx-auto flex h-dvh max-w-6xl flex-col overflow-hidden pt-(--safe-area-top) pl-[calc(0.75rem+var(--safe-area-left))] pr-[calc(0.75rem+var(--safe-area-right))] md:grid md:grid-cols-[auto_1fr] md:gap-6 md:pl-[calc(1.5rem+var(--safe-area-left))] md:pr-[calc(1.5rem+var(--safe-area-right))]"
+            className="mx-auto flex min-h-dvh max-w-6xl flex-col pl-[calc(0.75rem+var(--safe-area-left))] pr-[calc(0.75rem+var(--safe-area-right))] md:grid md:grid-cols-[auto_1fr] md:gap-6 md:pl-[calc(1.5rem+var(--safe-area-left))] md:pr-[calc(1.5rem+var(--safe-area-right))]"
         >
             <NavBar />
-            <main className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
-                <header className="my-3 md:my-6 flex flex-none items-center gap-x-2 px-2">
+            <main className="flex min-h-dvh w-full min-w-0 flex-1 flex-col">
+                <header className="sticky top-0 z-30 -ml-[calc(0.75rem+var(--safe-area-left))] -mr-[calc(0.75rem+var(--safe-area-right))] flex flex-none items-center gap-x-2 bg-background/85 pl-[calc(1.25rem+var(--safe-area-left))] pr-[calc(1.25rem+var(--safe-area-right))] pt-[calc(0.75rem+var(--safe-area-top))] pb-3 backdrop-blur-md md:-mx-3 md:rounded-b-2xl md:px-5 md:pt-[calc(1.5rem+var(--safe-area-top))] md:pb-6">
                     <Logo size={48} />
                     <div className="relative min-w-0 flex-1 overflow-hidden">
                         <AnimatePresence mode="popLayout" custom={direction} initial={false}>

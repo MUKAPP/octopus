@@ -135,6 +135,13 @@ export function AppContainer() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [authLoading, isAuthenticated]);
 
+    const prevActiveItemRef = useRef(activeItem);
+    useEffect(() => {
+        if (prevActiveItemRef.current === activeItem) return;
+        prevActiveItemRef.current = activeItem;
+        window.scrollTo({ top: 0, behavior: 'instant' });
+    }, [activeItem]);
+
     // 加载状态
     const isLoading =
         authLoading ||
@@ -162,7 +169,7 @@ export function AppContainer() {
     // 主界面
     return (
         <AppShell actions={<Toolbar />}>
-            <div className="relative flex min-h-0 w-full min-w-0 flex-1 flex-col">
+            <div className="relative flex w-full min-w-0 flex-1 flex-col">
                 <AnimatePresence mode="popLayout" initial={false}>
                     <motion.div
                         key={activeItem}
@@ -171,7 +178,7 @@ export function AppContainer() {
                         animate="animate"
                         exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, filter: 'blur(6px)' }}
                         transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutCubic }}
-                        className="h-full min-h-0 w-full flex-1"
+                        className="flex w-full flex-1 flex-col origin-top"
                     >
                         <ContentLoader activeRoute={activeItem} />
                     </motion.div>

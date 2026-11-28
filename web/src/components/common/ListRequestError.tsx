@@ -37,7 +37,7 @@ export function ListRequestError({
     if (variant === 'banner') {
         return (
             <div
-                className="pointer-events-auto absolute right-4 top-4 z-10 flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-xl border border-destructive/30 bg-background/95 px-3 py-2 shadow-sm backdrop-blur-sm"
+                className="pointer-events-auto sticky top-[calc(5.25rem+var(--safe-area-top))] z-20 ml-auto mb-3 flex w-fit max-w-full items-center gap-3 rounded-xl border border-destructive/30 bg-background/95 px-3 py-2 shadow-sm backdrop-blur-sm md:top-[calc(6.75rem+var(--safe-area-top))]"
                 role="alert"
             >
                 {content}

@@ -25,11 +25,13 @@ pnpm build
 
 ## 滚动与浮层布局
 
-`src/globals.css` 在 `@layer base` 对 `*` 设置 `scrollbar-width: none`，原生滚动条默认全部隐藏；只有真实可滚动的容器显式加上 `.scrollbar`，作为由增强轨道接管的标记。`src/lib/overlay-scrollbars.ts` 与 `src/components/common/OverlayScrollbars.tsx` 在 `main.tsx` 的 Provider 下安装一次，识别所有带 `.scrollbar` 的原生滚动容器，用绝对定位的轨道覆盖原生滚动条位置，同时覆盖纵向、横向以及 `textarea`。`src/globals.css` 仍提供轨道的拇指色（由主题前景色经 `color-mix` 推导，亮/暗主题自动适配），增强本身为本地实现，未引入新依赖。
+`src/globals.css` 在 `@layer base` 对 `*` 设置 `scrollbar-width: none`，原生滚动条默认全部隐藏；只有真实可滚动的容器显式加上 `.scrollbar`，作为由增强轨道接管的标记。`src/lib/overlay-scrollbars.ts` 与 `src/components/common/OverlayScrollbars.tsx` 在 `main.tsx` 的 Provider 下安装一次，识别所有带 `.scrollbar` 的原生滚动容器（包括作为主文档视口的 `html.scrollbar`），用绝对或固定定位的轨道覆盖原生滚动条位置，同时覆盖纵向、横向以及 `textarea`。`src/globals.css` 仍提供轨道的拇指色（由主题前景色经 `color-mix` 推导，亮/暗主题自动适配），增强本身为本地实现，未引入新依赖。
+
+主界面（`AppShell`）在桌面端与移动端统一采用文档（`window`）滚动，让移动浏览器向下滚动时可以自然收起地址栏与底栏；顶部 `<header>` 保持吸顶固定（`sticky top-0` 配半透明毛玻璃底色，顶部扣除 `--safe-area-top`），桌面端侧边导航同步随文档吸顶。列表页（日志、渠道、分组、模型）通过 `VirtualizedGrid` 的 `useWindowVirtualizer` 与动态 `scrollMargin` 参与文档虚拟滚动；切换主导航时将文档滚动位置重置到顶部，背景装饰光晕改为 `position: fixed` 以免随文档高度拉扯。
 
 轨道不进入文档流、不占用布局尺寸，容器保持原有内容宽度与居中，也不需要靠预留滚动条槽位或补内边距维持对齐；容器原有的 `overflow`、`ref` / `scrollTop` / `scrollLeft` 用法不变，键盘滚动与原生 wheel、触摸滚动仍由原滚动容器处理，轨道支持真实滑块拖动与点击定位。
 
-滚动条默认隐藏；原生滚动或操作轨道时显示，最后一次滚动或结束拖动约 1 秒后自动淡出。鼠标悬停整条轨道（不只滑块）或正在拖动时持续显示，透明轨道仍保留原有点击与拖动命中区。显示与隐藏使用 160ms 的透明度过渡，支持中途反向；触摸设备不启用悬停保持，系统开启减少动态效果时取消过渡。该行为对横向、纵向和 `textarea` 一致，不改变布局与祖先透明度。
+滚动条默认隐藏；原生滚动或操作轨道时显示，最后一次滚动或结束拖动约 1 秒后自动淡出。鼠标悬停整条轨道（不只滑块）时滑块微加粗并加深颜色；无论电脑端还是触屏端，按住拖动轨道时滑块进一步加粗、切换为主题色高对比强调并显现柔和轨道底槽，触屏端适当扩大轨道边缘热区且按住滑块所在轴向范围直接跟手拖动，松手后恢复细条外观。显示与隐藏使用 160ms 的透明度过渡，支持中途反向；触摸设备不启用悬停保持，系统开启减少动态效果时取消过渡。该行为对横向、纵向和 `textarea` 一致，不改变布局与祖先透明度。
 
 新增滚动区域时：
 

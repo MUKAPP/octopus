@@ -2,13 +2,14 @@ import {
     type ReactNode,
     useCallback,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
 } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 
 const BREAKPOINTS = {
     sm: 640,
@@ -72,28 +73,62 @@ export function VirtualizedGrid<T>({
     const [containerWidth, setContainerWidth] = useState(() =>
         typeof window === 'undefined' ? 1024 : window.innerWidth
     );
+    const [scrollMargin, setScrollMargin] = useState(0);
     const containerRef = useRef<HTMLDivElement | null>(null);
     const reachEndTriggeredRef = useRef(false);
+
+    const updateMetrics = useCallback(() => {
+        const el = containerRef.current;
+        if (!el) return;
+        const nextWidth = el.clientWidth;
+        setContainerWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+        const nextMargin = Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY));
+        setScrollMargin((prev) => (prev === nextMargin ? prev : nextMargin));
+    }, []);
+
+    useLayoutEffect(() => {
+        updateMetrics();
+    }, [updateMetrics]);
 
     useEffect(() => {
         const el = containerRef.current;
         if (!el) return;
 
-        const updateWidth = () => {
-            const nextWidth = el.clientWidth;
-            setContainerWidth((prev) => (prev === nextWidth ? prev : nextWidth));
-        };
+        updateMetrics();
 
-        updateWidth();
+        const handleResize = () => updateMetrics();
+        window.addEventListener('resize', handleResize);
+        window.visualViewport?.addEventListener('resize', handleResize);
 
-        if (typeof ResizeObserver === 'undefined') return;
-        const observer = new ResizeObserver(updateWidth);
+        if (typeof ResizeObserver === 'undefined') {
+            return () => {
+                window.removeEventListener('resize', handleResize);
+                window.visualViewport?.removeEventListener('resize', handleResize);
+            };
+        }
+        const observer = new ResizeObserver(updateMetrics);
         observer.observe(el);
+        const main = el.closest('main');
+        const header = main?.querySelector('header');
+        if (header) observer.observe(header);
+        if (el.parentElement && el.parentElement !== main) {
+            observer.observe(el.parentElement);
+        }
+
+        const mutationObserver = el.parentElement
+            ? new MutationObserver(updateMetrics)
+            : null;
+        if (mutationObserver && el.parentElement) {
+            mutationObserver.observe(el.parentElement, { childList: true });
+        }
 
         return () => {
             observer.disconnect();
+            mutationObserver?.disconnect();
+            window.removeEventListener('resize', handleResize);
+            window.visualViewport?.removeEventListener('resize', handleResize);
         };
-    }, []);
+    }, [updateMetrics]);
 
     const columnCount = useMemo(() => {
         if (layout === 'list') return 1;
@@ -122,10 +157,9 @@ export function VirtualizedGrid<T>({
 
     const retainedRowSizesRef = useRef(new Map<string, number>());
 
-    // eslint-disable-next-line react-hooks/incompatible-library
-    const rowVirtualizer = useVirtualizer({
+    const rowVirtualizer = useWindowVirtualizer({
         count: rowCount,
-        getScrollElement: () => containerRef.current,
+        scrollMargin,
         getItemKey: getVirtualRowKey,
         estimateSize: (index) => retainedRowSizesRef.current.get(getVirtualRowKey(index)) ?? estimateItemHeight + gap,
         // Use layout height (not transformed visual height) to avoid scale-animation
@@ -173,45 +207,25 @@ export function VirtualizedGrid<T>({
         onReachEnd();
     }, [onReachEnd, reachEndEnabled, itemRowCount, reachEndOffset, virtualRows]);
 
+    const appliedScrollMargin = rowVirtualizer.options.scrollMargin;
+
     return (
-        <div className="relative h-full min-h-0 w-full">
-            <div
-                ref={containerRef}
-                className="scrollbar relative h-full w-full overflow-y-auto overscroll-contain rounded-t-3xl"
-            >
-                {isLoading && items.length === 0 ? (
-                    <div className="flex min-h-full items-center justify-center px-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
-                        <Loader2 className="size-8 animate-spin text-muted-foreground" role="status" aria-label={t('loading')} />
-                    </div>
-                ) : rowCount === 0 ? (
-                    <div className="flex min-h-full items-center justify-center px-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
-                        {emptyState}
-                    </div>
-                ) : (
-                    <>
-                    <div className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
-                        {virtualRows.map((virtualRow) => {
-                            if (hasFooterRow && virtualRow.index === itemRowCount) {
-                                return (
-                                    <div
-                                        key={virtualRow.key}
-                                        data-index={virtualRow.index}
-                                        ref={rowVirtualizer.measureElement}
-                                        className="absolute left-0 top-0 w-full"
-                                        style={{
-                                            transform: `translateY(${virtualRow.start}px)`,
-                                        }}
-                                    >
-                                        {footer}
-                                    </div>
-                                );
-                            }
+        <div ref={containerRef} className="relative flex w-full flex-1 flex-col">
+            {isLoading && items.length === 0 ? (
+                <div className="flex flex-1 items-center justify-center px-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
+                    <Loader2 className="size-8 animate-spin text-muted-foreground" role="status" aria-label={t('loading')} />
+                </div>
+            ) : rowCount === 0 ? (
+                <div className="flex flex-1 items-center justify-center px-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
+                    {emptyState}
+                </div>
+            ) : (
+                <>
+                <div className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
+                    {virtualRows.map((virtualRow) => {
+                        const rowTop = virtualRow.start - appliedScrollMargin;
 
-                            const rowStartIndex = virtualRow.index * columnCount;
-                            const rowEndIndex = Math.min(rowStartIndex + columnCount, items.length);
-                            const rowItems = items.slice(rowStartIndex, rowEndIndex);
-                            const rowPaddingBottom = virtualRow.index === itemRowCount - 1 && !hasFooterRow ? 0 : gap;
-
+                        if (hasFooterRow && virtualRow.index === itemRowCount) {
                             return (
                                 <div
                                     key={virtualRow.key}
@@ -219,37 +233,56 @@ export function VirtualizedGrid<T>({
                                     ref={rowVirtualizer.measureElement}
                                     className="absolute left-0 top-0 w-full"
                                     style={{
-                                        transform: `translateY(${virtualRow.start}px)`,
+                                        transform: `translateY(${rowTop}px)`,
                                     }}
                                 >
-                                    <div
-                                        className="grid"
-                                        style={{
-                                            gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
-                                            gap: `${gap}px`,
-                                            paddingBottom: `${rowPaddingBottom}px`,
-                                        }}
-                                    >
-                                        {rowItems.map((item, columnIndex) => {
-                                            const itemIndex = rowStartIndex + columnIndex;
-                                            return (
-                                                <div key={String(getItemKey(item, itemIndex))} className="min-w-0">
-                                                    {renderItem(item, itemIndex)}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                                    {footer}
                                 </div>
                             );
-                        })}
-                    </div>
-                    <div
-                        aria-hidden="true"
-                        className="h-nav-clearance md:h-[calc(1rem+var(--safe-area-bottom))]"
-                    />
-                    </>
-                )}
-            </div>
+                        }
+
+                        const rowStartIndex = virtualRow.index * columnCount;
+                        const rowEndIndex = Math.min(rowStartIndex + columnCount, items.length);
+                        const rowItems = items.slice(rowStartIndex, rowEndIndex);
+                        const rowPaddingBottom = virtualRow.index === itemRowCount - 1 && !hasFooterRow ? 0 : gap;
+
+                        return (
+                            <div
+                                key={virtualRow.key}
+                                data-index={virtualRow.index}
+                                ref={rowVirtualizer.measureElement}
+                                className="absolute left-0 top-0 w-full"
+                                style={{
+                                    transform: `translateY(${rowTop}px)`,
+                                }}
+                            >
+                                <div
+                                    className="grid"
+                                    style={{
+                                        gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+                                        gap: `${gap}px`,
+                                        paddingBottom: `${rowPaddingBottom}px`,
+                                    }}
+                                >
+                                    {rowItems.map((item, columnIndex) => {
+                                        const itemIndex = rowStartIndex + columnIndex;
+                                        return (
+                                            <div key={String(getItemKey(item, itemIndex))} className="min-w-0">
+                                                {renderItem(item, itemIndex)}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+                <div
+                    aria-hidden="true"
+                    className="h-nav-clearance md:h-[calc(1rem+var(--safe-area-bottom))]"
+                />
+                </>
+            )}
         </div>
     );
 }

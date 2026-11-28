@@ -42,7 +42,16 @@ export function Model() {
     }, [sortedModels, searchTerm, filter]);
 
     return (
-        <div className="relative h-full min-h-0">
+        <div className="relative flex flex-1 flex-col">
+            {isError && models !== undefined && (
+                <ListRequestError
+                    description={commonT('listRequestError')}
+                    retryLabel={commonT('listRetry')}
+                    variant="banner"
+                    onRetry={refetch}
+                    isRetrying={isFetching}
+                />
+            )}
             <VirtualizedGrid
                 items={visibleModels}
                 isLoading={isLoading}
@@ -67,15 +76,6 @@ export function Model() {
                 getItemKey={(model) => `model-${model.name}`}
                 renderItem={(model) => <ModelItem model={model} layout={layout} />}
             />
-            {isError && models !== undefined && (
-                <ListRequestError
-                    description={commonT('listRequestError')}
-                    retryLabel={commonT('listRetry')}
-                    variant="banner"
-                    onRetry={refetch}
-                    isRetrying={isFetching}
-                />
-            )}
         </div>
     );
 }

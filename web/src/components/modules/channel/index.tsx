@@ -39,7 +39,16 @@ export function Channel() {
     }, [sortedChannels, searchTerm, filter]);
 
     return (
-        <div className="relative h-full min-h-0">
+        <div className="relative flex flex-1 flex-col">
+            {isError && channelsData !== undefined && (
+                <ListRequestError
+                    variant="banner"
+                    description={commonT('listRequestError')}
+                    onRetry={refetch}
+                    retryLabel={commonT('listRetry')}
+                    isRetrying={isFetching}
+                />
+            )}
             <VirtualizedGrid
                 items={visibleChannels}
                 isLoading={isLoading}
@@ -64,15 +73,6 @@ export function Channel() {
                 getItemKey={(item) => `channel-${item.raw.id}`}
                 renderItem={(item) => <Card channel={item.raw} stats={item.formatted} layout={layout} />}
             />
-            {isError && channelsData !== undefined && (
-                <ListRequestError
-                    variant="banner"
-                    description={commonT('listRequestError')}
-                    onRetry={refetch}
-                    retryLabel={commonT('listRetry')}
-                    isRetrying={isFetching}
-                />
-            )}
         </div>
     );
 }

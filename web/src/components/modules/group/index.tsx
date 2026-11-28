@@ -38,7 +38,16 @@ export function Group() {
     }, [sortedGroups, searchTerm, filter]);
 
     return (
-        <div className="relative h-full min-h-0">
+        <div className="relative flex flex-1 flex-col">
+            {isError && groups !== undefined && (
+                <ListRequestError
+                    variant="banner"
+                    description={commonT('listRequestError')}
+                    onRetry={refetch}
+                    retryLabel={commonT('listRetry')}
+                    isRetrying={isFetching}
+                />
+            )}
             <VirtualizedGrid
                 items={visibleGroups}
                 isLoading={isLoading}
@@ -62,15 +71,6 @@ export function Group() {
                 getItemKey={(group, index) => group.id ?? `group-${index}`}
                 renderItem={(group) => <GroupCard group={group} />}
             />
-            {isError && groups !== undefined && (
-                <ListRequestError
-                    variant="banner"
-                    description={commonT('listRequestError')}
-                    onRetry={refetch}
-                    retryLabel={commonT('listRetry')}
-                    isRetrying={isFetching}
-                />
-            )}
         </div>
     );
 }

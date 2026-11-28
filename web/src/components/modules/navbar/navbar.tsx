@@ -28,7 +28,7 @@ export function NavBar() {
                 aria-label={t('ariaLabel')}
                 className={cn(
                     "fixed bottom-[calc(1.5rem+var(--safe-area-bottom))] left-1/2 isolate -translate-x-1/2 flex items-center gap-1 p-3",
-                    "md:sticky md:top-30 md:left-auto md:bottom-auto md:translate-x-0 md:flex-col md:gap-3",
+                    "md:sticky md:top-[calc(7.5rem+var(--safe-area-top))] md:left-auto md:bottom-auto md:translate-x-0 md:flex-col md:gap-3",
                     "bg-sidebar text-sidebar-foreground border border-sidebar-border rounded-3xl",
                 )}
                 variants={shouldReduceMotion ? REDUCED_MOTION_ENTRANCE_VARIANTS.navbar : ENTRANCE_VARIANTS.navbar}

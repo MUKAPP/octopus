@@ -26,7 +26,7 @@ export function Home() {
     }, [refresh, setRefreshStream, resetLiveState]);
 
     return (
-        <PageWrapper className="scrollbar h-full min-h-0 overflow-y-auto overscroll-contain space-y-4 md:space-y-5 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))] rounded-t-3xl">
+        <PageWrapper className="space-y-4 md:space-y-5 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
             <PulseCards activeCount={activeLogs.length} />
             <HourlyPulseChart />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

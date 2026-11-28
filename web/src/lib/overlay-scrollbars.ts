@@ -38,10 +38,15 @@ type Drag = {
   grab: number;
 };
 
+const DOCUMENT_SCROLLBAR_CLASS = 'overlay-scroll-document';
 const owners = new WeakMap<Node, HTMLElement>();
 const HIT_SIZE = 8;
 const GAP = 2;
 const IDLE_DELAY = 1000;
+
+function isDocumentViewport(element: HTMLElement): boolean {
+  return element === document.documentElement;
+}
 
 export function getOverlayScrollbarViewport(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Node)) return null;
@@ -59,6 +64,7 @@ function hasMarker(element: Element): element is HTMLElement {
 }
 
 function boxParent(element: HTMLElement): HTMLElement | null {
+  if (isDocumentViewport(element)) return document.body;
   const popup = element.closest<HTMLElement>('[data-slot="popover-content"], [data-slot="select-content"], [role="menu"]');
   if (popup === element) return element;
   const rect = element.getBoundingClientRect();
@@ -136,12 +142,15 @@ export function installOverlayScrollbars(): () => void {
   };
 
   const readX = (viewport: Viewport, range = viewport.x.range) => {
-    const value = viewport.element.scrollLeft;
+    const value = isDocumentViewport(viewport.element) ? window.scrollX : viewport.element.scrollLeft;
     if (!viewport.rtl) return clamp(value, range);
     if (rtlType === 'negative') return clamp(range + value, range);
     if (rtlType === 'reverse') return clamp(range - value, range);
     return clamp(value, range);
   };
+
+  const readY = (viewport: Viewport) =>
+    isDocumentViewport(viewport.element) ? window.scrollY : viewport.element.scrollTop;
 
   const scroll = (viewport: Viewport, x: number, y: number) => {
     x = clamp(x, viewport.x.range);
@@ -149,7 +158,8 @@ export function installOverlayScrollbars(): () => void {
       if (rtlType === 'negative') x -= viewport.x.range;
       else if (rtlType === 'reverse') x = viewport.x.range - x;
     }
-    viewport.element.scrollTo({ left: x, top: clamp(y, viewport.y.range), behavior: 'instant' });
+    const target = isDocumentViewport(viewport.element) ? window : viewport.element;
+    target.scrollTo({ left: x, top: clamp(y, viewport.y.range), behavior: 'instant' });
     dirty.add(viewport);
     schedule();
   };
@@ -180,7 +190,7 @@ export function installOverlayScrollbars(): () => void {
     if (travel <= 0) return;
     const coordinate = rail.axis === 'x' ? event.clientX - rect.left : event.clientY - rect.top;
     const value = clamp((coordinate - grab * rail.thumbLength * scale) / travel * rail.range, rail.range);
-    scroll(viewport, rail.axis === 'x' ? value : readX(viewport), rail.axis === 'y' ? value : viewport.element.scrollTop);
+    scroll(viewport, rail.axis === 'x' ? value : readX(viewport), rail.axis === 'y' ? value : readY(viewport));
   };
 
   const endDrag = (event: PointerEvent) => {
@@ -208,9 +218,9 @@ export function installOverlayScrollbars(): () => void {
       event.preventDefault();
       if (drag || !event.isPrimary || event.button !== 0 || rail.range <= 0) return;
       const rect = thumb.getBoundingClientRect();
-      const onThumb = event.target === thumb;
-      const size = axis === 'x' ? rect.width : rect.height;
       const coordinate = axis === 'x' ? event.clientX - rect.left : event.clientY - rect.top;
+      const size = axis === 'x' ? rect.width : rect.height;
+      const onThumb = event.target === thumb || (size > 0 && coordinate >= 0 && coordinate <= size);
       drag = { viewport, rail, pointerId: event.pointerId, grab: onThumb && size > 0 ? clamp(coordinate / size, 1) : 0.5 };
       element.dataset.dragging = '';
       showActivity(viewport);
@@ -233,30 +243,33 @@ export function installOverlayScrollbars(): () => void {
       const yUnit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? line : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewport.element.clientHeight : 1;
       const dx = event.shiftKey && event.deltaX === 0 ? event.deltaY * xUnit : event.deltaX * xUnit;
       const dy = event.shiftKey && event.deltaX === 0 ? 0 : event.deltaY * yUnit;
-      scroll(viewport, readX(viewport) + dx, viewport.element.scrollTop + dy);
+      scroll(viewport, readX(viewport) + dx, readY(viewport) + dy);
     }, { passive: false, signal: events.signal });
     return rail;
   };
 
-  const acquireParent = (element: HTMLElement): ParentHost => {
+  const documentHostKey = (element: HTMLElement) => (isDocumentViewport(element) ? document.documentElement : boxParent(element));
+
+  const acquireParent = (element: HTMLElement, isDocument = false): ParentHost => {
     const existing = parents.get(element);
     if (existing) {
       existing.users++;
       return existing;
     }
     const host = document.createElement('div');
-    host.className = 'overlay-scroll-host';
+    host.className = isDocument ? `overlay-scroll-host ${DOCUMENT_SCROLLBAR_CLASS}` : 'overlay-scroll-host';
     host.setAttribute('aria-hidden', 'true');
     internal.add(host);
+    const container = isDocument ? document.body : element;
     const parent: ParentHost = {
       element, host, users: 1,
-      position: element.style.getPropertyValue('position'),
-      priority: element.style.getPropertyPriority('position'),
-      ownsPosition: getComputedStyle(element).position === 'static',
+      position: container.style.getPropertyValue('position'),
+      priority: container.style.getPropertyPriority('position'),
+      ownsPosition: !isDocument && getComputedStyle(container).position === 'static',
     };
-    if (parent.ownsPosition) element.style.setProperty('position', 'relative');
+    if (parent.ownsPosition) container.style.setProperty('position', 'relative');
     // Preserve the original last child's spacing selectors.
-    element.prepend(host);
+    container.prepend(host);
     parents.set(element, parent);
     return parent;
   };
@@ -280,7 +293,11 @@ export function installOverlayScrollbars(): () => void {
 
   const syncObserved = (viewport: Viewport) => {
     const next = new Set<Element>([viewport.element, viewport.parent.element]);
-    for (const child of viewport.element.children) if (!internal.has(child)) next.add(child);
+    if (isDocumentViewport(viewport.element)) {
+      for (const child of document.body.children) if (!internal.has(child)) next.add(child);
+    } else {
+      for (const child of viewport.element.children) if (!internal.has(child)) next.add(child);
+    }
     for (const element of viewport.observed) {
       if (next.has(element)) continue;
       const users = resizeOwners.get(element);
@@ -305,9 +322,10 @@ export function installOverlayScrollbars(): () => void {
 
   const add = (element: HTMLElement) => {
     if (viewports.has(element) || internal.has(element)) return;
-    const parent = boxParent(element);
+    const isDoc = isDocumentViewport(element);
+    const parent = documentHostKey(element);
     if (!parent) return;
-    const viewport = { element, parent: acquireParent(parent), rtl: false, observed: new Set<Element>(), hideTimer: undefined } as Viewport;
+    const viewport = { element, parent: acquireParent(parent, isDoc), rtl: false, observed: new Set<Element>(), hideTimer: undefined } as Viewport;
     viewport.x = createRail(viewport, 'x');
     viewport.y = createRail(viewport, 'y');
     viewport.parent.host.append(viewport.x.element, viewport.y.element);
@@ -381,6 +399,43 @@ export function installOverlayScrollbars(): () => void {
   const measure = (viewport: Viewport) => {
     const { element, parent } = viewport;
     const style = getComputedStyle(element);
+    const isDoc = isDocumentViewport(element);
+    viewport.rtl = style.direction === 'rtl';
+    if (isDoc) {
+      const bodyStyle = getComputedStyle(document.body);
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      const inset = GAP;
+      const xRange = Math.max(0, element.scrollWidth - width);
+      const yRange = Math.max(0, element.scrollHeight - height);
+      const docVisible = style.getPropertyValue('--overlay-scrollbar-enabled').trim() === '1'
+        && style.visibility === 'visible'
+        && width > 0
+        && height > 0;
+      const scrollLocked = style.overflowY === 'hidden' || style.overflowY === 'clip'
+        || bodyStyle.overflowY === 'hidden' || bodyStyle.overflowY === 'clip';
+      const xLocked = style.overflowX === 'hidden' || style.overflowX === 'clip'
+        || bodyStyle.overflowX === 'hidden' || bodyStyle.overflowX === 'clip';
+      const showX = docVisible && !xLocked && xRange > 0;
+      const showY = docVisible && !scrollLocked && yRange > 0;
+      const verticalLength = Math.max(0, height - 2 * inset - (showX ? HIT_SIZE : 0));
+      const horizontalLength = Math.max(0, width - 2 * inset - (showY ? HIT_SIZE : 0));
+      const railLayout = (rail: Rail, show: boolean, length: number, range: number, client: number, extent: number, x: number, y: number, position: number) => {
+        const thumbLength = Math.min(length - Math.min(GAP, length / 2), Math.max(18, length * client / Math.max(client, extent)));
+        return { rail, show: show && length > 0, length, range, thumbLength, x, y, position: range ? clamp(position, range) / range * (length - thumbLength) : 0 };
+      };
+      return {
+        viewport, opacity: 1,
+        color: style.getPropertyValue('--scrollbar-thumb'),
+        hoverColor: style.getPropertyValue('--scrollbar-thumb-hover'),
+        dragColor: style.getPropertyValue('--scrollbar-thumb-drag'),
+        dragTrackColor: style.getPropertyValue('--scrollbar-track-drag'),
+        rails: [
+          railLayout(viewport.x, showX, horizontalLength, xRange, width, element.scrollWidth, inset, height - HIT_SIZE, readX(viewport, xRange)),
+          railLayout(viewport.y, showY, verticalLength, yRange, height, element.scrollHeight, width - HIT_SIZE, inset, readY(viewport)),
+        ],
+      };
+    }
     const parentStyle = getComputedStyle(parent.element);
     const rect = element.getBoundingClientRect();
     const parentRect = parent.element.getBoundingClientRect();
@@ -388,7 +443,6 @@ export function installOverlayScrollbars(): () => void {
     const scaleY = parent.element.offsetHeight ? parentRect.height / parent.element.offsetHeight : 1;
     const targetScaleX = element.offsetWidth && scaleX ? rect.width / element.offsetWidth / scaleX : 1;
     const targetScaleY = element.offsetHeight && scaleY ? rect.height / element.offsetHeight / scaleY : 1;
-    viewport.rtl = style.direction === 'rtl';
     const width = element.clientWidth * targetScaleX;
     const height = element.clientHeight * targetScaleY;
     const left = scaleX ? (rect.left - parentRect.left) / scaleX - parent.element.clientLeft + element.clientLeft * targetScaleX : 0;
@@ -427,9 +481,11 @@ export function installOverlayScrollbars(): () => void {
       viewport, opacity,
       color: style.getPropertyValue('--scrollbar-thumb'),
       hoverColor: style.getPropertyValue('--scrollbar-thumb-hover'),
+      dragColor: style.getPropertyValue('--scrollbar-thumb-drag'),
+      dragTrackColor: style.getPropertyValue('--scrollbar-track-drag'),
       rails: [
         railLayout(viewport.x, showX, horizontalLength, xRange, element.clientWidth, element.scrollWidth, left + inset, useBottomPadding ? bottom - paddingBottom + GAP : outsideY ? bottom + GAP : bottom - HIT_SIZE, readX(viewport, xRange)),
-        railLayout(viewport.y, showY, verticalLength, yRange, element.clientHeight, element.scrollHeight, useRightPadding ? right - paddingRight + GAP : outsideX ? right + GAP : right - HIT_SIZE, top + inset, element.scrollTop),
+        railLayout(viewport.y, showY, verticalLength, yRange, element.clientHeight, element.scrollHeight, useRightPadding ? right - paddingRight + GAP : outsideX ? right + GAP : right - HIT_SIZE, top + inset, readY(viewport)),
       ],
     };
   };
@@ -447,6 +503,15 @@ export function installOverlayScrollbars(): () => void {
     for (const { viewport } of measurements) {
       const parent = viewport.parent;
       if (hostLayouts.has(parent)) continue;
+      if (isDocumentViewport(viewport.element)) {
+        hostLayouts.set(parent, {
+          left: 0, top: 0,
+          width: document.documentElement.clientWidth,
+          height: document.documentElement.clientHeight,
+          radius: '0px',
+        });
+        continue;
+      }
       hostLayouts.set(parent, {
         left: parent.element.scrollLeft, top: parent.element.scrollTop,
         width: parent.element.clientWidth, height: parent.element.clientHeight,
@@ -472,11 +537,10 @@ export function installOverlayScrollbars(): () => void {
         });
         rail.element.style.setProperty('--scrollbar-thumb', layout.color);
         rail.element.style.setProperty('--scrollbar-thumb-hover', layout.hoverColor);
-        Object.assign(rail.thumb.style, {
-          width: rail.axis === 'x' ? `${thumbLength}px` : '3px',
-          height: rail.axis === 'y' ? `${thumbLength}px` : '3px',
-          transform: rail.axis === 'x' ? `translateX(${position}px)` : `translateY(${position}px)`,
-        });
+        rail.element.style.setProperty('--scrollbar-thumb-drag', layout.dragColor);
+        rail.element.style.setProperty('--scrollbar-track-drag', layout.dragTrackColor);
+        rail.thumb.style.setProperty('--thumb-length', `${thumbLength}px`);
+        rail.thumb.style.transform = rail.axis === 'x' ? `translateX(${position}px)` : `translateY(${position}px)`;
       }
     }
     if (animated.size) schedule();
@@ -491,8 +555,9 @@ export function installOverlayScrollbars(): () => void {
         const nodes = [...record.addedNodes, ...record.removedNodes];
         if (nodes.every((node) => internal.has(node))) {
           for (const parent of parents.values()) {
-            if (parent.element.isConnected && !parent.host.isConnected) {
-              parent.element.prepend(parent.host);
+            const container = parent.element === document.documentElement ? document.body : parent.element;
+            if (container.isConnected && !parent.host.isConnected) {
+              container.prepend(parent.host);
               changed = true;
             }
           }
@@ -511,7 +576,7 @@ export function installOverlayScrollbars(): () => void {
         remove(viewport);
         continue;
       }
-      if (boxParent(viewport.element) !== viewport.parent.element) {
+      if (documentHostKey(viewport.element) !== viewport.parent.element) {
         const element = viewport.element;
         remove(viewport);
         add(element);
@@ -524,8 +589,9 @@ export function installOverlayScrollbars(): () => void {
   });
 
   const onScroll = (event: Event) => {
-    if (event.target instanceof HTMLElement) {
-      const viewport = viewports.get(event.target);
+    const target = event.target === document ? document.documentElement : event.target;
+    if (target instanceof HTMLElement) {
+      const viewport = viewports.get(target);
       if (viewport) {
         showActivity(viewport);
         dirty.add(viewport);
@@ -548,7 +614,7 @@ export function installOverlayScrollbars(): () => void {
   const onBlur = () => finishDrag();
   const animationEvents = ['transitionrun', 'transitionend', 'transitioncancel', 'animationstart', 'animationend', 'animationcancel'];
 
-  discover(document.body);
+  discover(document.documentElement);
   mutationObserver.observe(document.documentElement, {
     subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ['class', 'style', 'dir', 'hidden', 'open', 'value', 'rows', 'cols', 'wrap'],

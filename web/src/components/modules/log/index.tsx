@@ -42,8 +42,17 @@ export function Log() {
         return null;
     }, [hasMore, isLoading, isLoadingMore, logs.length, t, commonT]);
     return (
-        <div className="flex h-full min-h-0 flex-col gap-2">
-            <div className="relative min-h-0 flex-1">
+        <div className="flex flex-1 flex-col gap-2">
+            <div className="relative flex flex-1 flex-col">
+                {hasListError && logs.length > 0 && (
+                    <ListRequestError
+                        variant="banner"
+                        description={commonT('listRequestError')}
+                        retryLabel={commonT('listRetry')}
+                        onRetry={refetch}
+                        isRetrying={isFetching}
+                    />
+                )}
                 <VirtualizedGrid
                     items={logs}
                     isLoading={isLoading && logs.length === 0}
@@ -73,15 +82,6 @@ export function Log() {
                     reachEndEnabled={canLoadMore}
                     reachEndOffset={2}
                 />
-                {hasListError && logs.length > 0 && (
-                    <ListRequestError
-                        variant="banner"
-                        description={commonT('listRequestError')}
-                        retryLabel={commonT('listRetry')}
-                        onRetry={refetch}
-                        isRetrying={isFetching}
-                    />
-                )}
             </div>
         </div>
     );

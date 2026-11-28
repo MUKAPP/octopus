@@ -195,6 +195,11 @@ html.dark,
   z-index: 20;
 }
 
+.overlay-scroll-host.overlay-scroll-document {
+  position: fixed;
+  z-index: 40;
+}
+
 .overlay-scroll-rail {
   position: absolute;
   display: none;
@@ -203,6 +208,36 @@ html.dark,
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+
+.overlay-scroll-rail[data-dragging] {
+  cursor: grabbing;
+}
+
+.overlay-scroll-rail::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--scrollbar-track-drag);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.overlay-scroll-rail[data-axis='x']::before {
+  top: 1px;
+  bottom: 1px;
+}
+
+.overlay-scroll-rail[data-axis='y']::before {
+  left: 1px;
+  right: 1px;
+}
+
+.overlay-scroll-rail[data-dragging]::before {
+  opacity: 1;
 }
 
 .overlay-scroll-thumb {
@@ -210,17 +245,28 @@ html.dark,
   border-radius: 9999px;
   background: var(--scrollbar-thumb);
   opacity: 0;
-  transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 120ms ease;
+  transition:
+    opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 120ms ease,
+    width 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    height 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    left 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    top 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 140ms ease;
 }
 
 .overlay-scroll-rail[data-axis='x'] .overlay-scroll-thumb {
   top: 2.5px;
   left: 0;
+  width: var(--thumb-length, 0px);
+  height: 3px;
 }
 
 .overlay-scroll-rail[data-axis='y'] .overlay-scroll-thumb {
   top: 0;
   left: 2.5px;
+  width: 3px;
+  height: var(--thumb-length, 0px);
 }
 
 .overlay-scroll-rail[data-active] .overlay-scroll-thumb,
@@ -229,17 +275,59 @@ html.dark,
 }
 
 .overlay-scroll-rail[data-dragging] .overlay-scroll-thumb {
-  background: var(--scrollbar-thumb-hover);
+  background: var(--scrollbar-thumb-drag);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--scrollbar-thumb-drag) 25%, transparent);
+}
+
+.overlay-scroll-rail[data-axis='x'][data-dragging] .overlay-scroll-thumb {
+  top: 1px;
+  height: 6px;
+}
+
+.overlay-scroll-rail[data-axis='y'][data-dragging] .overlay-scroll-thumb {
+  left: 1px;
+  width: 6px;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .overlay-scroll-rail:hover .overlay-scroll-thumb {
+  .overlay-scroll-rail:hover:not([data-dragging]) .overlay-scroll-thumb {
     opacity: 1;
     background: var(--scrollbar-thumb-hover);
+  }
+
+  .overlay-scroll-rail[data-axis='x']:hover:not([data-dragging]) .overlay-scroll-thumb {
+    top: 1.5px;
+    height: 5px;
+  }
+
+  .overlay-scroll-rail[data-axis='y']:hover:not([data-dragging]) .overlay-scroll-thumb {
+    left: 1.5px;
+    width: 5px;
+  }
+}
+
+@media (pointer: coarse) {
+  .overlay-scroll-rail[data-axis='y']::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 24px;
+  }
+
+  .overlay-scroll-rail[data-axis='x']::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 24px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .overlay-scroll-rail::before,
   .overlay-scroll-thumb {
     transition: none;
   }
@@ -268,6 +356,8 @@ html.dark,
     --overlay-width: calc(100dvw - var(--overlay-left) - var(--overlay-right));
     --scrollbar-thumb: color-mix(in oklch, var(--foreground) 30%, transparent);
     --scrollbar-thumb-hover: color-mix(in oklch, var(--foreground) 50%, transparent);
+    --scrollbar-thumb-drag: color-mix(in oklch, var(--primary) 82%, var(--foreground));
+    --scrollbar-track-drag: color-mix(in oklch, var(--foreground) 10%, transparent);
   }
 
   * {
@@ -285,10 +375,11 @@ html.dark,
   body::before,
   body::after {
     content: '';
-    position: absolute;
+    position: fixed;
     border-radius: 9999px;
     filter: blur(40px);
     opacity: 0.6;
+    pointer-events: none;
     z-index: -1;
   }
 
