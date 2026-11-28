@@ -1,8 +1,10 @@
 import { useMemo, useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown, Code2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { type RelayLog, type ChannelAttempt, useLogDetailStream, useLogRequestBody, useLogResponseBody, useStopAttempt } from '@/api/endpoints/log';
 import { getModelIcon } from '@/lib/model-icons';
+import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 import { formatDuration } from './format';
 import { useLiveLogDuration } from './use-live-duration';
 import { LogBodyContent } from './Body';
@@ -20,6 +22,7 @@ import {
     MorphingDialogDescription,
     useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+import { Tabs, TabsList, TabsTrigger } from '@/components/animate-ui/components/animate/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/animate-ui/components/animate/tooltip';
 
 /**
@@ -264,6 +267,7 @@ function RetryBadgeWithTooltip({ channelName, brandColor, rateMultiplier, attemp
 function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobile = false }: { log: RelayLog; brandColor: string; totalTime?: number; collapsibleMobile?: boolean }) {
     const t = useTranslations('log.card');
     const locale = useLocale();
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const [mobileExpanded, setMobileExpanded] = useState(false);
     const requestAPIKeyName = log.request_api_key_name?.trim() ?? '';
     const timeLabel = formatTime(log.time, locale);
@@ -352,7 +356,21 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
                     <ChevronDown className={cn('size-3.5 transition-transform motion-reduce:transition-none', mobileExpanded && 'rotate-180')} aria-hidden="true" />
                 </span>
             </button>
-            <div className={cn(!mobileExpanded && 'hidden md:block')}>
+            <AnimatePresence initial={false}>
+                {mobileExpanded && (
+                    <motion.div
+                        key="mobile-metrics"
+                        initial={shouldReduceMotion ? { opacity: 0 } : { height: 0, opacity: 0, filter: 'blur(4px)' }}
+                        animate={shouldReduceMotion ? { opacity: 1 } : { height: 'auto', opacity: 1, filter: 'blur(0px)' }}
+                        exit={shouldReduceMotion ? { opacity: 0 } : { height: 0, opacity: 0, filter: 'blur(4px)' }}
+                        transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.24, ease: EASING.easeOutCubic }}
+                        className="overflow-hidden md:hidden"
+                    >
+                        {metricsGrid}
+                    </motion.div>
+                )}
+            </AnimatePresence>
+            <div className="hidden md:block">
                 {metricsGrid}
             </div>
         </div>
@@ -392,6 +410,7 @@ interface AttemptPillStripProps {
 function AttemptPillStrip({ attempts, selectedAttempt, onSelect, debugOnly = false }: AttemptPillStripProps) {
     const t = useTranslations('log.card');
     const statusT = useTranslations('log.status');
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const hasInitialScrolledRef = useRef(false);
 
@@ -415,10 +434,10 @@ function AttemptPillStrip({ attempts, selectedAttempt, onSelect, debugOnly = fal
         }
         const frame = requestAnimationFrame(() => {
             const activeButton = container.querySelector<HTMLElement>('[aria-pressed="true"]');
-            activeButton?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+            activeButton?.scrollIntoView({ behavior: shouldReduceMotion ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
         });
         return () => cancelAnimationFrame(frame);
-    }, [selectedOrder, visibleAttempts.length]);
+    }, [selectedOrder, shouldReduceMotion, visibleAttempts.length]);
 
     if (visibleAttempts.length === 0) return null;
 
@@ -427,7 +446,7 @@ function AttemptPillStrip({ attempts, selectedAttempt, onSelect, debugOnly = fal
             ref={containerRef}
             role="group"
             aria-label={t('attemptHistory')}
-            className="scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5"
+            className="scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto px-1 py-1"
         >
             {visibleAttempts.map((attempt, index) => {
                 const attemptIndex = getAttemptOrder(attempt);
@@ -483,6 +502,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
     const statusT = useTranslations('log.status');
     const locale = useLocale();
     const isMobile = useIsNarrowViewport();
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const { isOpen } = useMorphingDialog();
     const detail = useLogDetailStream(log.id, log.state, isOpen);
     const stopAttempt = useStopAttempt();
@@ -733,40 +753,27 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
         )
     );
 
+    const panelSwapInitial = shouldReduceMotion ? { opacity: 0 } : { opacity: 0, filter: 'blur(6px)' };
+    const panelSwapAnimate = shouldReduceMotion ? { opacity: 1 } : { opacity: 1, filter: 'blur(0px)' };
+    const panelSwapExit = shouldReduceMotion ? { opacity: 0 } : { opacity: 0, filter: 'blur(6px)' };
+    const panelSwapTransition = shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.2, ease: EASING.easeOutCubic };
+
     return (
         <div className="flex h-full min-h-0 flex-col gap-3 md:gap-4">
             {showTopControlBar && (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                     {hasDebugAttempts ? (
-                        <div role="group" aria-label={t('debug.viewSwitch')} className="inline-flex items-center rounded-xl bg-muted p-0.5">
-                            <button
-                                type="button"
-                                aria-pressed={!isRawMode}
-                                onClick={() => setViewMode('normal')}
-                                className={cn(
-                                    'rounded-[10px] px-2.5 py-1 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                    !isRawMode
-                                        ? 'bg-card text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground',
-                                )}
-                            >
-                                {t('debug.normalView')}
-                            </button>
-                            <button
-                                type="button"
-                                aria-pressed={isRawMode}
-                                onClick={() => setViewMode('raw')}
-                                className={cn(
-                                    'inline-flex items-center gap-1 rounded-[10px] px-2.5 py-1 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                    isRawMode
-                                        ? 'bg-card text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground',
-                                )}
-                            >
-                                <Code2 className="size-3.5 shrink-0" aria-hidden="true" />
-                                {t('debug.toggle')}
-                            </button>
-                        </div>
+                        <Tabs value={isRawMode ? 'raw' : 'normal'} onValueChange={(value) => setViewMode(value as 'normal' | 'raw')}>
+                            <TabsList aria-label={t('debug.viewSwitch')} className="h-auto rounded-xl bg-muted/40 p-1">
+                                <TabsTrigger value="normal" className="rounded-lg px-2.5 py-1 text-xs">
+                                    {t('debug.normalView')}
+                                </TabsTrigger>
+                                <TabsTrigger value="raw" className="gap-1 rounded-lg px-2.5 py-1 text-xs [&_svg:not([class*='size-'])]:size-3.5">
+                                    <Code2 className="size-3.5 shrink-0" aria-hidden="true" />
+                                    {t('debug.toggle')}
+                                </TabsTrigger>
+                            </TabsList>
+                        </Tabs>
                     ) : <span />}
                     {runningAttempt && (
                         <button
@@ -782,220 +789,235 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                 </div>
             )}
 
-            {isRawMode && debugAttempt ? (
-                <div className="flex min-h-0 flex-1 flex-col gap-2.5 md:gap-3">
-                    <AttemptPillStrip
-                        attempts={attempts}
-                        selectedAttempt={debugAttempt}
-                        onSelect={handleAttemptSelect}
-                        debugOnly
-                    />
-                    {isMobile ? (
-                        <>
-                            <div role="tablist" aria-label={t('debug.kindGroup')} className="grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-muted p-0.5">
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={mobileRawTab === 'request'}
-                                    onClick={() => setMobileRawTab('request')}
-                                    className={cn(
-                                        'inline-flex items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                        mobileRawTab === 'request'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
-                                    )}
-                                >
-                                    <ArrowUpFromLine className="size-3.5 shrink-0 text-green-500" aria-hidden="true" />
-                                    {t('debug.request')}
-                                </button>
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={mobileRawTab === 'response'}
-                                    onClick={() => setMobileRawTab('response')}
-                                    className={cn(
-                                        'inline-flex items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                        mobileRawTab === 'response'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
-                                    )}
-                                >
-                                    <ArrowDownToLine className="size-3.5 shrink-0 text-purple-500" aria-hidden="true" />
-                                    {t('debug.response')}
-                                </button>
-                            </div>
-                            <LogDebugBodyPanel
-                                log={log}
-                                attempt={debugAttempt}
-                                kind={mobileRawTab}
-                                hideHeader
-                            />
-                        </>
-                    ) : (
-                        <div className="grid min-h-0 flex-1 grid-cols-2 gap-4 overflow-hidden">
-                            <LogDebugBodyPanel
-                                log={log}
-                                attempt={debugAttempt}
-                                kind="request"
-                                headerExtra={
-                                    <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground">
-                                        {t('attemptNumber', { number: getAttemptDisplayNumber(debugAttempt) })}
-                                    </span>
-                                }
-                            />
-                            <LogDebugBodyPanel
-                                log={log}
-                                attempt={debugAttempt}
-                                kind="response"
-                                headerExtra={
-                                    <>
-                                        <Badge className={cn('shrink-0 border-0 px-1.5 text-[10px] font-bold uppercase', getAttemptStatusClass(debugAttempt.status))}>
-                                            {statusT(getAttemptStatusLabelKey(debugAttempt.status))}
-                                        </Badge>
-                                        {(debugAttempt.status === 'failed' || debugAttempt.status === 'canceled') && (
-                                            <UpstreamStatusBadge code={debugAttempt.upstream_status_code} />
-                                        )}
-                                    </>
-                                }
-                            />
-                        </div>
-                    )}
-                </div>
-            ) : isMobile ? (
-                <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-                    <div role="tablist" aria-label={t('detailTabs')} className="grid shrink-0 grid-cols-3 gap-1 rounded-xl bg-muted p-0.5">
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={mobileNormalTab === 'response'}
-                            onClick={() => setMobileNormalTab('response')}
-                            className={cn(
-                                'rounded-[10px] py-1.5 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                mobileNormalTab === 'response'
-                                    ? 'bg-card text-foreground shadow-xs'
-                                    : 'text-muted-foreground hover:text-foreground',
-                            )}
-                        >
-                            {t('tabResponse')}
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={mobileNormalTab === 'request'}
-                            onClick={() => setMobileNormalTab('request')}
-                            className={cn(
-                                'rounded-[10px] py-1.5 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                mobileNormalTab === 'request'
-                                    ? 'bg-card text-foreground shadow-xs'
-                                    : 'text-muted-foreground hover:text-foreground',
-                            )}
-                        >
-                            {t('tabRequest')}
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={mobileNormalTab === 'attempts'}
-                            onClick={() => setMobileNormalTab('attempts')}
-                            className={cn(
-                                'rounded-[10px] py-1.5 text-xs font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                mobileNormalTab === 'attempts'
-                                    ? 'bg-card text-foreground shadow-xs'
-                                    : 'text-muted-foreground hover:text-foreground',
-                            )}
-                        >
-                            {t('tabAttempts', { count: attempts.length })}
-                        </button>
-                    </div>
-
-                    {mobileNormalTab === 'response' && (
-                        <>
-                            {attempts.length > 1 && (
-                                <AttemptPillStrip
-                                    attempts={attempts}
-                                    selectedAttempt={selectedAttempt}
-                                    onSelect={handleAttemptSelect}
+            <AnimatePresence mode={shouldReduceMotion ? 'sync' : 'wait'} initial={false}>
+                {isRawMode && debugAttempt ? (
+                    <motion.div
+                        key="view-raw"
+                        initial={panelSwapInitial}
+                        animate={panelSwapAnimate}
+                        exit={panelSwapExit}
+                        transition={panelSwapTransition}
+                        className="flex min-h-0 flex-1 flex-col gap-2.5 md:gap-3"
+                    >
+                        <AttemptPillStrip
+                            attempts={attempts}
+                            selectedAttempt={debugAttempt}
+                            onSelect={handleAttemptSelect}
+                            debugOnly
+                        />
+                        {isMobile ? (
+                            <>
+                                <Tabs value={mobileRawTab} onValueChange={(value) => setMobileRawTab(value as 'request' | 'response')} className="shrink-0">
+                                    <TabsList aria-label={t('debug.kindGroup')} className="grid h-auto w-full grid-cols-2 rounded-xl bg-muted/40 p-1">
+                                        <TabsTrigger value="request" className="gap-1.5 rounded-lg py-1.5 text-xs [&_svg:not([class*='size-'])]:size-3.5">
+                                            <ArrowUpFromLine className="size-3.5 shrink-0 text-green-500" aria-hidden="true" />
+                                            {t('debug.request')}
+                                        </TabsTrigger>
+                                        <TabsTrigger value="response" className="gap-1.5 rounded-lg py-1.5 text-xs [&_svg:not([class*='size-'])]:size-3.5">
+                                            <ArrowDownToLine className="size-3.5 shrink-0 text-purple-500" aria-hidden="true" />
+                                            {t('debug.response')}
+                                        </TabsTrigger>
+                                    </TabsList>
+                                </Tabs>
+                                <AnimatePresence mode={shouldReduceMotion ? 'sync' : 'wait'} initial={false}>
+                                    <motion.div
+                                        key={`mobile-raw-${mobileRawTab}`}
+                                        initial={panelSwapInitial}
+                                        animate={panelSwapAnimate}
+                                        exit={panelSwapExit}
+                                        transition={panelSwapTransition}
+                                        className="flex min-h-0 flex-1 flex-col"
+                                    >
+                                        <LogDebugBodyPanel
+                                            log={log}
+                                            attempt={debugAttempt}
+                                            kind={mobileRawTab}
+                                            hideHeader
+                                        />
+                                    </motion.div>
+                                </AnimatePresence>
+                            </>
+                        ) : (
+                            <div className="grid min-h-0 flex-1 grid-cols-2 gap-4 overflow-hidden">
+                                <LogDebugBodyPanel
+                                    log={log}
+                                    attempt={debugAttempt}
+                                    kind="request"
+                                    headerExtra={
+                                        <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground">
+                                            {t('attemptNumber', { number: getAttemptDisplayNumber(debugAttempt) })}
+                                        </span>
+                                    }
                                 />
+                                <LogDebugBodyPanel
+                                    log={log}
+                                    attempt={debugAttempt}
+                                    kind="response"
+                                    headerExtra={
+                                        <>
+                                            <Badge className={cn('shrink-0 border-0 px-1.5 text-[10px] font-bold uppercase', getAttemptStatusClass(debugAttempt.status))}>
+                                                {statusT(getAttemptStatusLabelKey(debugAttempt.status))}
+                                            </Badge>
+                                            {(debugAttempt.status === 'failed' || debugAttempt.status === 'canceled') && (
+                                                <UpstreamStatusBadge code={debugAttempt.upstream_status_code} />
+                                            )}
+                                        </>
+                                    }
+                                />
+                            </div>
+                        )}
+                    </motion.div>
+                ) : isMobile ? (
+                    <motion.div
+                        key="view-normal-mobile"
+                        initial={panelSwapInitial}
+                        animate={panelSwapAnimate}
+                        exit={panelSwapExit}
+                        transition={panelSwapTransition}
+                        className="flex min-h-0 flex-1 flex-col gap-2.5"
+                    >
+                        <Tabs value={mobileNormalTab} onValueChange={(value) => setMobileNormalTab(value as 'response' | 'request' | 'attempts')} className="shrink-0">
+                            <TabsList aria-label={t('detailTabs')} className="grid h-auto w-full grid-cols-3 rounded-xl bg-muted/40 p-1">
+                                <TabsTrigger value="response" className="rounded-lg py-1.5 text-xs">
+                                    {t('tabResponse')}
+                                </TabsTrigger>
+                                <TabsTrigger value="request" className="rounded-lg py-1.5 text-xs">
+                                    {t('tabRequest')}
+                                </TabsTrigger>
+                                <TabsTrigger value="attempts" className="rounded-lg py-1.5 text-xs">
+                                    {t('tabAttempts', { count: attempts.length })}
+                                </TabsTrigger>
+                            </TabsList>
+                        </Tabs>
+
+                        <AnimatePresence mode={shouldReduceMotion ? 'sync' : 'wait'} initial={false}>
+                            {mobileNormalTab === 'response' && (
+                                <motion.div
+                                    key="mobile-tab-response"
+                                    initial={panelSwapInitial}
+                                    animate={panelSwapAnimate}
+                                    exit={panelSwapExit}
+                                    transition={panelSwapTransition}
+                                    className="flex min-h-0 flex-1 flex-col gap-2.5"
+                                >
+                                    {attempts.length > 1 && (
+                                        <AttemptPillStrip
+                                            attempts={attempts}
+                                            selectedAttempt={selectedAttempt}
+                                            onSelect={handleAttemptSelect}
+                                        />
+                                    )}
+                                    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30">
+                                        <div className="scrollbar min-h-0 flex-1 overflow-auto overscroll-contain">
+                                            {responsePanelBody}
+                                        </div>
+                                    </section>
+                                </motion.div>
                             )}
-                            <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30">
-                                <div className="scrollbar min-h-0 flex-1 overflow-auto overscroll-contain">
-                                    {responsePanelBody}
+
+                            {mobileNormalTab === 'request' && (
+                                <motion.section
+                                    key="mobile-tab-request"
+                                    initial={panelSwapInitial}
+                                    animate={panelSwapAnimate}
+                                    exit={panelSwapExit}
+                                    transition={panelSwapTransition}
+                                    className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30"
+                                >
+                                    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-3 py-2">
+                                        <Send className="size-3.5 shrink-0 text-green-500" aria-hidden="true" />
+                                        <span className="min-w-0 text-xs font-medium text-card-foreground">{t('requestContent')}</span>
+                                        {requestTruncated && <Badge variant="outline" className="shrink-0 border-amber-500/40 text-[10px] text-amber-600 dark:text-amber-400">{t('truncated')}</Badge>}
+                                        <Badge variant="secondary" className="ml-auto shrink-0 text-[11px]">{log.input_tokens.toLocaleString()} {t('tokens')}</Badge>
+                                    </div>
+                                    <div className="scrollbar min-h-0 flex-1 overflow-auto overscroll-contain bg-background/20">
+                                        {requestPanelBody}
+                                    </div>
+                                </motion.section>
+                            )}
+
+                            {mobileNormalTab === 'attempts' && (
+                                <motion.section
+                                    key="mobile-tab-attempts"
+                                    initial={panelSwapInitial}
+                                    animate={panelSwapAnimate}
+                                    exit={panelSwapExit}
+                                    transition={panelSwapTransition}
+                                    className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30"
+                                >
+                                    <div className="scrollbar min-h-0 flex-1 overflow-auto overscroll-contain p-2.5">
+                                        {renderAttemptsList(true)}
+                                    </div>
+                                </motion.section>
+                            )}
+                        </AnimatePresence>
+                    </motion.div>
+                ) : (
+                    <motion.div
+                        key="view-normal-desktop"
+                        initial={panelSwapInitial}
+                        animate={panelSwapAnimate}
+                        exit={panelSwapExit}
+                        transition={panelSwapTransition}
+                        className="grid min-h-0 flex-1 grid-cols-2 gap-4 overflow-hidden"
+                    >
+                        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30">
+                            <section className={cn('flex min-h-0 flex-col overflow-hidden', requestExpanded ? 'hidden' : 'flex-1')}>
+                                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-4 py-3">
+                                    <RotateCw className="size-4 shrink-0 text-muted-foreground" />
+                                    <span className="min-w-0 text-sm font-medium text-card-foreground">{t('attemptHistory')}</span>
+                                    <Badge variant="secondary" className="shrink-0 text-xs">{attempts.length} {t('attempts')}</Badge>
+                                </div>
+                                <div id={`attempt-history-${log.id}`} className="scrollbar min-h-0 flex-1 overflow-auto p-3">
+                                    {renderAttemptsList(false)}
                                 </div>
                             </section>
-                        </>
-                    )}
 
-                    {mobileNormalTab === 'request' && (
-                        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30">
-                            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-3 py-2">
-                                <Send className="size-3.5 shrink-0 text-green-500" aria-hidden="true" />
-                                <span className="min-w-0 text-xs font-medium text-card-foreground">{t('requestContent')}</span>
-                                {requestTruncated && <Badge variant="outline" className="shrink-0 border-amber-500/40 text-[10px] text-amber-600 dark:text-amber-400">{t('truncated')}</Badge>}
-                                <Badge variant="secondary" className="ml-auto shrink-0 text-[11px]">{log.input_tokens.toLocaleString()} {t('tokens')}</Badge>
-                            </div>
-                            <div className="scrollbar min-h-0 flex-1 overflow-auto overscroll-contain bg-background/20">
-                                {requestPanelBody}
-                            </div>
-                        </section>
-                    )}
+                            <section className={cn('flex min-h-0 flex-col overflow-hidden', requestExpanded ? 'flex-1' : 'shrink-0')}>
+                                <button
+                                    type="button"
+                                    aria-expanded={requestExpanded}
+                                    aria-label={t('requestContent')}
+                                    onClick={handleRequestToggle}
+                                    className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-border bg-muted/50 px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                >
+                                    <Send className="size-4 shrink-0 text-green-500" />
+                                    <span className="min-w-0 text-sm font-medium text-card-foreground">{t('requestContent')}</span>
+                                    {requestTruncated && <Badge variant="outline" className="shrink-0 border-amber-500/40 text-xs text-amber-600 dark:text-amber-400">{t('truncated')}</Badge>}
+                                    <Badge variant="secondary" className="ml-auto shrink-0 text-xs">{log.input_tokens.toLocaleString()} {t('tokens')}</Badge>
+                                    <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', requestExpanded && 'rotate-180')} />
+                                </button>
+                                <AnimatePresence initial={false}>
+                                    {requestExpanded && (
+                                        <motion.div
+                                            key="desktop-request-body"
+                                            initial={panelSwapInitial}
+                                            animate={panelSwapAnimate}
+                                            exit={panelSwapExit}
+                                            transition={panelSwapTransition}
+                                            className="scrollbar min-h-0 flex-1 overflow-auto border-t border-border bg-background/20"
+                                        >
+                                            {requestPanelBody}
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
+                            </section>
+                        </div>
 
-                    {mobileNormalTab === 'attempts' && (
-                        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30">
-                            <div className="scrollbar min-h-0 flex-1 overflow-auto overscroll-contain p-2.5">
-                                {renderAttemptsList(true)}
-                            </div>
-                        </section>
-                    )}
-                </div>
-            ) : (
-                <div className="grid min-h-0 flex-1 grid-cols-2 gap-4 overflow-hidden">
-                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30">
-                        <section className={cn('flex min-h-0 flex-col overflow-hidden', requestExpanded ? 'hidden' : 'flex-1')}>
+                        <section className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30">
                             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-4 py-3">
-                                <RotateCw className="size-4 shrink-0 text-muted-foreground" />
-                                <span className="min-w-0 text-sm font-medium text-card-foreground">{t('attemptHistory')}</span>
-                                <Badge variant="secondary" className="shrink-0 text-xs">{attempts.length} {t('attempts')}</Badge>
+                                <MessageSquare className="size-4 shrink-0 text-purple-500" />
+                                <span className="min-w-0 text-sm font-medium text-card-foreground">{t('selectedAttempt')}</span>
+                                {selectedAttempt && <Badge className={cn('shrink-0 border-0 px-1.5 text-[10px] font-bold uppercase', getAttemptStatusClass(selectedAttempt.status))}>{statusT(getAttemptStatusLabelKey(selectedAttempt.status))}</Badge>}
+                                {(selectedAttempt?.status === 'failed' || selectedAttempt?.status === 'canceled') && <UpstreamStatusBadge code={selectedAttempt.upstream_status_code} />}
                             </div>
-                            <div id={`attempt-history-${log.id}`} className="scrollbar min-h-0 flex-1 overflow-auto p-3">
-                                {renderAttemptsList(false)}
+                            <div id={`response-panel-${log.id}`} className="scrollbar min-h-0 flex-1 overflow-auto">
+                                {responsePanelBody}
                             </div>
                         </section>
-
-                        <section className={cn('flex min-h-0 flex-col overflow-hidden', requestExpanded ? 'flex-1' : 'shrink-0')}>
-                            <button
-                                type="button"
-                                aria-expanded={requestExpanded}
-                                aria-label={t('requestContent')}
-                                onClick={handleRequestToggle}
-                                className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-border bg-muted/50 px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                            >
-                                <Send className="size-4 shrink-0 text-green-500" />
-                                <span className="min-w-0 text-sm font-medium text-card-foreground">{t('requestContent')}</span>
-                                {requestTruncated && <Badge variant="outline" className="shrink-0 border-amber-500/40 text-xs text-amber-600 dark:text-amber-400">{t('truncated')}</Badge>}
-                                <Badge variant="secondary" className="ml-auto shrink-0 text-xs">{log.input_tokens.toLocaleString()} {t('tokens')}</Badge>
-                                <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', requestExpanded && 'rotate-180')} />
-                            </button>
-                            {requestExpanded && (
-                                <div className="scrollbar min-h-0 flex-1 overflow-auto border-t border-border bg-background/20">
-                                    {requestPanelBody}
-                                </div>
-                            )}
-                        </section>
-                    </div>
-
-                    <section className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30">
-                        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-4 py-3">
-                            <MessageSquare className="size-4 shrink-0 text-purple-500" />
-                            <span className="min-w-0 text-sm font-medium text-card-foreground">{t('selectedAttempt')}</span>
-                            {selectedAttempt && <Badge className={cn('shrink-0 border-0 px-1.5 text-[10px] font-bold uppercase', getAttemptStatusClass(selectedAttempt.status))}>{statusT(getAttemptStatusLabelKey(selectedAttempt.status))}</Badge>}
-                            {(selectedAttempt?.status === 'failed' || selectedAttempt?.status === 'canceled') && <UpstreamStatusBadge code={selectedAttempt.upstream_status_code} />}
-                        </div>
-                        <div id={`response-panel-${log.id}`} className="scrollbar min-h-0 flex-1 overflow-auto">
-                            {responsePanelBody}
-                        </div>
-                    </section>
-                </div>
-            )}
+                    </motion.div>
+                )}
+            </AnimatePresence>
             <LogMetrics log={log} brandColor={brandColor} totalTime={liveDuration} collapsibleMobile />
         </div>
     );
