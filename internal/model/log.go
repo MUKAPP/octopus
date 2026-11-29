@@ -1,7 +1,10 @@
 package model
 
-// RelayLogResponseMaxBytes 是普通与调试响应正文共享的保存上限。
+// RelayLogResponseMaxBytes 是常规响应正文的保存上限。
 const RelayLogResponseMaxBytes = 262144
+
+// RelayLogDebugResponseMaxBytes 为原始响应保留更大的独立前缀，仍计入日志总内存预算。
+const RelayLogDebugResponseMaxBytes = 8 << 20
 
 // AttemptStatus 尝试状态
 type AttemptStatus string

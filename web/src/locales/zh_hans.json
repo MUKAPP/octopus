@@ -625,7 +625,7 @@
             "debug": {
                 "label": "调试模式",
                 "hint": "对新请求在内存中记录每次尝试的原始上游请求与响应，可能包含对话内容。",
-                "details": "原始请求完整保存，响应最多保留前 256 KiB；全部原始报文共用当前日志内存预算，随日志一起清理，不写入数据库或备份。"
+                "details": "原始请求完整保存，响应最多保留前 8 MiB；全部原始报文共用当前日志内存预算，随日志一起清理，不写入数据库或备份。"
             },
             "clear": {
                 "label": "清空历史日志",
@@ -823,8 +823,9 @@
                 "liveRefreshing": "实时刷新中",
                 "noticeTitle": "原始报文说明",
                 "capturedSize": "已采集",
-                "truncated": "仅保留前 256 KiB，复制和下载也仅包含此前缀。",
-                "incomplete": "上游响应未完整读取，当前显示已采集的部分。",
+                "truncated": "仅保留前 {size}，复制和下载也仅包含这部分已保存内容。",
+                "incomplete": "未确认读到 HTTP 响应体末尾，仅保留已读取的内容。",
+                "unconfirmedAfterSuccess": "请求已成功；未确认读到 HTTP 响应体末尾，以下为已读取的内容。",
                 "base64": "二进制或非 UTF-8 内容以 Base64 展示和导出。",
                 "unavailable": "该次尝试未采集原始报文，或日志已被清理。"
             },
@@ -859,7 +860,7 @@
             "reasonInvalidUtf8": "内容不是有效的 UTF-8",
             "originalSize": "原始",
             "storedSize": "保存",
-            "partialContentHint": "完整内容未保留，复制和下载也仅包含当前内容。",
+            "partialContentHint": "完整内容未保留，复制和下载也仅包含已保存内容。",
             "previewDetails": "查看详情",
             "omittedFields": "省略字段",
             "omittedField": "已省略字段",
@@ -874,6 +875,10 @@
             "viewMode": "正文视图方式",
             "viewTree": "结构化预览",
             "viewText": "文本视图",
+            "textPreviewLimited": "仅显示前 {count, number} 个字符以保持页面流畅，复制和下载包含全部已保存内容。",
+            "textPreviewLimitedStreaming": "仅显示前 {count, number} 个字符以保持页面流畅，完成后可复制或下载全部已保存内容。",
+            "textPreviewFooter": "其余已保存内容已折叠，可通过顶部复制或下载查看。",
+            "textPreviewFooterStreaming": "其余已保存内容已折叠，完成后可通过顶部复制或下载查看。",
             "copyContent": "复制",
             "downloadContent": "下载",
             "downloadFailed": "下载失败",

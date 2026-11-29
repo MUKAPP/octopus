@@ -625,7 +625,7 @@
             "debug": {
                 "label": "偵錯模式",
                 "hint": "對新請求在記憶體中記錄每次嘗試的原始上游請求與回應，可能包含對話內容。",
-                "details": "原始請求完整保存，回應最多保留前 256 KiB；全部原始報文共用目前日誌記憶體預算，隨日誌一起清理，不寫入資料庫或備份。"
+                "details": "原始請求完整儲存，回應最多保留前 8 MiB；全部原始報文共用目前日誌記憶體預算，隨日誌一起清理，不寫入資料庫或備份。"
             },
             "clear": {
                 "label": "清空歷史日誌",
@@ -823,8 +823,9 @@
                 "liveRefreshing": "即時重新整理中",
                 "noticeTitle": "原始報文說明",
                 "capturedSize": "已擷取",
-                "truncated": "僅保留前 256 KiB，複製和下載也僅包含此前綴。",
-                "incomplete": "上游回應未完整讀取，目前顯示已擷取的部分。",
+                "truncated": "僅保留前 {size}，複製和下載也僅包含這部分已儲存內容。",
+                "incomplete": "未確認讀到 HTTP 回應主體末尾，僅保留已讀取的內容。",
+                "unconfirmedAfterSuccess": "請求已成功；未確認讀到 HTTP 回應主體末尾，以下為已讀取的內容。",
                 "base64": "二進位或非 UTF-8 內容以 Base64 顯示和匯出。",
                 "unavailable": "該次嘗試未擷取原始報文，或日誌已被清理。"
             },
@@ -859,7 +860,7 @@
             "reasonInvalidUtf8": "內容不是有效的 UTF-8",
             "originalSize": "原始",
             "storedSize": "儲存",
-            "partialContentHint": "完整內容未保留，複製和下載也僅包含目前內容。",
+            "partialContentHint": "完整內容未保留，複製和下載也僅包含已儲存內容。",
             "previewDetails": "檢視詳情",
             "omittedFields": "省略欄位",
             "omittedField": "已省略欄位",
@@ -874,6 +875,10 @@
             "viewMode": "正文檢視方式",
             "viewTree": "結構化預覽",
             "viewText": "文字檢視",
+            "textPreviewLimited": "僅顯示前 {count, number} 個字元以保持頁面流暢，複製和下載包含全部已儲存內容。",
+            "textPreviewLimitedStreaming": "僅顯示前 {count, number} 個字元以保持頁面流暢，完成後可複製或下載全部已儲存內容。",
+            "textPreviewFooter": "其餘已儲存內容已摺疊，可透過頂部複製或下載檢視。",
+            "textPreviewFooterStreaming": "其餘已儲存內容已摺疊，完成後可透過頂部複製或下載檢視。",
             "copyContent": "複製",
             "downloadContent": "下載",
             "downloadFailed": "下載失敗",

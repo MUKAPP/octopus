@@ -74,7 +74,7 @@ func RelayLogStoreDebugResponse(id int64, attemptIndex int, version uint64, body
 		return
 	}
 	attempt.receivedBytes += int64(len(body))
-	remaining := model.RelayLogResponseMaxBytes - len(attempt.response)
+	remaining := model.RelayLogDebugResponseMaxBytes - len(attempt.response)
 	if remaining > 0 {
 		attempt.response = append(attempt.response, body[:min(len(body), remaining)]...)
 	}

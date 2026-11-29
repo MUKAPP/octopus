@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Loader2 } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Info, Loader2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { ApiError } from '@/api/client';
 import { type RelayLog, type ChannelAttempt, useLogDebugBody } from '@/api/endpoints/log';
@@ -42,7 +42,10 @@ export function LogDebugBodyPanel({
     const storedLabel = running
         ? undefined
         : `octopus-log-${log.id}-attempt-${index}-raw-${kind}${data?.encoding === 'base64' ? '-base64' : ''}`;
-    const hasNotice = Boolean(data && (data.truncated || !data.complete || data.encoding === 'base64'));
+    const unconfirmedEnd = Boolean(data && !data.complete && !running);
+    const hasNotice = Boolean(data && (data.truncated || unconfirmedEnd || data.encoding === 'base64'));
+    const noticeWarning = Boolean(data?.truncated || (unconfirmedEnd && attempt.status !== 'success'));
+    const NoticeIcon = noticeWarning ? AlertTriangle : Info;
     const showSizeSummary = Boolean(data && (data.truncated || !data.complete || data.captured_bytes !== data.stored_bytes));
 
     const Icon = kind === 'request' ? ArrowUpFromLine : ArrowDownToLine;
@@ -72,10 +75,10 @@ export function LogDebugBodyPanel({
                     </div>
                 )}
                 {hasNotice && data && (
-                    <div className="flex flex-col gap-1 border-b border-border/70 bg-amber-500/5 px-3 py-2.5 text-xs leading-relaxed md:px-4">
+                    <div className={cn('flex flex-col gap-1 border-b border-border/70 px-3 py-2.5 text-xs leading-relaxed md:px-4', noticeWarning ? 'bg-amber-500/5' : 'bg-muted/50')}>
                         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                            <span className="font-medium text-amber-700 dark:text-amber-300">{t('debug.noticeTitle')}</span>
+                            <NoticeIcon className={cn('size-3.5 shrink-0', noticeWarning ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')} aria-hidden="true" />
+                            <span className={cn('font-medium', noticeWarning ? 'text-amber-700 dark:text-amber-300' : 'text-foreground')}>{t('debug.noticeTitle')}</span>
                             {showSizeSummary && (
                                 <span className="min-w-0 break-words tabular-nums text-muted-foreground">
                                     {t('debug.capturedSize')} {formatBytes(data.captured_bytes, locale)}
@@ -85,8 +88,8 @@ export function LogDebugBodyPanel({
                             )}
                         </div>
                         <div className="space-y-0.5 text-muted-foreground">
-                            {data.truncated && <p>{t('debug.truncated')}</p>}
-                            {!data.complete && <p>{t(running ? 'responseStreaming' : 'debug.incomplete')}</p>}
+                            {data.truncated && <p>{t('debug.truncated', { size: formatBytes(data.stored_bytes, locale) })}</p>}
+                            {unconfirmedEnd && <p>{t(attempt.status === 'success' ? 'debug.unconfirmedAfterSuccess' : 'debug.incomplete')}</p>}
                             {data.encoding === 'base64' && <p>{t('debug.base64')}</p>}
                         </div>
                     </div>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion, type Transition } from 'motion/react';
-import { AlertTriangle, Braces, Check, ChevronDown, Copy, Download, ExternalLink, FileText, Loader2, X } from 'lucide-react';
+import { AlertTriangle, Braces, Check, ChevronDown, Copy, Download, ExternalLink, FileText, Info, Loader2, X } from 'lucide-react';
 import JsonView from '@uiw/react-json-view';
 import { githubDarkTheme } from '@uiw/react-json-view/githubDark';
 import { githubLightTheme } from '@uiw/react-json-view/githubLight';
@@ -18,6 +18,9 @@ import { formatBytes } from './format';
 
 /** 树视图默认展开到该层级，更深的节点折叠并可逐个展开。 */
 const initialExpandLevel = 2;
+
+/** 仅限制页面文本渲染；复制和下载始终使用完整的已保存正文。 */
+const textPreviewMaxChars = 20_000;
 
 function formatCount(value: number, locale: string): string {
     if (!Number.isFinite(value)) return '—';
@@ -448,6 +451,13 @@ export function LogBodyContent({
         }
     }, [content, parsed.isJson, storedLabel, t]);
 
+    const textPreview = useMemo(() => {
+        if (!content) return '';
+        if (content.length <= textPreviewMaxChars) return content;
+        // 只遍历有界前缀，按 Unicode 码点计数，避免切断 emoji 的代理对。
+        return Array.from(content.slice(0, textPreviewMaxChars * 2)).slice(0, textPreviewMaxChars).join('');
+    }, [content]);
+    const textPreviewLimited = Boolean(content && textPreview.length < content.length);
     const activeView: BodyView = parsed.structured ? view : 'text';
     const canStore = Boolean(content) && Boolean(storedLabel);
     // 视图切换只取决于已加载的结构化内容；复制/下载才需要已保存内容标识。
@@ -529,6 +539,14 @@ export function LogBodyContent({
                     )}
                 </div>
             )}
+            {activeView === 'text' && textPreviewLimited && (
+                <div className="flex min-w-0 items-start gap-2 border-b border-border/70 bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground md:px-4">
+                    <Info className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <p className="min-w-0 break-words">
+                        {t(canStore ? 'textPreviewLimited' : 'textPreviewLimitedStreaming', { count: textPreviewMaxChars })}
+                    </p>
+                </div>
+            )}
             {shouldRender && images && images.length > 0 && <LogImagePreview images={images} />}
             {!content ? (
                 <pre className="p-4 text-xs leading-relaxed whitespace-pre-wrap wrap-break-word text-muted-foreground">
@@ -592,16 +610,23 @@ export function LogBodyContent({
                             </JsonView>
                         </motion.div>
                     ) : (
-                        <motion.pre
+                        <motion.div
                             key="text"
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
                             exit={{ opacity: 0 }}
                             transition={bodySwapTransition}
-                            className="p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-break-word text-muted-foreground"
+                            className="flex min-w-0 flex-col"
                         >
-                            {content}
-                        </motion.pre>
+                            <pre className="p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-break-word text-muted-foreground">
+                                {textPreview}
+                            </pre>
+                            {textPreviewLimited && (
+                                <p className="border-t border-border/70 bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground md:px-4">
+                                    {t(canStore ? 'textPreviewFooter' : 'textPreviewFooterStreaming')}
+                                </p>
+                            )}
+                        </motion.div>
                     )}
                 </AnimatePresence>
             )}

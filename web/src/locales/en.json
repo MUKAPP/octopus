@@ -625,7 +625,7 @@
             "debug": {
                 "label": "Debug mode",
                 "hint": "Keep each attempt's raw upstream request and response in memory for new requests. Content may include conversations.",
-                "details": "Requests are stored in full and responses keep up to the first 256 KiB. All raw bodies share the current log memory budget, are cleared with the log, and are not written to the database or backups."
+                "details": "Requests are stored in full and responses keep up to the first 8 MiB. All raw bodies share the current log memory budget, are cleared with the log, and are not written to the database or backups."
             },
             "clear": {
                 "label": "Clear History Logs",
@@ -823,8 +823,9 @@
                 "liveRefreshing": "Live refreshing",
                 "noticeTitle": "Raw body notice",
                 "capturedSize": "Captured",
-                "truncated": "Only the first 256 KiB was retained. Copy and download include this prefix.",
-                "incomplete": "The upstream response was not fully read; only captured bytes are shown.",
+                "truncated": "Only the first {size} was retained. Copy and download include only this stored prefix.",
+                "incomplete": "End of HTTP response body was not confirmed. Only the bytes read were retained.",
+                "unconfirmedAfterSuccess": "The request succeeded; end of HTTP response body was not confirmed. The bytes read are shown below.",
                 "base64": "Binary or non-UTF-8 bytes are shown and exported as Base64.",
                 "unavailable": "No raw body was captured for this attempt, or the log has been cleared."
             },
@@ -859,7 +860,7 @@
             "reasonInvalidUtf8": "Content is not valid UTF-8",
             "originalSize": "Original",
             "storedSize": "Stored",
-            "partialContentHint": "The full content was not retained. Copy and download include only the content shown.",
+            "partialContentHint": "The full content was not retained. Copy and download include only the stored content.",
             "previewDetails": "View details",
             "omittedFields": "Omitted fields",
             "omittedField": "Omitted field",
@@ -874,6 +875,10 @@
             "viewMode": "Body view mode",
             "viewTree": "Structured preview",
             "viewText": "Text view",
+            "textPreviewLimited": "Only the first {count, number} characters are shown to keep the page responsive. Copy and download include all stored content.",
+            "textPreviewLimitedStreaming": "Only the first {count, number} characters are shown to keep the page responsive. Copy and download will be available once completed.",
+            "textPreviewFooter": "Remaining stored content is omitted here. Use Copy or Download above to view it all.",
+            "textPreviewFooterStreaming": "Remaining stored content is omitted here. Copy and download will be available once completed.",
             "copyContent": "Copy",
             "downloadContent": "Download",
             "downloadFailed": "Download failed",
