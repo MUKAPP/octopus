@@ -42,7 +42,7 @@ pnpm build
 - 轨道 host 作为父层首个绝对定位子节点，显式清零 margin，避免改变 `space-y-*` 的末子节点间距；host 恢复时保持相同插入位置。
 - 热力图等横向滚动区域同时保留渐隐 mask 和底部滚动条。
 
-MorphingDialog（`src/components/ui/morphing-dialog.tsx`）的视口容器用 `overflow-clip` 限制可见范围，避免焦点或 `scrollIntoView` 滚动容器本身。内容仍可能裁切溢出的子元素，因此浮层不要依赖绝对定位越出宿主卡片。设置中的密钥与账号表单通过 `MorphingDialogOverlayLayer` 挂到 `document.body`，由浮层自己承担视口高度约束、滚动和嵌套键盘处理；外点不丢弃草稿，提交期间禁用取消操作和 Escape 关闭。
+MorphingDialog（`src/components/ui/morphing-dialog.tsx`）打开时按实例持有页面滚动锁，正常关闭或被日志更新、虚拟列表直接卸载时均释放；多个对话框重叠时，最后一个释放后才移除 `body` 的 `overflow-hidden`，并保留打开前已有的该 class。视口容器用 `overflow-clip` 限制可见范围，避免焦点或 `scrollIntoView` 滚动容器本身。内容仍可能裁切溢出的子元素，因此浮层不要依赖绝对定位越出宿主卡片。设置中的密钥与账号表单通过 `MorphingDialogOverlayLayer` 挂到 `document.body`，由浮层自己承担视口高度约束、滚动和嵌套键盘处理；外点不丢弃草稿，提交期间禁用取消操作和 Escape 关闭。
 
 移动端通过 `viewport-fit=cover` 让背景铺到边缘；`src/globals.css` 的四向 `--safe-area-*` token 统一约束内容。导航栏采用半透明毛玻璃背景（`bg-sidebar/80 backdrop-blur-md`）；移动端距底 `1rem + var(--safe-area-bottom)` 并带 200ms `bottom` 过渡以缓和移动浏览器底栏收放时安全区跳变，同时在移动端底部叠放纯色渐出遮罩（`.mobile-bottom-fade`）柔化导航栏下方滚出内容；滚动内容用 `pb-nav-clearance` / `h-nav-clearance` 留出导航净空，AppShell 本身不重复添加底部 inset。两类 MorphingDialog portal 使用 `--overlay-*` 四向边界，可用高度只由外层扣除一次，内部面板继续 `max-h-full` 并自行滚动。
 

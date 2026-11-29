@@ -240,6 +240,26 @@ const noop = () => {};
 /** 已打开浮层的后进先出顺序，仅最上层浮层响应 Escape/Tab */
 const openLayerStack: string[] = [];
 
+let bodyScrollLockCount = 0;
+let bodyScrollWasLocked = false;
+
+function lockBodyScroll() {
+  const body = document.body;
+  if (bodyScrollLockCount === 0) {
+    bodyScrollWasLocked = body.classList.contains('overflow-hidden');
+  }
+  bodyScrollLockCount += 1;
+  body.classList.add('overflow-hidden');
+
+  return () => {
+    bodyScrollLockCount -= 1;
+    // 最后一个对话框关闭或卸载时才解锁，保留打开前已有的锁。
+    if (bodyScrollLockCount === 0 && !bodyScrollWasLocked) {
+      body.classList.remove('overflow-hidden');
+    }
+  };
+}
+
 /** 宿主对话框与内部浮层共享的层级状态 */
 type NestedLayerContextValue = {
   /** 是否处于对话框宿主内；页面内的浮层为 false */
@@ -325,12 +345,12 @@ function MorphingDialogContent({
 
   useEffect(() => {
     if (isOpen) {
-      document.body.classList.add('overflow-hidden');
+      const unlockBodyScroll = lockBodyScroll();
       collectFocusables(containerRef.current)[0]?.focus();
-    } else {
-      document.body.classList.remove('overflow-hidden');
-      triggerRef.current?.focus();
+      // 日志更新或虚拟列表可直接卸载弹窗，不一定先进入关闭状态。
+      return unlockBodyScroll;
     }
+    triggerRef.current?.focus();
   }, [isOpen, triggerRef]);
 
   useClickOutside(
