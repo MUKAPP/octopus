@@ -108,7 +108,15 @@ func newOutbound(channelType llm.APIFormat, request *llm.Request, modelName, bas
 		case llm.APIFormatOpenAIResponse:
 			return responses.NewOutboundTransformer(baseURL, key)
 		case llm.APIFormatAnthropicMessage:
-			return anthropic.NewOutboundTransformer(baseURL, key)
+			outbound, err := anthropic.NewOutboundTransformer(baseURL, key)
+			if err != nil {
+				return nil, err
+			}
+			name := strings.ToLower(strings.TrimSpace(modelName))
+			if channelType == dbmodel.ChannelTypeAnyRouter && strings.HasPrefix(name, "gemini-") && strings.HasSuffix(name, "-cc-format") {
+				return &anyRouterGeminiOutbound{Outbound: outbound}, nil
+			}
+			return outbound, nil
 		case llm.APIFormatGeminiContents:
 			return gemini.NewOutboundTransformer(baseURL, key)
 		case dbmodel.ChannelTypeDoubao:
