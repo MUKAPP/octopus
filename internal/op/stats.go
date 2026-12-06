@@ -679,7 +679,8 @@ type StatsAnalyticsMetrics struct {
 }
 
 type StatsAnalyticsTrendPoint struct {
-	Date string `json:"date"`
+	Date   string `json:"date"`
+	Bucket string `json:"bucket,omitempty"`
 	StatsAnalyticsMetrics
 }
 
@@ -700,6 +701,8 @@ type StatsAnalyticsResponse struct {
 	AvailableFrom     string                     `json:"available_from"`
 	ResolvedStartDate string                     `json:"resolved_start_date"`
 	ResolvedEndDate   string                     `json:"resolved_end_date"`
+	ServerNow         string                     `json:"server_now"`
+	TrendGranularity  string                     `json:"trend_granularity"`
 	Summary           StatsAnalyticsMetrics      `json:"summary"`
 	Details           StatsAnalyticsDetails      `json:"details"`
 	Trend             []StatsAnalyticsTrendPoint `json:"trend"`
@@ -848,6 +851,7 @@ const statsUsageSumSelect = "" +
 // StatsAnalyticsGet only holds the usage lock while merging daily rows and pending deltas.
 // Durable metadata queries do not access that cache and must not block relay updates.
 func StatsAnalyticsGet(ctx context.Context, filter StatsAnalyticsFilter) (StatsAnalyticsResponse, error) {
+	now := time.Now().In(time.Local)
 	result, err := statsAnalyticsUsageGet(ctx, filter)
 	if err != nil {
 		return result, err
@@ -861,7 +865,11 @@ func StatsAnalyticsGet(ctx context.Context, filter StatsAnalyticsFilter) (StatsA
 			return result, fmt.Errorf("analytics metadata summary: %w", err)
 		}
 	}
-	if err := statsAnalyticsCacheCoverage(ctx, filter, &result); err != nil {
+	trendCacheHandled, err := statsAnalyticsTrendResolve(ctx, filter, &result, now)
+	if err != nil {
+		return result, fmt.Errorf("analytics trend: %w", err)
+	}
+	if err := statsAnalyticsCacheCoverage(ctx, filter, &result, !trendCacheHandled); err != nil {
 		return result, fmt.Errorf("analytics cache coverage: %w", err)
 	}
 	return result, nil

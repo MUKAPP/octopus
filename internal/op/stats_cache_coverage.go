@@ -28,38 +28,42 @@ func applyStatsCacheCoverage(target *StatsAnalyticsMetrics, row statsCacheCovera
 	}
 }
 
-func statsAnalyticsCacheCoverage(ctx context.Context, filter StatsAnalyticsFilter, result *StatsAnalyticsResponse) error {
+func statsAnalyticsCacheCoverage(ctx context.Context, filter StatsAnalyticsFilter, result *StatsAnalyticsResponse, includeTrend bool) error {
 	var summary statsCacheCoverageRow
 	if err := metadataQuery(ctx, filter, true).Where("cache_read_token IS NOT NULL").Select(statsCacheCoverageSelect).Scan(&summary).Error; err != nil {
 		return err
 	}
 	applyStatsCacheCoverage(&result.Summary, summary)
-	groups := []struct {
+	type coverageGroup struct {
 		selectColumns string
 		groupColumns  string
 		targets       map[statsUsageEntityKey]*StatsAnalyticsMetrics
-	}{
-		{"date AS name", "date", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics)},
-		{"request_model_name AS name", "request_model_name", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics)},
-		{"actual_model_name AS name", "actual_model_name", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics)},
-		{"api_key_id AS id,api_key_name AS name", "api_key_id,api_key_name", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics)},
-		{"channel_id AS id,channel_name AS name", "channel_id,channel_name", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics)},
 	}
-	for i := range result.Trend {
-		groups[0].targets[statsUsageEntityKey{Name: result.Trend[i].Date}] = &result.Trend[i].StatsAnalyticsMetrics
+	groups := make([]coverageGroup, 0, 5)
+	if includeTrend {
+		trendGroup := coverageGroup{"date AS name", "date", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics, len(result.Trend))}
+		for i := range result.Trend {
+			trendGroup.targets[statsUsageEntityKey{Name: result.Trend[i].Date}] = &result.Trend[i].StatsAnalyticsMetrics
+		}
+		groups = append(groups, trendGroup)
 	}
+	modelGroup := coverageGroup{"request_model_name AS name", "request_model_name", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics, len(result.ByModel))}
 	for i := range result.ByModel {
-		groups[1].targets[statsUsageEntityKey{Name: result.ByModel[i].Name}] = &result.ByModel[i].StatsAnalyticsMetrics
+		modelGroup.targets[statsUsageEntityKey{Name: result.ByModel[i].Name}] = &result.ByModel[i].StatsAnalyticsMetrics
 	}
+	actualModelGroup := coverageGroup{"actual_model_name AS name", "actual_model_name", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics, len(result.ByActualModel))}
 	for i := range result.ByActualModel {
-		groups[2].targets[statsUsageEntityKey{Name: result.ByActualModel[i].Name}] = &result.ByActualModel[i].StatsAnalyticsMetrics
+		actualModelGroup.targets[statsUsageEntityKey{Name: result.ByActualModel[i].Name}] = &result.ByActualModel[i].StatsAnalyticsMetrics
 	}
+	apiKeyGroup := coverageGroup{"api_key_id AS id,api_key_name AS name", "api_key_id,api_key_name", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics, len(result.ByAPIKey))}
 	for i := range result.ByAPIKey {
-		groups[3].targets[statsUsageEntityKey{ID: result.ByAPIKey[i].ID, Name: result.ByAPIKey[i].Name}] = &result.ByAPIKey[i].StatsAnalyticsMetrics
+		apiKeyGroup.targets[statsUsageEntityKey{ID: result.ByAPIKey[i].ID, Name: result.ByAPIKey[i].Name}] = &result.ByAPIKey[i].StatsAnalyticsMetrics
 	}
+	channelGroup := coverageGroup{"channel_id AS id,channel_name AS name", "channel_id,channel_name", make(map[statsUsageEntityKey]*StatsAnalyticsMetrics, len(result.ByChannel))}
 	for i := range result.ByChannel {
-		groups[4].targets[statsUsageEntityKey{ID: result.ByChannel[i].ID, Name: result.ByChannel[i].Name}] = &result.ByChannel[i].StatsAnalyticsMetrics
+		channelGroup.targets[statsUsageEntityKey{ID: result.ByChannel[i].ID, Name: result.ByChannel[i].Name}] = &result.ByChannel[i].StatsAnalyticsMetrics
 	}
+	groups = append(groups, modelGroup, actualModelGroup, apiKeyGroup, channelGroup)
 	for _, group := range groups {
 		var rows []statsCacheCoverageRow
 		if err := metadataQuery(ctx, filter, true).Where("cache_read_token IS NOT NULL").Select(group.selectColumns + "," + statsCacheCoverageSelect).Group(group.groupColumns).Scan(&rows).Error; err != nil {

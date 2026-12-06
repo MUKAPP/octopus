@@ -7,6 +7,7 @@ import { formatCount, formatMoney, formatTime } from '@/lib/utils';
  */
 
 export type AnalyticsPeriod = 'today' | '7d' | '30d' | 'all' | 'custom';
+export type AnalyticsTrendGranularity = 'hour' | '3h' | '6h' | 'day' | 'week' | 'month';
 
 export interface AnalyticsFilters {
     period: AnalyticsPeriod;
@@ -115,9 +116,11 @@ export interface AnalyticsResponse {
     available_from: string;
     resolved_start_date: string;
     resolved_end_date: string;
+    server_now?: string;
+    trend_granularity?: AnalyticsTrendGranularity;
     summary: AnalyticsMetrics;
     details: AnalyticsDetails;
-    trend: ({ date: string } & AnalyticsMetrics)[];
+    trend: ({ date: string; bucket?: string } & AnalyticsMetrics)[];
     by_model: ({ name: string } & AnalyticsMetrics)[];
     by_actual_model: ({ name: string } & AnalyticsMetrics)[];
     by_api_key: ({ id: number; name: string } & AnalyticsMetrics)[];
@@ -169,13 +172,19 @@ export interface AnalyticsResponseFormatted {
     available_from: string;
     resolved_start_date: string;
     resolved_end_date: string;
+    server_now: string;
+    trend_granularity: AnalyticsTrendGranularity;
     summary: AnalyticsMetricsFormatted;
     details: AnalyticsDetails;
-    trend: { date: string; metrics: AnalyticsMetricsFormatted }[];
+    trend: { date: string; bucket: string; metrics: AnalyticsMetricsFormatted }[];
     by_model: { name: string; metrics: AnalyticsMetricsFormatted }[];
     by_actual_model: { name: string; metrics: AnalyticsMetricsFormatted }[];
     by_api_key: { id: number; name: string; metrics: AnalyticsMetricsFormatted }[];
     by_channel: { id: number; name: string; metrics: AnalyticsMetricsFormatted }[];
+}
+
+function formatDateToBucket(date: string): string {
+    return date.length === 8 ? `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}` : date;
 }
 
 /**
@@ -287,10 +296,13 @@ export function useAnalytics(filters: AnalyticsFilters, enabled = true): UseQuer
             available_from: data.available_from,
             resolved_start_date: data.resolved_start_date,
             resolved_end_date: data.resolved_end_date,
+            server_now: data.server_now ?? '',
+            trend_granularity: data.trend_granularity ?? 'day',
             summary: formatMetrics(data.summary),
             details: data.details,
             trend: data.trend.map((item) => ({
                 date: item.date,
+                bucket: item.bucket || formatDateToBucket(item.date),
                 metrics: formatMetrics(item),
             })),
             by_model: data.by_model.map((item) => ({

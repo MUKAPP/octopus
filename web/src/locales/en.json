@@ -81,7 +81,15 @@
                 "latency": "Average total duration"
             },
             "empty": "No data in the selected range",
-            "metricLabel": "Trend metric"
+            "metricLabel": "Trend metric",
+            "granularity": {
+                "hour": "Hourly",
+                "3h": "Every 3h",
+                "6h": "Every 6h",
+                "day": "Daily",
+                "week": "Weekly",
+                "month": "Monthly"
+            }
         },
         "breakdown": {
             "tab": {

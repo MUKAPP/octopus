@@ -8,19 +8,16 @@ import { formatCount, formatMoney, formatTime } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, TrendingUp } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import type { AnalyticsMetricsFormatted, AnalyticsResponseFormatted } from '@/api/endpoints/analytics';
+import type { AnalyticsResponseFormatted } from '@/api/endpoints/analytics';
 import { useAnalyticsViewStore, type AnalyticsChartMetric } from './store';
+import { buildTrendSeries, TREND_METRIC_KEYS, type TrendSeriesPoint } from './trend-series';
 import { InlineRetry } from '@/components/common/InlineRetry';
 
 interface TrendChartProps {
     query: UseQueryResult<AnalyticsResponseFormatted>;
 }
 
-const METRIC_KEYS = {
-    cost: 'total_cost', count: 'request_count', tokens: 'total_token', input: 'input_token',
-    output: 'output_token', cached: 'observed_cached_token', cacheRatio: 'cache_read_ratio',
-    success: 'success_rate', failed: 'request_failed', latency: 'average_wait_time',
-} as const satisfies Record<AnalyticsChartMetric, keyof AnalyticsMetricsFormatted>;
+const METRIC_OPTIONS = Object.keys(TREND_METRIC_KEYS) as AnalyticsChartMetric[];
 
 export function TrendChart({ query }: TrendChartProps) {
     const t = useTranslations('analytics.chart');
@@ -29,10 +26,11 @@ export function TrendChart({ query }: TrendChartProps) {
     const data = query.data;
     const chartMetric = useAnalyticsViewStore((state) => state.chartMetric);
     const setChartMetric = useAnalyticsViewStore((state) => state.setChartMetric);
-    const chartData = useMemo(() => data?.trend.map((point) => ({
-        date: `${point.date.slice(4, 6)}/${point.date.slice(6, 8)}`,
-        value: point.metrics[METRIC_KEYS[chartMetric]]?.raw ?? null,
-    })) ?? [], [data, chartMetric]);
+    const chartData = useMemo(() => buildTrendSeries(data, chartMetric), [data, chartMetric]);
+    const axisLabelByBucket = useMemo(
+        () => new Map(chartData.map((point) => [point.bucket, point.axisLabel])),
+        [chartData],
+    );
     const config = { value: { label: t(`metricType.${chartMetric}`) } };
     const formatValue = (value: number) => {
         if (chartMetric === 'cacheRatio' || chartMetric === 'success') return `${value.toFixed(1)}%`;
@@ -57,11 +55,18 @@ export function TrendChart({ query }: TrendChartProps) {
         <section className="rounded-3xl border border-border bg-card pt-4 pb-2 text-card-foreground">
             {query.isError && data && <p role="alert" className="px-4 pb-2 text-sm text-destructive">{tFeedback('loadFailed')}</p>}
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-3">
-                <h3 className="text-base font-semibold">{t('title')}</h3>
+                <div className="flex items-center gap-2">
+                    <h3 className="text-base font-semibold">{t('title')}</h3>
+                    {data && chartData.length > 0 && (
+                        <span className="rounded-full border border-border/70 bg-muted/25 px-2.5 py-0.5 text-xs text-muted-foreground">
+                            {t(`granularity.${data.trend_granularity}`)}
+                        </span>
+                    )}
+                </div>
                 <Select value={chartMetric} onValueChange={(value) => setChartMetric(value as AnalyticsChartMetric)}>
                     <SelectTrigger aria-label={t('metricLabel')} className="w-44"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                        {(Object.keys(METRIC_KEYS) as AnalyticsChartMetric[]).map((metric) => <SelectItem key={metric} value={metric}>{t(`metricType.${metric}`)}</SelectItem>)}
+                        {METRIC_OPTIONS.map((metric) => <SelectItem key={metric} value={metric}>{t(`metricType.${metric}`)}</SelectItem>)}
                     </SelectContent>
                 </Select>
             </div>
@@ -72,10 +77,57 @@ export function TrendChart({ query }: TrendChartProps) {
                     <AreaChart accessibilityLayer data={chartData} margin={{ left: 4, right: 16 }}>
                         <defs><linearGradient id="analyticsTrendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.6} /><stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.03} /></linearGradient></defs>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={24} />
+                        <XAxis
+                            dataKey="bucket"
+                            tickLine={false}
+                            axisLine={false}
+                            minTickGap={32}
+                            tickFormatter={(bucket: string) => axisLabelByBucket.get(bucket) ?? bucket}
+                        />
                         <YAxis tickLine={false} axisLine={false} tickFormatter={formatValue} width={72} />
-                        <ChartTooltip cursor={false} content={<ChartTooltipContent indicator="line" formatter={(value) => <span className="tabular-nums">{formatValue(Number(value))}</span>} />} />
-                        <Area type="monotone" dataKey="value" stroke="var(--chart-1)" fill="url(#analyticsTrendFill)" strokeWidth={2} isAnimationActive={!shouldReduceMotion} animationDuration={DURATION.panel * 1000} animationEasing="ease-in-out" />
+                        <ChartTooltip
+                            cursor={false}
+                            content={(
+                                <ChartTooltipContent
+                                    indicator="dot"
+                                    labelFormatter={(_, payload) => (payload?.[0]?.payload as TrendSeriesPoint | undefined)?.tooltipLabel ?? ''}
+                                    formatter={(value) => {
+                                        if (value === null || value === undefined) return null;
+                                        return (
+                                            <div className="flex flex-1 items-center justify-between gap-4">
+                                                <span className="text-muted-foreground">{t(`metricType.${chartMetric}`)}</span>
+                                                <span className="font-mono font-medium tabular-nums">{formatValue(Number(value))}</span>
+                                            </div>
+                                        );
+                                    }}
+                                />
+                            )}
+                        />
+                        <Area
+                            type="monotone"
+                            dataKey="value"
+                            stroke="var(--chart-1)"
+                            fill="url(#analyticsTrendFill)"
+                            strokeWidth={2}
+                            connectNulls={false}
+                            dot={(dotProps) => {
+                                const { cx, cy, index, payload } = dotProps as { cx?: number; cy?: number; index?: number; payload?: TrendSeriesPoint };
+                                if (
+                                    cx === undefined ||
+                                    cy === undefined ||
+                                    index === undefined ||
+                                    payload?.value == null ||
+                                    chartData[index - 1]?.value != null ||
+                                    chartData[index + 1]?.value != null
+                                ) {
+                                    return <g key={`empty-${index ?? 0}`} />;
+                                }
+                                return <circle key={`dot-${payload.bucket}`} cx={cx} cy={cy} r={3} fill="var(--chart-1)" strokeWidth={0} />;
+                            }}
+                            isAnimationActive={!shouldReduceMotion}
+                            animationDuration={DURATION.panel * 1000}
+                            animationEasing="ease-in-out"
+                        />
                     </AreaChart>
                 </ChartContainer>
             )}

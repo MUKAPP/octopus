@@ -81,7 +81,15 @@
                 "latency": "平均总耗时"
             },
             "empty": "所选范围内暂无数据",
-            "metricLabel": "趋势指标"
+            "metricLabel": "趋势指标",
+            "granularity": {
+                "hour": "按小时",
+                "3h": "每 3 小时",
+                "6h": "每 6 小时",
+                "day": "按天",
+                "week": "按周",
+                "month": "按月"
+            }
         },
         "breakdown": {
             "tab": {
