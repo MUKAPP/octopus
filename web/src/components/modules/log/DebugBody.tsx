@@ -1,8 +1,11 @@
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Info, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, Copy, Info, Loader2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { ApiError } from '@/api/client';
-import { type RelayLog, type ChannelAttempt, useLogDebugBody } from '@/api/endpoints/log';
+import { type RelayLog, type ChannelAttempt, type RelayLogDebugHeader, useLogDebugBody } from '@/api/endpoints/log';
 import { useMorphingDialog } from '@/components/ui/morphing-dialog';
+import { toast } from '@/components/common/Toast';
+import { copyText } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { LogBodyContent } from './Body';
 import { formatBytes } from './format';
@@ -17,6 +20,121 @@ export interface LogDebugBodyPanelProps {
     headerExtra?: React.ReactNode;
     /** 手机端已有顶部分段 Tab 时隐藏重复标题栏。 */
     hideHeader?: boolean;
+}
+
+function DebugHeadersSection({
+    kind,
+    headers,
+    truncated,
+}: {
+    kind: 'request' | 'response';
+    headers: readonly RelayLogDebugHeader[];
+    truncated: boolean;
+}) {
+    const t = useTranslations('log.card');
+    const copyT = useTranslations('common.copy');
+    const [open, setOpen] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const copyButtonRef = useRef<HTMLButtonElement | null>(null);
+    const copiedTimerRef = useRef<number | null>(null);
+
+    useEffect(() => () => {
+        if (copiedTimerRef.current !== null) {
+            window.clearTimeout(copiedTimerRef.current);
+        }
+    }, []);
+
+    const handleCopy = useCallback(async () => {
+        const text = headers.map((header) => `${header.name}: ${header.value}`).join('\n');
+        try {
+            await copyText(text);
+        } catch (cause) {
+            if (copiedTimerRef.current !== null) {
+                window.clearTimeout(copiedTimerRef.current);
+                copiedTimerRef.current = null;
+            }
+            setCopied(false);
+            toast.error(copyT('failed'), {
+                description: cause instanceof Error ? cause.message : String(cause),
+            });
+            return;
+        } finally {
+            copyButtonRef.current?.focus();
+        }
+        setCopied(true);
+        toast.success(copyT('success'));
+        if (copiedTimerRef.current !== null) {
+            window.clearTimeout(copiedTimerRef.current);
+        }
+        copiedTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
+    }, [copyT, headers]);
+
+    return (
+        <div className="border-b border-border/70 bg-muted/20">
+            <div className="flex items-center justify-between gap-2 px-3 py-2 md:px-4">
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpen((value) => !value)}
+                    className="flex min-w-0 items-center gap-1.5 rounded-md text-xs font-medium text-foreground transition-colors hover:text-foreground/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                    <ChevronDown
+                        className={cn(
+                            'size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none',
+                            open && 'rotate-180',
+                        )}
+                        aria-hidden="true"
+                    />
+                    <span className="truncate">{t(kind === 'request' ? 'debug.requestHeaders' : 'debug.responseHeaders')}</span>
+                    <span className="rounded-full border border-border/70 bg-muted/60 px-1.5 py-0.2 text-[10px] font-normal tabular-nums text-muted-foreground">
+                        {headers.length}
+                    </span>
+                </button>
+                <button
+                    type="button"
+                    ref={copyButtonRef}
+                    onClick={() => void handleCopy()}
+                    disabled={headers.length === 0}
+                    aria-label={t('debug.copyHeaders')}
+                    title={t('debug.copyHeaders')}
+                    className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                >
+                    {copied ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : <Copy className="size-3.5 shrink-0" aria-hidden="true" />}
+                    <span>{t('debug.copyHeaders')}</span>
+                </button>
+            </div>
+            {open && (
+                <div className="border-t border-border/50 bg-background/40">
+                    {truncated && (
+                        <p className="border-b border-border/50 bg-amber-500/5 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300 md:px-4">
+                            {t('debug.headersTruncated')}
+                        </p>
+                    )}
+                    <dl className="scrollbar max-h-56 overflow-y-auto overscroll-contain px-3 py-2 font-mono text-[11px] leading-relaxed md:px-4">
+                        {headers.map((header, idx) => {
+                            const isRedacted = header.value.endsWith('[REDACTED]');
+                            return (
+                                <div
+                                    key={`${header.name}-${idx}`}
+                                    className="grid grid-cols-1 gap-x-3 gap-y-0.5 border-b border-border/30 py-1 last:border-b-0 sm:grid-cols-[minmax(8rem,auto)_minmax(0,1fr)]"
+                                >
+                                    <dt className="break-all font-medium text-muted-foreground">{header.name}</dt>
+                                    <dd
+                                        className={cn(
+                                            'min-w-0 break-all',
+                                            isRedacted ? 'italic text-muted-foreground/75' : 'text-foreground',
+                                        )}
+                                    >
+                                        {header.value}
+                                    </dd>
+                                </div>
+                            );
+                        })}
+                    </dl>
+                </div>
+            )}
+        </div>
+    );
 }
 
 /**
@@ -108,13 +226,23 @@ export function LogDebugBodyPanel({
                         {t(isNotFound ? 'debug.unavailable' : 'detailUnavailable')}
                     </div>
                 ) : (
-                    <LogBodyContent
-                        key={`${index}-${kind}`}
-                        content={data?.content}
-                        truncated={data?.truncated}
-                        fallbackText={t(kind === 'request' ? 'noRequestContent' : 'noResponseContent')}
-                        storedLabel={storedLabel}
-                    />
+                    <>
+                        {data && ((data.headers?.length ?? 0) > 0 || data.headers_truncated) && (
+                            <DebugHeadersSection
+                                key={`${index}-${kind}-headers`}
+                                kind={kind}
+                                headers={data.headers ?? []}
+                                truncated={data.headers_truncated === true}
+                            />
+                        )}
+                        <LogBodyContent
+                            key={`${index}-${kind}`}
+                            content={data?.content}
+                            truncated={data?.truncated}
+                            fallbackText={t(kind === 'request' ? 'noRequestContent' : 'noResponseContent')}
+                            storedLabel={storedLabel}
+                        />
+                    </>
                 )}
             </div>
         </section>

@@ -645,7 +645,7 @@ func relayLogRecordBodyBytes(record *relayLogStoreRecord) int64 {
 	// RequestBody/ResponseBody 与 RelayLog 正文字段共享同一字符串数据，只计一次。
 	bytes := int64(len(record.overview.RequestContent) + len(record.overview.ResponseContent))
 	for _, attempt := range record.debugBodies {
-		bytes += int64(len(attempt.request) + cap(attempt.response))
+		bytes += int64(len(attempt.request) + cap(attempt.response) + attempt.requestHeadersBytes + attempt.responseHeadersBytes)
 	}
 	return bytes
 }

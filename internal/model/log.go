@@ -6,6 +6,9 @@ const RelayLogResponseMaxBytes = 262144
 // RelayLogDebugResponseMaxBytes 为原始响应保留更大的独立前缀，仍计入日志总内存预算。
 const RelayLogDebugResponseMaxBytes = 8 << 20
 
+// RelayLogDebugHeadersMaxBytes 为请求与响应头各自的内存预算，包含条目数组和字符串。
+const RelayLogDebugHeadersMaxBytes = 64 << 10
+
 // AttemptStatus 尝试状态
 type AttemptStatus string
 

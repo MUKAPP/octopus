@@ -533,6 +533,11 @@ export function useLogResponseBody(id: number, startedAt: string | undefined, en
     });
 }
 
+export interface RelayLogDebugHeader {
+    name: string;
+    value: string;
+}
+
 export interface RelayLogDebugBody {
     content: string;
     encoding: 'utf-8' | 'base64';
@@ -540,6 +545,8 @@ export interface RelayLogDebugBody {
     complete: boolean;
     captured_bytes: number;
     stored_bytes: number;
+    headers?: RelayLogDebugHeader[];
+    headers_truncated?: boolean;
 }
 
 export function useLogDebugBody(id: number, startedAt: string | undefined, attemptIndex: number, kind: 'request' | 'response', running: boolean, enabled: boolean) {

@@ -1116,7 +1116,7 @@ func (m *relayPipelineMiddleware) OnOutboundRawRequest(ctx context.Context, requ
 		}
 	}
 	if m.attempt.metrics.DebugEnabled {
-		op.RelayLogStoreDebugRequest(m.attempt.metrics.ID, m.attempt.attemptIndex, request.Body)
+		op.RelayLogStoreDebugRequest(m.attempt.metrics.ID, m.attempt.attemptIndex, request.Body, request.Headers)
 	}
 	m.attempt.recordUpstreamModelName(extractUpstreamModelName(request, outboundFormat))
 	return request, nil
