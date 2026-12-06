@@ -156,6 +156,9 @@ func (r *relayRun) run() {
 			break
 		}
 		r.probe = pass == 1
+		if r.probe && ctx.Err() == nil {
+			r.reopenCircuits = r.reopenAllTrippedCircuits(ctx)
+		}
 		r.iter.Rewind()
 		for r.iter.Next() {
 			r.resetCandidate()
@@ -350,11 +353,31 @@ func (r *relayRun) hasDeferredItem(item dbmodel.GroupItem) bool {
 	return false
 }
 
-func (r *relayRun) deferSelection(key relaySelectionKey) {
+func (r *relayRun) deferSelection(key relaySelectionKey, reason relayDeferReason) {
 	if r.deferred == nil {
-		r.deferred = make(map[relaySelectionKey]struct{})
+		r.deferred = make(map[relaySelectionKey]relayDeferReason)
 	}
-	r.deferred[key] = struct{}{}
+	r.deferred[key] = reason
+}
+
+// reopenAllTrippedCircuits 仅在首轮没有真实尝试且全部延后候选都因熔断被拒绝时恢复。
+// 放行资格归属本请求，避免其他请求再次占用探针后将本次兜底也拦住。
+func (r *relayRun) reopenAllTrippedCircuits(ctx context.Context) bool {
+	if len(r.tried) != 0 || len(r.deferred) == 0 {
+		return false
+	}
+	for _, reason := range r.deferred {
+		if reason != relayDeferCircuit {
+			return false
+		}
+	}
+	for selection := range r.deferred {
+		if err := balancer.ResetCircuit(ctx, selection.channelID, selection.keyID, selection.modelName); err != nil {
+			return false
+		}
+	}
+	log.Infof("all candidate circuits are blocked, reopening %d selections for this request", len(r.deferred))
+	return true
 }
 
 func (r *relayRun) markTried(key relaySelectionKey) {
@@ -501,14 +524,14 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		} else {
 			state, remaining := balancer.GetCircuitState(channel.ID, usedKey.ID, item.ModelName)
 			if state == balancer.StateHalfOpen || (state == balancer.StateOpen && remaining > 0) {
-				r.deferSelection(selection)
+				r.deferSelection(selection, relayDeferCircuit)
 				start := len(r.iter.Attempts())
 				r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name)
 				r.emitAttemptsSince(start)
 				continue
 			}
 			if usedKey.IsCoolingDown(nowSec) {
-				r.deferSelection(selection)
+				r.deferSelection(selection, relayDeferCooldown)
 				start := len(r.iter.Attempts())
 				r.iter.Skip(channel.ID, usedKey.ID, channel.Name, "key is in 429 cooldown")
 				r.emitAttemptsSince(start)
@@ -524,9 +547,9 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 			r.emitAttemptsSince(start)
 			continue
 		}
-		if !r.probe || !balancer.Probe(channel.ID, usedKey.ID, item.ModelName) {
+		if !r.reopenCircuits && (!r.probe || !balancer.Probe(channel.ID, usedKey.ID, item.ModelName)) {
 			if tripped, _ := balancer.IsTripped(channel.ID, usedKey.ID, item.ModelName); tripped {
-				r.deferSelection(selection)
+				r.deferSelection(selection, relayDeferCircuit)
 				start := len(r.iter.Attempts())
 				r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name)
 				r.emitAttemptsSince(start)

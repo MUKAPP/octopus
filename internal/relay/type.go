@@ -22,6 +22,13 @@ type relaySelectionKey struct {
 	modelName string
 }
 
+type relayDeferReason uint8
+
+const (
+	relayDeferCircuit relayDeferReason = iota
+	relayDeferCooldown
+)
+
 type relayRun struct {
 	c               *gin.Context
 	inAdapter       transformer.Inbound
@@ -31,13 +38,14 @@ type relayRun struct {
 	iter            *balancer.Iterator
 	group           dbmodel.Group
 	probe           bool
+	reopenCircuits  bool // 全部候选熔断时，本请求的兜底转发不再受单探针限制
 
 	// clientHeaders 保存受支持压缩编码解码前的入站头快照，供 {client_header:NAME} 占位符使用；
 	// nil 表示普通请求，占位符直接读取现有 Gin 入站头。
 	clientHeaders http.Header
 
 	tried    map[relaySelectionKey]struct{}
-	deferred map[relaySelectionKey]struct{}
+	deferred map[relaySelectionKey]relayDeferReason
 
 	candidateStarted   bool
 	candidateItemIndex int

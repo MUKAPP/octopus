@@ -1,6 +1,7 @@
 package balancer
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -154,6 +155,31 @@ func IsTripped(channelID, keyID int, modelName string) (tripped bool, remaining 
 	default:
 		return false, 0
 	}
+}
+
+// ResetCircuit 在全部候选熔断时重新开放指定组合，保留已恢复 Closed 的新失败计数。
+func ResetCircuit(ctx context.Context, channelID, keyID int, modelName string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	v, ok := globalBreaker.Load(circuitKey(channelID, keyID, modelName))
+	if !ok {
+		return nil
+	}
+	entry := v.(*circuitEntry)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if entry.State != StateOpen && entry.State != StateHalfOpen {
+		return nil
+	}
+	entry.State = StateClosed
+	entry.ConsecutiveFailures = 0
+	entry.LastFailureTime = time.Time{}
+	entry.TripCount = 0
+	return nil
 }
 
 // RecordSuccess 记录成功，重置熔断器状态
