@@ -5,14 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/dlclark/regexp2"
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/transformer"
+	"github.com/tidwall/gjson"
 )
 
 var ErrRateMultiplierUnsupported = errors.New("上游不支持倍率查询")
@@ -46,8 +50,8 @@ func FetchRateMultiplier(ctx context.Context, request model.Channel) (float64, e
 	if resp.StatusCode == http.StatusNotFound {
 		return 0, ErrRateMultiplierUnsupported
 	}
-	if err := validateModelResponse(resp); err != nil {
-		return 0, err
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return 0, fmt.Errorf("获取模型失败，上游返回状态码 %d", resp.StatusCode)
 	}
 
 	var result rateMultiplierResponse
@@ -122,7 +126,7 @@ func fetchOpenAIModels(client *http.Client, ctx context.Context, request model.C
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if err := validateModelResponse(resp); err != nil {
+	if err := validateModelResponse(resp, request); err != nil {
 		return nil, err
 	}
 
@@ -169,7 +173,7 @@ func fetchGeminiModels(client *http.Client, ctx context.Context, request model.C
 			return nil, err
 		}
 		defer resp.Body.Close()
-		if err := validateModelResponse(resp); err != nil {
+		if err := validateModelResponse(resp, request); err != nil {
 			return nil, err
 		}
 
@@ -225,7 +229,7 @@ func fetchAnthropicModels(client *http.Client, ctx context.Context, request mode
 			return nil, err
 		}
 		defer resp.Body.Close()
-		if err := validateModelResponse(resp); err != nil {
+		if err := validateModelResponse(resp, request); err != nil {
 			return nil, err
 		}
 
@@ -251,11 +255,64 @@ func fetchAnthropicModels(client *http.Client, ctx context.Context, request mode
 	return allModels, nil
 }
 
-func validateModelResponse(resp *http.Response) error {
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("获取模型失败，上游返回状态码 %d", resp.StatusCode)
+func validateModelResponse(resp *http.Response, channel model.Channel) error {
+	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		return nil
 	}
-	return nil
+	msg := fmt.Sprintf("获取模型失败，上游返回状态码 %d", resp.StatusCode)
+	// 渠道客户端没有整体超时，避免错误正文迟迟不结束而阻塞同步。
+	timer := time.AfterFunc(2*time.Second, func() { resp.Body.Close() })
+	defer timer.Stop()
+	const limit = 4096
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err == nil && len(body) <= limit && gjson.ValidBytes(body) {
+		if detail := upstreamErrorMessage(body, channel); detail != "" {
+			msg += "：" + detail
+		}
+	}
+	return errors.New(msg)
+}
+
+var modelErrorCredential = regexp.MustCompile(`(?i)\b(?:bearer\s+|sk-|(?:x-api-key|api[_-]?key|token)\s*[:=]\s*)[^\s,;]+`)
+
+func upstreamErrorMessage(body []byte, channel model.Channel) string {
+	first := func(paths ...string) string {
+		for _, path := range paths {
+			v := gjson.GetBytes(body, path)
+			if v.Type == gjson.String || v.Type == gjson.Number {
+				if s := strings.TrimSpace(v.String()); s != "" {
+					return s
+				}
+			}
+		}
+		return ""
+	}
+	code := first("error.status", "error.code", "error.type", "code")
+	message := first("error.message", "message")
+	if code != "" && code != message {
+		if message != "" {
+			code += "："
+		}
+		message = code + message
+	}
+	// 手动提示与自动同步日志共用此文本，先脱敏再截断。
+	redact := func(value string) {
+		if value != "" {
+			message = strings.ReplaceAll(message, value, "[REDACTED]")
+		}
+	}
+	for _, key := range channel.Keys {
+		redact(key.ChannelKey)
+	}
+	for _, header := range channel.CustomHeader {
+		redact(header.HeaderValue)
+	}
+	message = modelErrorCredential.ReplaceAllString(message, "[REDACTED]")
+	message = strings.Join(strings.Fields(message), " ")
+	if text := []rune(message); len(text) > 256 {
+		return string(text[:255]) + "…"
+	}
+	return message
 }
 
 func applyCustomHeaders(req *http.Request, channel model.Channel) {
