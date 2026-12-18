@@ -605,7 +605,7 @@ func (ra *relayAttempt) run() (bool, error) {
 	}
 
 	op.ChannelKeyUpdate(ra.usedKey, 0)
-	span.End(dbmodel.AttemptFailed, fwdErr.Error(), observedStatusCode)
+	span.End(dbmodel.AttemptFailed, compactRelayMessage(fwdErr.Error()), observedStatusCode)
 	op.RelayLogStoreAttemptFinished(ra.metrics.ID, attemptIndex, span.Attempt())
 	op.StatsChannelUpdate(ra.channel.ID, dbmodel.StatsMetrics{
 		WaitTime:      span.Duration().Milliseconds(),

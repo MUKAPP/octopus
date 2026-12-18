@@ -449,8 +449,8 @@ func TestRelayGatewayHTTPErrorDetails(t *testing.T) {
 		{name: "empty_body_424", upstreamStatus: 200, clientStatus: 424, local: true, diagnosticParts: []string{"empty"}},
 		{name: "empty_content_424", upstreamStatus: 200, clientStatus: 424, body: `{"id":"chatcmpl-fixture","object":"chat.completion","created":1,"model":"fixture","choices":[{"index":0,"message":{"role":"assistant","content":""},"finish_reason":"stop"}]}`, local: true, diagnosticParts: []string{"empty response"}},
 		{name: "connection_failure_424", clientStatus: 424, local: true, closeUpstream: true, diagnosticParts: []string{"127.0.0.1"}},
-		{name: "large_utf8_native", upstreamStatus: 500, clientStatus: 500, body: string(largeBody), native: true, detail: llm.ErrorDetail{Message: largeMessage, Type: "api_error"}},
-		{name: "large_utf8_messages", inbound: llm.APIFormatAnthropicMessage, upstreamStatus: 500, clientStatus: 500, body: string(largeBody), detail: llm.ErrorDetail{Message: largeMessage, Type: "api_error"}},
+		{name: "large_utf8_native", upstreamStatus: 500, clientStatus: 500, body: string(largeBody), detail: llm.ErrorDetail{Message: "fixture UTF-8 start\n请减少输入长度", Type: "api_error"}},
+		{name: "large_utf8_messages", inbound: llm.APIFormatAnthropicMessage, upstreamStatus: 500, clientStatus: 500, body: string(largeBody), detail: llm.ErrorDetail{Message: "fixture UTF-8 start\n请减少输入长度", Type: "api_error"}},
 		{name: "nonstandard_json_reason", upstreamStatus: 500, clientStatus: 500, body: `{"error":{"reason":"fixture reason only"}}`, detail: llm.ErrorDetail{Message: `{"error":{"reason":"fixture reason only"}}`, Type: "api_error"}},
 		{name: "empty_json_message", upstreamStatus: 500, clientStatus: 500, body: `{"error":{"message":"","type":"server_error","code":"fixture_empty"}}`, detail: llm.ErrorDetail{Message: `{"error":{"message":"","type":"server_error","code":"fixture_empty"}}`, Type: "server_error", Code: "fixture_empty"}},
 		{name: "200_errors_envelope", upstreamStatus: 200, clientStatus: 500, body: `{"errors":{"message":"fixture errors rejected","type":"invalid_request_error","code":1234,"param":"model","request_id":"fixture-id"}}`, detail: llm.ErrorDetail{Message: "fixture errors rejected", Type: "invalid_request_error", Code: "1234", Param: "model", RequestID: "fixture-id"}},
@@ -582,7 +582,21 @@ func TestRelayGatewayHTTPErrorDetails(t *testing.T) {
 				}
 			}
 			parts := append([]string(nil), tc.diagnosticParts...)
-			if !tc.local && tc.body != "" {
+			if tc.body == string(largeBody) {
+				clientError, _ := response["error"].(map[string]any)
+				message, _ := clientError["message"].(string)
+				if len(relayLog.Attempts) != 1 {
+					t.Fatalf("attempt count = %d, want 1", len(relayLog.Attempts))
+				}
+				for _, text := range []string{message, relayLog.Error, relayLog.Attempts[0].Msg} {
+					prefix, marked := strings.CutSuffix(text, "… [truncated]")
+					start := strings.Index(prefix, tc.detail.Message)
+					if !marked || len(text) > 4096 || !utf8.ValidString(text) || start < 0 || !strings.HasPrefix(largeMessage, prefix[start:]) {
+						t.Errorf("invalid truncated error, length=%d", len(text))
+					}
+				}
+				parts = append(parts, tc.detail.Message)
+			} else if !tc.local && tc.body != "" {
 				// 日志保留源 bytes；JSON 中的换行保持转义，而非再次格式化 message。
 				parts = append(parts, tc.body)
 			} else if tc.detail.Message != "" {

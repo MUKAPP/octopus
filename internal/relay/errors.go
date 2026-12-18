@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/bestruirui/octopus/internal/op"
 	"github.com/looplj/axonhub/llm"
@@ -117,18 +119,22 @@ type relayUpstreamError struct {
 }
 
 func (e *relayUpstreamError) Error() string {
-	if body := strings.TrimSpace(string(e.body)); body != "" {
+	detail := compactRelayDetail(e.detail)
+	if body := bytes.TrimSpace(e.body); len(body) > 0 && len(body) <= relayErrorLimit && detail == e.detail && !relayDump.Match(body) {
 		if e.statusCode != 0 {
 			return fmt.Sprintf("upstream HTTP %d: %s", e.statusCode, body)
 		}
-		return "upstream error: " + body
+		return "upstream error: " + string(body)
 	}
 
 	if e.statusCode == 0 && e.detail == (llm.ErrorDetail{}) && e.cause != nil {
-		return e.cause.Error()
+		return compactRelayMessage(e.cause.Error())
 	}
 
-	message := e.detail.Message
+	message := detail.Message
+	if message == "" && len(e.body) != 0 {
+		message = compactRelayMessage(string(e.body))
+	}
 	if strings.TrimSpace(message) == "" {
 		message = http.StatusText(e.statusCode)
 	}
@@ -145,21 +151,21 @@ func (e *relayUpstreamError) Error() string {
 	} else {
 		diagnostic.WriteString("upstream HTTP 0")
 	}
-	if e.detail.Type != "" {
+	if detail.Type != "" {
 		diagnostic.WriteString(", type: ")
-		diagnostic.WriteString(e.detail.Type)
+		diagnostic.WriteString(detail.Type)
 	}
-	if e.detail.Code != "" {
+	if detail.Code != "" {
 		diagnostic.WriteString(", code: ")
-		diagnostic.WriteString(e.detail.Code)
+		diagnostic.WriteString(detail.Code)
 	}
-	if e.detail.Param != "" {
+	if detail.Param != "" {
 		diagnostic.WriteString(", param: ")
-		diagnostic.WriteString(e.detail.Param)
+		diagnostic.WriteString(detail.Param)
 	}
-	if e.detail.RequestID != "" {
+	if detail.RequestID != "" {
 		diagnostic.WriteString(", request_id: ")
-		diagnostic.WriteString(e.detail.RequestID)
+		diagnostic.WriteString(detail.RequestID)
 	}
 	return diagnostic.String()
 }
@@ -351,12 +357,45 @@ func relayErrorMessage(source *relayUpstreamError) string {
 	return "upstream error"
 }
 
+const relayErrorLimit = 4096
+
+// 网关可能将请求头、正文和堆栈拼在错误后面。兼顾已解码消息和原始 JSON 中的换行。
+var relayDump = regexp.MustCompile(`(?i)(?:^|\n|\\n)[ \t]*(?:(?:original )?request (?:url|headers|payload|body):|response (?:headers|payload):|error traceback:|traceback \(most recent call last\):)`)
+
+func compactRelayMessage(message string) string {
+	if loc := relayDump.FindStringIndex(message[:min(len(message), relayErrorLimit+64)]); loc != nil {
+		message = strings.TrimSpace(message[:loc[0]])
+		if message == "" {
+			return "upstream error"
+		}
+		message = strings.Clone(message)
+	}
+	if len(message) <= relayErrorLimit {
+		return message
+	}
+	const suffix = "… [truncated]"
+	end := relayErrorLimit - len(suffix)
+	for end > 0 && !utf8.RuneStart(message[end]) {
+		end--
+	}
+	return message[:end] + suffix
+}
+
+func compactRelayDetail(detail llm.ErrorDetail) llm.ErrorDetail {
+	detail.Message = compactRelayMessage(detail.Message)
+	detail.Type = compactRelayMessage(detail.Type)
+	detail.Code = compactRelayMessage(detail.Code)
+	detail.Param = compactRelayMessage(detail.Param)
+	detail.RequestID = compactRelayMessage(detail.RequestID)
+	return detail
+}
+
 func relayOpenAIErrorFamily(protocol llm.APIFormat) bool {
 	return strings.HasPrefix(string(protocol), "openai/") || protocol == "doubao"
 }
 
 func relayNativeErrorBody(source *relayUpstreamError, target llm.APIFormat) bool {
-	if source.stream || len(source.body) == 0 {
+	if source.stream || len(source.body) == 0 || len(source.body) > relayErrorLimit || relayDump.Match(source.body) {
 		return false
 	}
 	sameOpenAI := relayOpenAIErrorFamily(source.protocol) && relayOpenAIErrorFamily(target)
@@ -391,7 +430,7 @@ func relayErrorMessageSuffix(message string, detail llm.ErrorDetail, includeCode
 	if detail.Param != "" {
 		message += " [param=" + detail.Param + "]"
 	}
-	return message
+	return compactRelayMessage(message)
 }
 
 func relayErrorSource(err error) *relayUpstreamError {
@@ -415,7 +454,7 @@ func relayClientErrorDetail(source *relayUpstreamError) llm.ErrorDetail {
 	if detail.Type == "" {
 		detail.Type = "api_error"
 	}
-	return detail
+	return compactRelayDetail(detail)
 }
 
 // clientError 仅由源 HTTP/结构化错误事实决定协议和状态；pipeline 包裹不改变本地 424 契约。
@@ -425,7 +464,7 @@ func (r *relayRun) clientError(ctx context.Context, err error) *httpclient.Error
 		body, _ := json.Marshal(struct {
 			Code    int    `json:"code"`
 			Message string `json:"message"`
-		}{http.StatusFailedDependency, err.Error()})
+		}{http.StatusFailedDependency, compactRelayMessage(err.Error())})
 		return &httpclient.Error{StatusCode: http.StatusFailedDependency, Headers: http.Header{"Content-Type": {"application/json"}}, Body: body}
 	}
 	statusCode := source.statusCode
@@ -438,7 +477,7 @@ func (r *relayRun) clientError(ctx context.Context, err error) *httpclient.Error
 		headers.Set("X-Request-Id", detail.RequestID)
 	}
 	clientErr := &httpclient.Error{StatusCode: statusCode, Status: http.StatusText(statusCode), Headers: headers}
-	if relayNativeErrorBody(source, r.inboundType) {
+	if detail == source.detail && relayNativeErrorBody(source, r.inboundType) {
 		clientErr.Body = source.body
 		contentType := source.headers.Get("Content-Type")
 		if contentType == "" {
@@ -493,6 +532,7 @@ func (r *relayRun) clientError(ctx context.Context, err error) *httpclient.Error
 
 // relaySSEErrorBody 使用客户端协议的原生流错误外壳，不复用本地非流式 424 响应。
 func relaySSEErrorBody(protocol llm.APIFormat, detail llm.ErrorDetail) []byte {
+	detail = compactRelayDetail(detail)
 	var body []byte
 	switch protocol {
 	case llm.APIFormatAnthropicMessage:
@@ -593,8 +633,12 @@ func (ra *relayAttempt) streamFailure(event *httpclient.StreamEvent) (*httpclien
 	source := ra.upstreamError
 	ra.upstreamErrorMu.Unlock()
 	detail, _ := decodeRelayErrorDetail(event.Data, nil, failureType)
+	original := detail
+	detail = compactRelayDetail(detail)
+	compact := len(event.Data) > relayErrorLimit || relayDump.Match(event.Data) || detail != original
 	if source != nil {
 		detail = relayClientErrorDetail(source)
+		compact = compact || source.detail != detail
 	}
 	if strings.TrimSpace(detail.Message) == "" {
 		detail.Message = "upstream stream error"
@@ -603,6 +647,14 @@ func (ra *relayAttempt) streamFailure(event *httpclient.StreamEvent) (*httpclien
 	failureErr := ra.normalizeUpstreamError(errors.New(detail.Message))
 	repaired := *event
 	repaired.Type = failureType
+	if compact {
+		if failureType == "response.failed" {
+			repaired.Data, _ = json.Marshal(map[string]any{"type": failureType, "response": map[string]any{"status": "failed", "error": detail}})
+		} else {
+			repaired.Data = relaySSEErrorBody(ra.inboundType, detail)
+		}
+		return &repaired, failureErr
+	}
 	if source == nil && len(bytes.TrimSpace(event.Data)) != 0 {
 		return &repaired, failureErr
 	}

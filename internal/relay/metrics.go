@@ -220,7 +220,7 @@ func (m *RelayMetrics) buildRelayLog(err error, duration time.Duration, attempts
 	relayLog.ResponseImages = extractRelayLogImages(m.InternalRequest, m.InternalResponse)
 	relayLog.ResponseContent, relayLog.ResponseContentTruncated, relayLog.ResponseContentPreview = buildRelayLogContent(m.InternalResponse, responseLogMaxBytes)
 	if err != nil {
-		relayLog.Error = err.Error()
+		relayLog.Error = compactRelayMessage(err.Error())
 	}
 	return relayLog
 }
