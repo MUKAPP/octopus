@@ -1,3 +1,5 @@
+import { Currency } from './Currency';
+import { convertPrices } from './price-currency';
 import { Advanced } from './Advanced';
 import type { PriceRules } from '@/api/model';
 import { Estimate } from './Estimate';
@@ -35,7 +37,7 @@ export function CreateDialogContent() {
     });
 
     const [rules, setRules] = useState<PriceRules>({});
-    const payload = {
+    const entered = {
         rules: source !== 'free' && Object.values(rules).some(v => v !== undefined) ? rules : undefined,
         name: formData.name.trim(),
         price_source: source,
@@ -46,6 +48,8 @@ export function CreateDialogContent() {
         cache_write: parseFloat(formData.cache_write) || 0,
     };
 
+    const factor = entered.rules?.exchange?.per_usd || 1;
+    const payload = convertPrices(entered, 1 / factor);
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (!formData.name.trim()) return;
@@ -98,6 +102,7 @@ export function CreateDialogContent() {
                             </select>
                         </label>
                         {source === 'free' && <p className="text-sm text-muted-foreground">{pricing('freeHint')}</p>}
+                        {source !== 'free' && <Currency rules={rules} change={setRules} usd={source === 'auto' ? undefined : payload} />}
                         <fieldset disabled={source !== 'manual'} className={source === 'free' || source === 'auto' ? 'hidden' : 'grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4'}>
                             <Field>
                                 <FieldLabel htmlFor="model-input">{t('input')}</FieldLabel>
@@ -148,12 +153,11 @@ export function CreateDialogContent() {
                                 />
                             </Field>
                         </fieldset>
-                        <p className="text-xs text-muted-foreground">{t('priceHint')}</p>
                         {source !== 'free' && <PriceScheduleEditor value={schedule} onChange={setSchedule} basePrice={source === 'auto' ? { input: 0, output: 0, cache_read: 0, cache_write: 0 } : {
                             input: Number(formData.input) || 0, output: Number(formData.output) || 0,
                             cache_read: Number(formData.cache_read) || 0, cache_write: Number(formData.cache_write) || 0,
                         }} />}
-                        {source !== 'free' && <Advanced value={rules} change={setRules} base={payload} />}
+                        {source !== 'free' && <Advanced value={rules} change={setRules} base={entered} />}
                         <Estimate model={payload} />
                     </FieldGroup>
                 </MorphingDialogDescription>

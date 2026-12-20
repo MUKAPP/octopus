@@ -738,6 +738,8 @@
         "write_1h": "1-hour writes",
         "ttlHint": "Final rates override channel, tier and schedule write prices for each duration. Blank inherits; zero is free.",
         "ttlCount": "These counts are included in total cache writes and cannot exceed them.",
+        "currency": "Entry currency",
+        "currencyHint": "Enter manual prices in {code} per million tokens. Changing currency keeps the numbers and converts them to USD at your rate. Automatic prices only change display units.",
         "freeHint": "Saving clears base prices, schedules and advanced rules. All requests will be free.",
         "current": "Current · {count} periods",
         "estimate": "Estimate cost",

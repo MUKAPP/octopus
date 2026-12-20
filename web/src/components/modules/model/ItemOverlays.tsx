@@ -1,3 +1,5 @@
+import { Currency } from './Currency';
+import { convertPrices, scaleRates } from './price-currency';
 import { Advanced } from './Advanced';
 import type { PriceRules } from '@/api/model';
 import { Estimate } from './Estimate';
@@ -68,23 +70,23 @@ export function ModelDeleteOverlay({
 export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
     const { setIsOpen } = useMorphingDialog();
     const t = useTranslations('model.overlay');
-    const tCreate = useTranslations('model.create');
     const pricing = useTranslations('model');
     const [source, setSource] = useState<'manual' | 'auto' | 'free'>(model.price_source === 'missing' ? 'auto' : model.price_source ?? 'manual');
     const tToast = useTranslations('model.toast');
     const updateModel = useUpdateModel();
     const baseId = useId();
 
+    const [initial] = useState(() => convertPrices(model, model.rules?.exchange?.per_usd ?? 1));
     const [editValues, setEditValues] = useState(() => ({
-        input: model.input.toString(),
-        output: model.output.toString(),
-        cache_read: model.cache_read.toString(),
-        cache_write: model.cache_write.toString(),
+        input: initial.input.toString(),
+        output: initial.output.toString(),
+        cache_read: initial.cache_read.toString(),
+        cache_write: initial.cache_write.toString(),
     }));
-    const [schedule, setSchedule] = useState<PriceScheduleDraft | null>(() => toScheduleDraft(model.price_schedule));
+    const [schedule, setSchedule] = useState<PriceScheduleDraft | null>(() => toScheduleDraft(initial.price_schedule));
 
-    const [rules, setRules] = useState<PriceRules>(model.rules ?? {});
-    const payload = {
+    const [rules, setRules] = useState<PriceRules>(initial.rules ?? {});
+    const entered = {
         rules: source !== 'free' && Object.values(rules).some(v => v !== undefined) ? rules : undefined,
         name: model.name,
         price_source: source,
@@ -95,6 +97,9 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
         cache_write: parseFloat(editValues.cache_write) || 0,
     };
 
+    const factor = entered.rules?.exchange?.per_usd || 1;
+    const payload = convertPrices(entered, 1 / factor);
+    const preset = model.preset && scaleRates(model.preset, factor);
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         updateModel.mutate(payload, {
@@ -136,6 +141,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                         </label>
                         {source === 'free' && <p className="text-sm text-muted-foreground">{pricing('freeHint')}</p>}
                         {source === 'auto' && !model.preset && <p className="text-xs text-muted-foreground">{pricing('noPreset')}</p>}
+                        {source !== 'free' && <Currency rules={rules} change={setRules} usd={source === 'auto' ? model.preset : payload} />}
                         <fieldset disabled={source !== 'manual'} className={source === 'free' ? 'hidden' : 'grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4'}>
                             <Field>
                                 <FieldLabel htmlFor={`${baseId}-input`}>{t('input')}</FieldLabel>
@@ -144,7 +150,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                     type="number"
                                     step="any"
                                     min="0"
-                                    value={source === 'auto' ? model.preset?.input ?? 0 : editValues.input}
+                                    value={source === 'auto' ? preset?.input ?? 0 : editValues.input}
                                     onChange={(e) => setEditValues({ ...editValues, input: e.target.value })}
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
@@ -156,7 +162,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                     type="number"
                                     step="any"
                                     min="0"
-                                    value={source === 'auto' ? model.preset?.output ?? 0 : editValues.output}
+                                    value={source === 'auto' ? preset?.output ?? 0 : editValues.output}
                                     onChange={(e) => setEditValues({ ...editValues, output: e.target.value })}
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
@@ -168,7 +174,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                     type="number"
                                     step="any"
                                     min="0"
-                                    value={source === 'auto' ? model.preset?.cache_read ?? 0 : editValues.cache_read}
+                                    value={source === 'auto' ? preset?.cache_read ?? 0 : editValues.cache_read}
                                     onChange={(e) => setEditValues({ ...editValues, cache_read: e.target.value })}
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
@@ -180,24 +186,23 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                     type="number"
                                     step="any"
                                     min="0"
-                                    value={source === 'auto' ? model.preset?.cache_write ?? 0 : editValues.cache_write}
+                                    value={source === 'auto' ? preset?.cache_write ?? 0 : editValues.cache_write}
                                     onChange={(e) => setEditValues({ ...editValues, cache_write: e.target.value })}
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
                             </Field>
                         </fieldset>
-                        <p className="text-xs text-muted-foreground">{tCreate('priceHint')}</p>
                         {source !== 'free' && <PriceScheduleEditor
                             value={schedule}
                             onChange={setSchedule}
-                            basePrice={source === 'auto' ? model.preset ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 } : {
+                            basePrice={source === 'auto' ? preset ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 } : {
                                 input: Number(editValues.input) || 0,
                                 output: Number(editValues.output) || 0,
                                 cache_read: Number(editValues.cache_read) || 0,
                                 cache_write: Number(editValues.cache_write) || 0,
                             }}
                         />}
-                        {source !== 'free' && <Advanced value={rules} change={setRules} base={source === 'auto' && model.preset ? model.preset : payload} />}
+                        {source !== 'free' && <Advanced value={rules} change={setRules} base={source === 'auto' && preset ? preset : entered} />}
                         <Estimate model={payload} />
                     </FieldGroup>
                 </MorphingDialogDescription>

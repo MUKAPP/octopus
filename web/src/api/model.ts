@@ -31,6 +31,7 @@ export interface LLMPriceSchedule {
  * LLM 模型信息
  */
 export interface PriceRules {
+    exchange?: { code: string; per_usd: number };
     write_5m?: number;
     write_1h?: number;
     channels?: (Rates & { channel_id: number })[];

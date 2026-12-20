@@ -29,7 +29,14 @@ type ChannelRate struct {
 	Rates
 }
 
+// Exchange stores the editor's display unit. API rates and billed costs remain USD.
+type Exchange struct {
+	Code   string  `json:"code"`
+	PerUSD float64 `json:"per_usd"`
+}
+
 type PriceRules struct {
+	Exchange *Exchange     `json:"exchange,omitempty"`
 	Write5m  *float64      `json:"write_5m,omitempty"`
 	Write1h  *float64      `json:"write_1h,omitempty"`
 	Channels []ChannelRate `json:"channels,omitempty"`
@@ -38,6 +45,16 @@ type PriceRules struct {
 
 func (r *PriceRules) validate(base LLMPrice) error {
 	base.Rules = nil
+	if fx := r.Exchange; fx != nil {
+		switch fx.Code {
+		case "CNY", "EUR", "GBP", "JPY", "HKD", "TWD", "KRW", "SGD", "CAD", "AUD", "INR":
+		default:
+			return fmt.Errorf("unsupported price currency")
+		}
+		if fx.PerUSD <= 0 || math.IsNaN(fx.PerUSD) || math.IsInf(fx.PerUSD, 0) {
+			return fmt.Errorf("invalid conversion rate")
+		}
+	}
 	for _, rate := range []*float64{r.Write5m, r.Write1h} {
 		if rate != nil && (*rate < 0 || math.IsNaN(*rate) || math.IsInf(*rate, 0)) {
 			return fmt.Errorf("invalid cache duration rate")

@@ -9,6 +9,8 @@ const dollars = (n: number) => '$' + Number(n.toPrecision(7));
 
 export function Estimate({ model }: { model: LLMInfo }) {
     const t = useTranslations('model');
+    const fx = model.rules?.exchange;
+    const money = (n: number) => fx ? dollars(n) + ' ≈ ' + Number((n * fx.per_usd).toPrecision(7)) + ' ' + fx.code : dollars(n);
     const estimate = useEstimate();
     const [at, setAt] = useState(() => {
         const now = new Date();
@@ -35,7 +37,7 @@ export function Estimate({ model }: { model: LLMInfo }) {
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {rateKeys.map((key, i) => <label key={key}>{t('overlay.' + labels[i])}
                     <Input inputMode="numeric" value={counts[key]} onChange={e => setCounts({ ...counts, [key]: e.target.value })} />
-                    {result && <span className="text-xs tabular-nums">{dollars(result.cost[key])}</span>}
+                    {result && <span className="text-xs tabular-nums">{money(result.cost[key])}</span>}
                 </label>)}
             </div>
             <p className="text-xs text-muted-foreground">{t('ttlCount')}</p>
@@ -52,8 +54,8 @@ export function Estimate({ model }: { model: LLMInfo }) {
             {result && <p className="tabular-nums">{result.source === 'missing' && t('noPreset') + ' · '}
                 {result.channel_id > 0 && '#' + result.channel_id + ' · '}
                 {result.above > 0 && t('above') + ' ' + result.above + ' · '}
-                {result.rule ? t('schedule.rule', { number: result.rule }) : t('base')} · {t('total')} {dollars(rateKeys.reduce((n, k) => n + result.cost[k], 0))}
-                {' / '}{t('base')} {dollars(rateKeys.reduce((n, k) => n + result.base[k], 0))}</p>}
+                {result.rule ? t('schedule.rule', { number: result.rule }) : t('base')} · {t('total')} {money(rateKeys.reduce((n, k) => n + result.cost[k], 0))}
+                {' / '}{t('base')} {money(rateKeys.reduce((n, k) => n + result.base[k], 0))}</p>}
         </div>
     </details>;
 }
