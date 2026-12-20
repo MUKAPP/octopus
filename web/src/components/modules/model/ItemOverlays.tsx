@@ -66,6 +66,8 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
     const { setIsOpen } = useMorphingDialog();
     const t = useTranslations('model.overlay');
     const tCreate = useTranslations('model.create');
+    const pricing = useTranslations('model');
+    const [source, setSource] = useState<'manual' | 'auto' | 'free'>(model.price_source === 'missing' ? 'auto' : model.price_source ?? 'manual');
     const tToast = useTranslations('model.toast');
     const updateModel = useUpdateModel();
     const baseId = useId();
@@ -82,7 +84,8 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
         event.preventDefault();
         updateModel.mutate({
             name: model.name,
-            price_schedule: fromScheduleDraft(schedule),
+            price_source: source,
+            price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),
             input: parseFloat(editValues.input) || 0,
             output: parseFloat(editValues.output) || 0,
             cache_read: parseFloat(editValues.cache_read) || 0,
@@ -119,7 +122,14 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
             <form onSubmit={handleSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 py-1">
                     <FieldGroup className="gap-4">
-                        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4">
+                        <label className="flex items-center justify-between text-sm">{pricing('source')}
+                            <select className="h-9 rounded-xl border bg-card px-3" value={source} onChange={e => setSource(e.target.value as typeof source)}>
+                                {(['manual', 'auto', 'free'] as const).map(mode => <option key={mode} value={mode}>{pricing(mode)}</option>)}
+                            </select>
+                        </label>
+                        {source === 'free' && <p className="text-sm text-muted-foreground">{pricing('freeHint')}</p>}
+                        {source === 'auto' && !model.preset && <p className="text-xs text-muted-foreground">{pricing('noPreset')}</p>}
+                        <fieldset disabled={source !== 'manual'} className={source === 'free' ? 'hidden' : 'grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4'}>
                             <Field>
                                 <FieldLabel htmlFor={`${baseId}-input`}>{t('input')}</FieldLabel>
                                 <Input
@@ -127,7 +137,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                     type="number"
                                     step="any"
                                     min="0"
-                                    value={editValues.input}
+                                    value={source === 'auto' ? model.preset?.input ?? 0 : editValues.input}
                                     onChange={(e) => setEditValues({ ...editValues, input: e.target.value })}
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
@@ -139,7 +149,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                     type="number"
                                     step="any"
                                     min="0"
-                                    value={editValues.output}
+                                    value={source === 'auto' ? model.preset?.output ?? 0 : editValues.output}
                                     onChange={(e) => setEditValues({ ...editValues, output: e.target.value })}
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
@@ -151,7 +161,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                     type="number"
                                     step="any"
                                     min="0"
-                                    value={editValues.cache_read}
+                                    value={source === 'auto' ? model.preset?.cache_read ?? 0 : editValues.cache_read}
                                     onChange={(e) => setEditValues({ ...editValues, cache_read: e.target.value })}
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
@@ -163,23 +173,23 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                     type="number"
                                     step="any"
                                     min="0"
-                                    value={editValues.cache_write}
+                                    value={source === 'auto' ? model.preset?.cache_write ?? 0 : editValues.cache_write}
                                     onChange={(e) => setEditValues({ ...editValues, cache_write: e.target.value })}
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
                             </Field>
-                        </div>
+                        </fieldset>
                         <p className="text-xs text-muted-foreground">{tCreate('priceHint')}</p>
-                        <PriceScheduleEditor
+                        {source !== 'free' && <PriceScheduleEditor
                             value={schedule}
                             onChange={setSchedule}
-                            basePrice={{
+                            basePrice={source === 'auto' ? model.preset ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 } : {
                                 input: Number(editValues.input) || 0,
                                 output: Number(editValues.output) || 0,
                                 cache_read: Number(editValues.cache_read) || 0,
                                 cache_write: Number(editValues.cache_write) || 0,
                             }}
-                        />
+                        />}
                     </FieldGroup>
                 </MorphingDialogDescription>
                 <div className="mt-3 flex shrink-0 gap-2 border-t border-border/50 pt-4">

@@ -298,7 +298,11 @@
                 "model": {
                     "all": "All models",
                     "priced": "Priced only",
-                    "free": "Zero-price only"
+                    "auto": "Automatic",
+                    "manual": "Manual",
+                    "free": "Free",
+                    "missing": "Unpriced",
+                    "scheduled": "Scheduled"
                 }
             }
         }
@@ -714,6 +718,15 @@
     },
     "model": {
         "empty": "No model prices yet. Use the create button above to add one.",
+        "auto": "Automatic",
+        "manual": "Manual",
+        "free": "Free",
+        "missing": "Unpriced",
+        "scheduled": "Scheduled",
+        "source": "Base price source",
+        "noPreset": "No preset yet. Sync when matched.",
+        "freeHint": "Saving clears base prices and schedules. All requests will be free.",
+        "current": "Current · {count} periods",
         "noResults": "No models match the current search or filters",
         "create": {
             "title": "Create Model",
@@ -736,8 +749,8 @@
             "deleteFailed": "Delete failed"
         },
         "card": {
-            "inputCache": "Input/Cache",
-            "outputCache": "Output/Cache",
+            "inputCache": "Input / cache read",
+            "outputCache": "Output / cache write",
             "edit": "Edit",
             "delete": "Delete"
         },

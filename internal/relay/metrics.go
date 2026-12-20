@@ -77,6 +77,7 @@ func (m *RelayMetrics) RecordUsage(usage *llm.Usage) {
 	nonCachedTokens := usage.PromptTokens - tokenDetails.CachedTokens - tokenDetails.WriteCachedTokens
 	if nonCachedTokens < 0 {
 		nonCachedTokens = usage.PromptTokens
+		tokenDetails = &llm.PromptTokensDetails{}
 	}
 	// 整次请求按开始时间定价，流式请求跨越峰谷边界时也保持同一组单价。
 	activePrice := modelPrice.At(m.StartTime)

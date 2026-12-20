@@ -24,6 +24,8 @@ export function Model() {
         );
     }, [models, sortOrder]);
 
+    const setFilter = useToolbarViewOptionsStore(s => s.setModelFilter);
+    const missing = sortedModels.filter(m => m.price_source === 'missing').length;
     const visibleModels = useMemo(() => {
         const term = searchTerm.toLowerCase().trim();
         const byName = !term ? sortedModels : sortedModels.filter((m) => m.name.toLowerCase().includes(term));
@@ -34,9 +36,8 @@ export function Model() {
         if (filter === 'priced') {
             return byName.filter(hasPricing);
         }
-        if (filter === 'free') {
-            return byName.filter((m) => !hasPricing(m));
-        }
+        if (filter === 'scheduled') return byName.filter(m => m.price_schedule?.rules.length);
+        if (filter !== 'all') return byName.filter(m => m.price_source === filter);
 
         return byName;
     }, [sortedModels, searchTerm, filter]);
@@ -52,6 +53,7 @@ export function Model() {
                     isRetrying={isFetching}
                 />
             )}
+            {missing > 0 && <button type="button" className="mb-2 self-start rounded-lg bg-muted px-3 py-1 text-sm" onClick={() => setFilter(filter === 'missing' ? 'all' : 'missing')}>{t('missing')} · {missing}</button>}
             <VirtualizedGrid
                 items={visibleModels}
                 isLoading={isLoading}

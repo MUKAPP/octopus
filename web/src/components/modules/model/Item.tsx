@@ -40,6 +40,7 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
     const deleteModel = useDeleteModel();
 
     const { Icon: ModelIcon, className: iconClassName, color: brandColor } = useMemo(() => getModelIcon(model.name), [model.name]);
+    const active = model.active ?? model;
     const ruleCount = model.price_schedule?.rules.length ?? 0;
 
     const handleDeleteClick = () => {
@@ -74,10 +75,11 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                         <TooltipTrigger asChild>
                             <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold leading-tight text-card-foreground">
                                 <span className="truncate">{model.name}</span>
+                                <span className="shrink-0 text-xs font-normal text-muted-foreground">{t(model.price_source ?? 'manual')}</span>
                                 {isListLayout && ruleCount > 0 && model.price_schedule && (
                                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium leading-none text-primary">
                                         <Clock className="size-3 shrink-0" aria-hidden="true" />
-                                        {t('schedule.badge', { count: ruleCount })}
+                                        {t('current', { count: ruleCount })}
                                     </span>
                                 )}
                             </h3>
@@ -85,7 +87,7 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                         <TooltipContent key={model.name}>
                             {model.name}
                             {ruleCount > 0 && model.price_schedule
-                                ? ` · ${t('schedule.summary', { count: ruleCount })} (${model.price_schedule.timezone})`
+                                ? ` · ${t('current', { count: ruleCount })} (${model.price_schedule.timezone})`
                                 : null}
                         </TooltipContent>
                     </Tooltip>
@@ -97,23 +99,23 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                                 className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium leading-none text-primary"
                             >
                                 <Clock className="size-3 shrink-0" aria-hidden="true" />
-                                <span className="truncate">{t('schedule.summary', { count: ruleCount })}</span>
+                                <span className="truncate">{t('current', { count: ruleCount })}</span>
                             </span>
                         </div>
                     )}
 
-                    {isListLayout ? (
+                    {model.price_source === 'missing' && !ruleCount ? <span className="text-xs text-muted-foreground">{t('noPreset')}</span> : isListLayout ? (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-snug text-muted-foreground">
                             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                 <ArrowDownToLine className="size-3.5 shrink-0" style={{ color: brandColor }} aria-hidden="true" />
                                 <span>{t('card.inputCache')}</span>
-                                <span className="tabular-nums">${formatModelPrice(model.input, locale)} / ${formatModelPrice(model.cache_read, locale)}</span>
+                                <span className="tabular-nums">${formatModelPrice(active.input, locale)} / ${formatModelPrice(active.cache_read, locale)}</span>
                             </span>
                             <span className="hidden sm:inline text-muted-foreground/60" aria-hidden="true">|</span>
                             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                 <ArrowUpFromLine className="size-3.5 shrink-0" style={{ color: brandColor }} aria-hidden="true" />
                                 <span>{t('card.outputCache')}</span>
-                                <span className="tabular-nums">${formatModelPrice(model.output, locale)} / ${formatModelPrice(model.cache_write, locale)}</span>
+                                <span className="tabular-nums">${formatModelPrice(active.output, locale)} / ${formatModelPrice(active.cache_write, locale)}</span>
                             </span>
                         </div>
                     ) : (
@@ -124,9 +126,9 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                                     <span>{t('card.inputCache')}</span>
                                 </span>
                                 <span className="inline-flex flex-wrap items-baseline gap-x-1 tabular-nums">
-                                    <span className="whitespace-nowrap">${formatModelPrice(model.input, locale)}</span>
+                                    <span className="whitespace-nowrap">${formatModelPrice(active.input, locale)}</span>
                                     <span className="text-muted-foreground/60">/</span>
-                                    <span className="whitespace-nowrap">${formatModelPrice(model.cache_read, locale)}</span>
+                                    <span className="whitespace-nowrap">${formatModelPrice(active.cache_read, locale)}</span>
                                 </span>
                             </p>
 
@@ -136,9 +138,9 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                                     <span>{t('card.outputCache')}</span>
                                 </span>
                                 <span className="inline-flex flex-wrap items-baseline gap-x-1 tabular-nums">
-                                    <span className="whitespace-nowrap">${formatModelPrice(model.output, locale)}</span>
+                                    <span className="whitespace-nowrap">${formatModelPrice(active.output, locale)}</span>
                                     <span className="text-muted-foreground/60">/</span>
-                                    <span className="whitespace-nowrap">${formatModelPrice(model.cache_write, locale)}</span>
+                                    <span className="whitespace-nowrap">${formatModelPrice(active.cache_write, locale)}</span>
                                 </span>
                             </p>
                         </div>

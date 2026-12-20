@@ -1,6 +1,25 @@
 package model
 
+const (
+	PriceAuto    = "auto"
+	PriceManual  = "manual"
+	PriceFree    = "free"
+	PriceMissing = "missing"
+)
+
+// Legacy rows stay locked until an administrator opts into sync.
+func (p LLMPrice) Source() string {
+	if p.PriceSource != "" {
+		return p.PriceSource
+	}
+	if p.Input == 0 && p.Output == 0 && p.CacheRead == 0 && p.CacheWrite == 0 && p.PriceSchedule == nil {
+		return PriceMissing
+	}
+	return PriceManual
+}
+
 type LLMPrice struct {
+	PriceSource   string            `json:"price_source,omitempty"`
 	Input         float64           `json:"input"`
 	Output        float64           `json:"output"`
 	CacheRead     float64           `json:"cache_read"`

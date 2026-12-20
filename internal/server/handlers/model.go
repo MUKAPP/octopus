@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
@@ -116,7 +117,18 @@ func listLLM(c *gin.Context) {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	resp.Success(c, models)
+	type row struct {
+		model.LLMInfo
+		Active model.LLMPrice  `json:"active"`
+		Preset *model.LLMPrice `json:"preset,omitempty"`
+	}
+	rows := make([]row, 0, len(models))
+	now := time.Now()
+	for _, m := range models {
+		m.PriceSource = m.Source()
+		rows = append(rows, row{m, m.At(now), price.Preset(m.Name)})
+	}
+	resp.Success(c, rows)
 }
 
 func listLLMByChannel(c *gin.Context) {
@@ -139,7 +151,7 @@ func createLLM(c *gin.Context) {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
 		return
 	}
-	if err := llmInfo.LLMPrice.Validate(); err != nil {
+	if err := price.Prepare(&llmInfo); err != nil {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -161,7 +173,7 @@ func updateLLM(c *gin.Context) {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
 		return
 	}
-	if err := llmInfo.LLMPrice.Validate(); err != nil {
+	if err := price.Prepare(&llmInfo); err != nil {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -209,25 +221,12 @@ func rebuildLLMPrice(c *gin.Context) {
 		return
 	}
 
-	llmInfos, err := op.LLMList(ctx)
+	count, err := op.RefreshPrices(ctx, price.Preset)
 	if err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	for i := range llmInfos {
-		schedule := llmInfos[i].PriceSchedule
-		if modelPrice := price.GetLLMPrice(llmInfos[i].Name); modelPrice != nil {
-			llmInfos[i].LLMPrice = *modelPrice
-		} else {
-			llmInfos[i].LLMPrice = model.LLMPrice{}
-		}
-		llmInfos[i].PriceSchedule = schedule
-	}
-	if err := op.LLMBatchSave(llmInfos, ctx); err != nil {
-		resp.Error(c, http.StatusInternalServerError, err.Error())
-		return
-	}
-	resp.Success(c, gin.H{"count": len(llmInfos)})
+	resp.Success(c, gin.H{"count": count})
 }
 
 func getLastUpdateTime(c *gin.Context) {

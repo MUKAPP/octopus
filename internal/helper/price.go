@@ -10,21 +10,20 @@ import (
 
 func LLMPriceAddToDB(modelNames []string, ctx context.Context) error {
 	newLLMInfos := make([]model.LLMInfo, 0, len(modelNames))
-	newLLMNames := make([]string, 0, len(modelNames))
 	for _, modelName := range modelNames {
 		if modelName == "" {
 			continue
 		}
-		modelPrice := price.GetLLMPrice(modelName)
+		modelPrice := price.Preset(modelName)
 		if modelPrice != nil {
+			modelPrice.PriceSource = model.PriceAuto
 			newLLMInfos = append(newLLMInfos, model.LLMInfo{
 				Name:     modelName,
 				LLMPrice: *modelPrice,
 			})
 		} else {
-			newLLMInfos = append(newLLMInfos, model.LLMInfo{Name: modelName})
+			newLLMInfos = append(newLLMInfos, model.LLMInfo{Name: modelName, LLMPrice: model.LLMPrice{PriceSource: model.PriceMissing}})
 		}
-		newLLMNames = append(newLLMNames, modelName)
 	}
 	if len(newLLMInfos) > 0 {
 		return op.LLMBatchCreate(newLLMInfos, ctx)
@@ -45,7 +44,7 @@ func LLMPriceDeleteFromDBWithNoPrice(modelNames []string, ctx context.Context) e
 		if err != nil {
 			return err
 		}
-		if modelPrice.Input != 0 || modelPrice.Output != 0 || modelPrice.CacheRead != 0 || modelPrice.CacheWrite != 0 || modelPrice.PriceSchedule != nil {
+		if modelPrice.Source() != model.PriceMissing || modelPrice.Input != 0 || modelPrice.Output != 0 || modelPrice.CacheRead != 0 || modelPrice.CacheWrite != 0 || modelPrice.PriceSchedule != nil {
 			continue
 		}
 		needDeleteModelNames = append(needDeleteModelNames, modelName)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bestruirui/octopus/internal/client"
@@ -33,9 +34,12 @@ var developerFamilies = map[string][]string{
 	"xiaomi":     {"mimo"},
 }
 
+var syncPrices sync.Mutex
 var lastUpdateTime time.Time
 
 func UpdateLLMPrice(ctx context.Context) error {
+	syncPrices.Lock()
+	defer syncPrices.Unlock()
 	log.Debugf("update LLM price task started")
 	startTime := time.Now()
 	defer func() {
@@ -97,7 +101,7 @@ func UpdateLLMPrice(ctx context.Context) error {
 			Modalities struct {
 				Output []string `json:"output"`
 			} `json:"modalities"`
-			Cost model.LLMPrice `json:"cost"`
+			Cost *model.LLMPrice `json:"cost"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(body, &rawPrice); err != nil {
@@ -127,14 +131,24 @@ func UpdateLLMPrice(ctx context.Context) error {
 				continue
 			}
 
-			updatedPrices[modelID] = priceModel.Cost
+			if cost := priceModel.Cost; cost != nil && cost.Validate() == nil {
+				updatedPrices[modelID] = model.LLMPrice{Input: cost.Input, Output: cost.Output, CacheRead: cost.CacheRead, CacheWrite: cost.CacheWrite}
+			}
 		}
 	}
 
+	if len(updatedPrices) == 0 {
+		return fmt.Errorf("no usable model prices received")
+	}
 	llmPriceLock.Lock()
 	for modelID, modelPrice := range updatedPrices {
 		llmPrice[modelID] = modelPrice
 	}
+	llmPriceLock.Unlock()
+	if _, err := op.RefreshPrices(ctx, Preset); err != nil {
+		return err
+	}
+	llmPriceLock.Lock()
 	lastUpdateTime = time.Now()
 	llmPriceLock.Unlock()
 	return nil
@@ -157,6 +171,11 @@ func GetLLMPrice(modelName string) *model.LLMPrice {
 		return &customPrice
 	}
 
+	return Preset(modelName)
+}
+
+func Preset(modelName string) *model.LLMPrice {
+	modelName = strings.ToLower(strings.TrimSpace(modelName))
 	llmPriceLock.RLock()
 	defer llmPriceLock.RUnlock()
 	if modelPrice, ok := llmPrice[modelName]; ok {
@@ -210,4 +229,25 @@ func GetLLMPrice(modelName string) *model.LLMPrice {
 		return nil
 	}
 	return &matchedPrice
+}
+
+func Prepare(info *model.LLMInfo) error {
+	switch info.PriceSource {
+	case model.PriceAuto, model.PriceMissing:
+		schedule := info.PriceSchedule
+		if base := Preset(info.Name); base != nil {
+			info.LLMPrice = *base
+			info.PriceSource = model.PriceAuto
+		} else {
+			info.LLMPrice = model.LLMPrice{PriceSource: model.PriceMissing}
+		}
+		info.PriceSchedule = schedule
+	case model.PriceFree:
+		info.LLMPrice = model.LLMPrice{PriceSource: model.PriceFree}
+	case "", model.PriceManual:
+		info.PriceSource = model.PriceManual
+	default:
+		return fmt.Errorf("invalid price source")
+	}
+	return info.Validate()
 }

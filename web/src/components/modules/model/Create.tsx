@@ -17,6 +17,8 @@ import { fromScheduleDraft, type PriceScheduleDraft } from './price-schedule';
 export function CreateDialogContent() {
     const { setIsOpen } = useMorphingDialog();
     const t = useTranslations('model.create');
+    const pricing = useTranslations('model');
+    const [source, setSource] = useState<'manual' | 'auto' | 'free'>('manual');
     const tToast = useTranslations('model.toast');
     const createModel = useCreateModel();
     const [schedule, setSchedule] = useState<PriceScheduleDraft | null>(null);
@@ -35,7 +37,8 @@ export function CreateDialogContent() {
 
         createModel.mutate({
             name: formData.name.trim(),
-            price_schedule: fromScheduleDraft(schedule),
+            price_source: source,
+            price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),
             input: parseFloat(formData.input) || 0,
             output: parseFloat(formData.output) || 0,
             cache_read: parseFloat(formData.cache_read) || 0,
@@ -44,6 +47,7 @@ export function CreateDialogContent() {
             onSuccess: () => {
                 setFormData({ name: '', input: '', output: '', cache_read: '', cache_write: '' });
                 setSchedule(null);
+                setSource('manual');
                 setIsOpen(false);
             },
             onError: (error) => {
@@ -80,7 +84,13 @@ export function CreateDialogContent() {
                                 required
                             />
                         </Field>
-                        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4">
+                        <label className="flex items-center justify-between text-sm">{pricing('source')}
+                            <select className="h-9 rounded-xl border bg-card px-3" value={source} onChange={e => setSource(e.target.value as typeof source)}>
+                                {(['manual', 'auto', 'free'] as const).map(mode => <option key={mode} value={mode}>{pricing(mode)}</option>)}
+                            </select>
+                        </label>
+                        {source === 'free' && <p className="text-sm text-muted-foreground">{pricing('freeHint')}</p>}
+                        <fieldset disabled={source !== 'manual'} className={source === 'free' || source === 'auto' ? 'hidden' : 'grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4'}>
                             <Field>
                                 <FieldLabel htmlFor="model-input">{t('input')}</FieldLabel>
                                 <Input
@@ -129,12 +139,12 @@ export function CreateDialogContent() {
                                     className="rounded-xl tabular-nums text-base sm:text-sm"
                                 />
                             </Field>
-                        </div>
+                        </fieldset>
                         <p className="text-xs text-muted-foreground">{t('priceHint')}</p>
-                        <PriceScheduleEditor value={schedule} onChange={setSchedule} basePrice={{
+                        {source !== 'free' && <PriceScheduleEditor value={schedule} onChange={setSchedule} basePrice={source === 'auto' ? { input: 0, output: 0, cache_read: 0, cache_write: 0 } : {
                             input: Number(formData.input) || 0, output: Number(formData.output) || 0,
                             cache_read: Number(formData.cache_read) || 0, cache_write: Number(formData.cache_write) || 0,
-                        }} />
+                        }} />}
                     </FieldGroup>
                 </MorphingDialogDescription>
                 <div className="mt-3 flex shrink-0 gap-2 border-t border-border/50 pt-4">

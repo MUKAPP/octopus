@@ -31,7 +31,7 @@ import { DURATION, SPRING } from '@/lib/animations/fluid-transitions';
 
 const CHANNEL_FILTER_OPTIONS: ChannelFilter[] = ['all', 'enabled', 'disabled'];
 const GROUP_FILTER_OPTIONS: GroupFilter[] = ['all', 'with-members', 'empty'];
-const MODEL_FILTER_OPTIONS: ModelFilter[] = ['all', 'priced', 'free'];
+const MODEL_FILTER_OPTIONS: ModelFilter[] = ['all', 'priced', 'free', 'auto', 'manual', 'missing', 'scheduled'];
 type CombinedSortOption = {
     value: `${ToolbarSortField}-${ToolbarSortOrder}`;
     field: ToolbarSortField;
@@ -102,6 +102,10 @@ export function Toolbar() {
         all: 'popover.filter.model.all',
         priced: 'popover.filter.model.priced',
         free: 'popover.filter.model.free',
+        auto: 'popover.filter.model.auto',
+        manual: 'popover.filter.model.manual',
+        missing: 'popover.filter.model.missing',
+        scheduled: 'popover.filter.model.scheduled',
     };
 
     const filterOptions = toolbarItem === 'channel'

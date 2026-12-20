@@ -298,7 +298,11 @@
                 "model": {
                     "all": "全部模型",
                     "priced": "仅收费",
-                    "free": "仅零费率"
+                    "auto": "自动同步",
+                    "manual": "手动定价",
+                    "free": "明确免费",
+                    "missing": "未定价",
+                    "scheduled": "分时定价"
                 }
             }
         }
@@ -714,6 +718,15 @@
     },
     "model": {
         "empty": "暂无模型价格，点击上方创建按钮添加",
+        "auto": "自动同步",
+        "manual": "手动定价",
+        "free": "明确免费",
+        "missing": "未定价",
+        "scheduled": "分时定价",
+        "source": "基础价来源",
+        "noPreset": "未匹配到预设价，匹配后自动同步",
+        "freeHint": "保存后清除基础价和时段，所有请求免费。",
+        "current": "当前价 · {count} 时段",
         "noResults": "没有符合当前搜索或筛选条件的模型",
         "create": {
             "title": "创建模型",
@@ -736,8 +749,8 @@
             "deleteFailed": "删除失败"
         },
         "card": {
-            "inputCache": "输入/缓存",
-            "outputCache": "输出/缓存",
+            "inputCache": "输入/缓存读",
+            "outputCache": "输出/缓存写",
             "edit": "编辑",
             "delete": "删除"
         },

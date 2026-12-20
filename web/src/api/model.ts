@@ -30,6 +30,9 @@ export interface LLMPriceSchedule {
  * LLM 模型信息
  */
 export interface LLMInfo extends LLMPrice {
+    price_source?: 'auto' | 'manual' | 'missing' | 'free';
+    active?: LLMPrice;
+    preset?: LLMPrice;
     name: string;
 }
 
@@ -191,6 +194,7 @@ export function useUpdateModelPrice() {
         },
         onSuccess: () => {
             logger.log('模型价格更新成功');
+            queryClient.invalidateQueries({ queryKey: ['models', 'list'] });
             queryClient.invalidateQueries({ queryKey: ['models', 'last-update-time'] });
         },
         onError: (error) => {

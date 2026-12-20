@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
@@ -11,6 +12,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+var priceWrites sync.Mutex
 var llmModelCache = cache.New[string, model.LLMPrice](16)
 
 func normalizeLLMName(name string) string {
@@ -29,6 +31,8 @@ func LLMList(ctx context.Context) ([]model.LLMInfo, error) {
 }
 
 func LLMUpdate(llmInfo model.LLMInfo, ctx context.Context) error {
+	priceWrites.Lock()
+	defer priceWrites.Unlock()
 	llmInfo.Name = normalizeLLMName(llmInfo.Name)
 	if llmInfo.Name == "" {
 		return fmt.Errorf("model name is required")
@@ -47,6 +51,8 @@ func LLMUpdate(llmInfo model.LLMInfo, ctx context.Context) error {
 }
 
 func LLMDelete(modelName string, ctx context.Context) error {
+	priceWrites.Lock()
+	defer priceWrites.Unlock()
 	modelName = normalizeLLMName(modelName)
 	if modelName == "" {
 		return fmt.Errorf("model name is required")
@@ -71,6 +77,8 @@ func LLMDelete(modelName string, ctx context.Context) error {
 }
 
 func LLMBatchDelete(modelNames []string, ctx context.Context) error {
+	priceWrites.Lock()
+	defer priceWrites.Unlock()
 	if len(modelNames) == 0 {
 		return nil
 	}
@@ -98,6 +106,8 @@ func LLMBatchDelete(modelNames []string, ctx context.Context) error {
 }
 
 func LLMCleanupGhosts(ctx context.Context) error {
+	priceWrites.Lock()
+	defer priceWrites.Unlock()
 	channelModels, err := ChannelLLMList(ctx)
 	if err != nil {
 		return err
@@ -116,7 +126,7 @@ func LLMCleanupGhosts(ctx context.Context) error {
 		}
 		// Keep manually assigned or otherwise priced entries even when their
 		// model is no longer referenced by a channel.
-		if modelPrice.Input != 0 || modelPrice.Output != 0 || modelPrice.CacheRead != 0 || modelPrice.CacheWrite != 0 || modelPrice.PriceSchedule != nil {
+		if modelPrice.Source() != model.PriceMissing || modelPrice.Input != 0 || modelPrice.Output != 0 || modelPrice.CacheRead != 0 || modelPrice.CacheWrite != 0 || modelPrice.PriceSchedule != nil {
 			continue
 		}
 		ghostModelNames = append(ghostModelNames, modelName)
@@ -132,6 +142,8 @@ func LLMCleanupGhosts(ctx context.Context) error {
 }
 
 func LLMCreate(llmInfo model.LLMInfo, ctx context.Context) error {
+	priceWrites.Lock()
+	defer priceWrites.Unlock()
 	llmInfo.Name = normalizeLLMName(llmInfo.Name)
 	if llmInfo.Name == "" {
 		return fmt.Errorf("model name is required")
@@ -150,6 +162,8 @@ func LLMCreate(llmInfo model.LLMInfo, ctx context.Context) error {
 }
 
 func LLMBatchCreate(llmInfos []model.LLMInfo, ctx context.Context) error {
+	priceWrites.Lock()
+	defer priceWrites.Unlock()
 	if len(llmInfos) == 0 {
 		return nil
 	}
@@ -193,9 +207,15 @@ func LLMBatchCreate(llmInfos []model.LLMInfo, ctx context.Context) error {
 }
 
 func LLMBatchSave(llmInfos []model.LLMInfo, ctx context.Context) error {
+	priceWrites.Lock()
+	defer priceWrites.Unlock()
 	if len(llmInfos) == 0 {
 		return nil
 	}
+	return savePrices(llmInfos, ctx)
+}
+
+func savePrices(llmInfos []model.LLMInfo, ctx context.Context) error {
 	normalized := make([]model.LLMInfo, 0, len(llmInfos))
 	seen := make(map[string]struct{}, len(llmInfos))
 	for _, llmInfo := range llmInfos {
@@ -215,7 +235,7 @@ func LLMBatchSave(llmInfos []model.LLMInfo, ctx context.Context) error {
 	if len(normalized) == 0 {
 		return nil
 	}
-	if err := db.GetDB().WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&normalized).Error; err != nil {
+	if err := db.GetDB().WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).CreateInBatches(&normalized, 100).Error; err != nil {
 		return err
 	}
 	for _, llmInfo := range normalized {
@@ -243,4 +263,26 @@ func llmRefreshCache(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// RefreshPrices serializes the read/modify/write with edits and channel cleanup.
+func RefreshPrices(ctx context.Context, lookup func(string) *model.LLMPrice) (int, error) {
+	priceWrites.Lock()
+	defer priceWrites.Unlock()
+	var changes []model.LLMInfo
+	for name, old := range llmModelCache.GetAll() {
+		if old.PriceSource != model.PriceAuto && old.PriceSource != model.PriceMissing {
+			continue
+		}
+		next := lookup(name)
+		if next == nil {
+			continue
+		}
+		next.PriceSource = model.PriceAuto
+		next.PriceSchedule = old.PriceSchedule
+		if *next != old {
+			changes = append(changes, model.LLMInfo{Name: name, LLMPrice: *next})
+		}
+	}
+	return len(changes), savePrices(changes, ctx)
 }

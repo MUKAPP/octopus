@@ -9,7 +9,7 @@ export const TOOLBAR_PAGES = ['channel', 'group', 'model'] as const;
 export type ToolbarPage = (typeof TOOLBAR_PAGES)[number];
 export type ChannelFilter = 'all' | 'enabled' | 'disabled';
 export type GroupFilter = 'all' | 'with-members' | 'empty';
-export type ModelFilter = 'all' | 'priced' | 'free';
+export type ModelFilter = 'all' | 'priced' | 'free' | 'auto' | 'manual' | 'missing' | 'scheduled';
 
 interface ToolbarViewOptionsState {
     layouts: Partial<Record<ToolbarPage, ToolbarLayout>>;
