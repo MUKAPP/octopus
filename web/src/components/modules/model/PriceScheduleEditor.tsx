@@ -1,12 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Clock, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
-import type { LLMPrice, LLMTimePrice } from '@/api/model';
-import type { PriceScheduleDraft } from './price-schedule';
+import type { LLMPrice } from '@/api/model';
+import { clock, nextRange, scheduleWeek, week, type PriceScheduleDraft, type RuleDraft } from './price-schedule';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+
+const zones = ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? ['Asia/Shanghai'])];
+const colors = ['bg-sky-500', 'bg-amber-500', 'bg-teal-500', 'bg-violet-500'];
 
 const priceFields = [
     ['input', 'input'], ['output', 'output'], ['cache_read', 'cacheRead'], ['cache_write', 'cacheWrite'],
@@ -259,17 +262,32 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
     const id = useId();
     const timezoneId = useId();
     const excludedDatesId = useId();
+    const [first, setFirst] = useState('');
+    const [last, setLast] = useState('');
+    const { days, conflicts } = scheduleWeek(value?.rules ?? []);
+    const dates = [...new Set(value?.excludedDates.split(/[,，\s]+/).filter(Boolean))];
+    let offset = '';
+    try {
+        offset = new Intl.DateTimeFormat('en', { timeZone: value?.timezone.trim(), timeZoneName: 'longOffset' }).formatToParts().find(p => p.type === 'timeZoneName')?.value ?? '';
+    } catch { /* Empty offset marks invalid input. */ }
+    const addDates = () => {
+        if (!value || !first) return;
+        const selected = new Set(dates);
+        for (let day = Date.parse(first); day <= Date.parse(last || first); day += 86400000) selected.add(new Date(day).toISOString().slice(0, 10));
+        onChange({ ...value, excludedDates: [...selected].sort().join(', ') });
+        setFirst(''); setLast('');
+    };
     const addRule = () => {
-        const rule: LLMTimePrice = {
-            name: '', start: '09:00', end: '12:00', weekdays: [],
+        const rule: RuleDraft = {
+            name: '', ...nextRange(days), weekdays: [],
             input: basePrice.input, output: basePrice.output,
             cache_read: basePrice.cache_read, cache_write: basePrice.cache_write,
         };
         onChange(value ? { ...value, rules: [...value.rules, rule] } : {
-            timezone: 'Asia/Shanghai', excludedDates: '', rules: [rule],
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai', excludedDates: '', rules: [rule],
         });
     };
-    const updateRule = (index: number, patch: Partial<LLMTimePrice>) => {
+    const updateRule = (index: number, patch: Partial<RuleDraft>) => {
         if (value) onChange({ ...value, rules: value.rules.map((rule, i) => i === index ? { ...rule, ...patch } : rule) });
     };
 
@@ -283,13 +301,16 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">{t('hint')}</p>
             {value && <>
+                <datalist id={id + '-zones'}>{zones.map(zone => <option key={zone} value={zone} />)}</datalist>
                 <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="grid min-w-0 gap-1">
                         <label htmlFor={timezoneId} className="text-xs text-muted-foreground">
-                            {t('timezone')}
+                            {t('timezone')} · {offset || t('badZone')}
                         </label>
                         <Input
                             id={timezoneId}
+                            list={id + '-zones'}
+                            ref={node => { node?.setCustomValidity(offset ? '' : t('badZone')); }}
                             value={value.timezone}
                             onChange={event => onChange({ ...value, timezone: event.target.value })}
                             placeholder="Asia/Shanghai"
@@ -309,12 +330,33 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                             className="h-9 rounded-xl text-base sm:text-sm"
                         />
                     </div>
+                    <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
+                        <Input className="w-40 rounded-xl" type="date" aria-label={t('range')} value={first} onChange={e => setFirst(e.target.value)} />
+                        <Input className="w-40 rounded-xl" type="date" aria-label={t('until')} min={first} value={last} onChange={e => setLast(e.target.value)} />
+                        <Button type="button" variant="secondary" size="sm" disabled={!first || !!last && (last < first || Date.parse(last) - Date.parse(first) > 365 * 86400000)} onClick={addDates}>{t('range')}</Button>
+                        {dates.map(date => <button key={date} type="button" className="rounded-full bg-muted px-2 py-1 text-xs" onClick={() => onChange({ ...value, excludedDates: dates.filter(d => d !== date).join(', ') })}>{date} ×</button>)}
+                    </div>
                     <p className="sm:col-span-2 text-xs leading-relaxed text-muted-foreground">{t('datesHint')}</p>
                 </div>
-                {value.rules.map((rule, index) => <fieldset key={index} className="min-w-0 space-y-3 rounded-2xl border border-border/80 bg-muted/20 p-3.5">
-                    <legend className="px-1.5 text-xs font-medium text-muted-foreground">{t('rule', { number: index + 1 })}</legend>
+                <div className="space-y-1 rounded-xl border p-3 text-xs text-muted-foreground">
+                    <p>{t('timeline')}</p>
+                    <div className="ml-6 flex justify-between tabular-nums">{['00', '06', '12', '18', '24'].map(h => <span key={h}>{h}</span>)}</div>
+                    {week.map(day => <div key={day} className="flex items-center">
+                        <span className="w-6">{t('day' + day)}</span>
+                        <div className="relative h-3 flex-1 overflow-hidden rounded bg-muted">
+                            {days[day].map(({ start, end, index }) => <div key={index + '-' + start} className={cn('absolute inset-y-0 border-r border-card', colors[index % colors.length])}
+                                style={{ left: start / 14.4 + '%', width: (end - start) / 14.4 + '%' }} title={(value.rules[index].name || t('rule', { number: index + 1 })) + ' ' + clock(start) + '–' + clock(end)} />)}
+                        </div>
+                    </div>)}
+                </div>
+                {value.rules.map((rule, index) => {
+                    const conflict = conflicts.get(index);
+                    const error = conflict ? t('conflict', { number: conflict.other + 1, day: t('day' + conflict.day), range: clock(conflict.start) + '–' + clock(conflict.end) }) : rule.start === rule.end ? t('same') : '';
+                    return <fieldset key={index} className="min-w-0 space-y-3 rounded-2xl border border-border/80 bg-muted/20 p-3.5">
+                    <legend className="px-1.5 text-xs font-medium text-muted-foreground"><span className={cn('mr-1 inline-block size-2 rounded-full', colors[index % colors.length])} />{t('rule', { number: index + 1 })}</legend>
+                    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
                     <div className="flex items-center gap-2">
-                        <Input aria-label={t('name')} placeholder={t('name')} value={rule.name}
+                        <Input ref={node => { node?.setCustomValidity(error); }} aria-label={t('name')} placeholder={t('name')} value={rule.name}
                             onChange={event => updateRule(index, { name: event.target.value })} className="h-9 min-w-0 rounded-xl text-base sm:text-sm" />
                         <Button type="button" size="icon" variant="ghost" aria-label={t('remove', { number: index + 1 })}
                             className="shrink-0 rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
@@ -339,7 +381,9 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                     <div className="space-y-1.5">
                         <p className="text-xs text-muted-foreground">{t('weekdays')}</p>
                         <div className="flex flex-wrap gap-1" role="group" aria-label={t('weekdays')}>
-                            {[1, 2, 3, 4, 5, 6, 0].map(day => {
+                            {(['daily', 'workdays', 'weekend'] as const).map((key, i) => <Button key={key} type="button" size="sm" variant="secondary" onClick={() => updateRule(index, { weekdays: [[], week.slice(0, 5), [6, 0]][i] })}>{t(key)}</Button>)}
+                            <div className="basis-full" />
+                            {week.map(day => {
                                 const selected = !rule.weekdays?.length || rule.weekdays.includes(day);
                                 return <button key={day} type="button" aria-pressed={selected}
                                     className={'rounded-lg border px-2.5 py-1.5 text-xs transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-ring ' + (selected ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15' : 'border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground')}
@@ -351,15 +395,25 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                             })}
                         </div>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <select className="h-9 rounded-xl border bg-card px-2 text-sm" aria-label={t('ratio')} value={rule.multiplier === undefined ? 'fixed' : 'ratio'} onChange={event => updateRule(index, { multiplier: event.target.value === 'fixed' ? undefined : 1 })}>
+                            <option value="fixed">{t('fixed')}</option><option value="ratio">{t('ratio')}</option>
+                        </select>
+                        {rule.multiplier !== undefined && <>
+                            <Input type="number" className="w-24 rounded-xl" aria-label={t('ratio')} required min="0" step="any" value={rule.multiplier} onChange={e => updateRule(index, { multiplier: e.target.value === '' ? '' : Number(e.target.value) })} />
+                            {[0.5, 0.7, 0.8, 0.9, 2].map(m => <button type="button" className="rounded-lg border px-2 py-1 text-xs" key={m} onClick={() => updateRule(index, { multiplier: m })}>{m}×</button>)}
+                        </>}
+                    </div>
                     <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-4">
                         {priceFields.map(([field, key]) => <label key={field} className="grid min-w-0 gap-1 text-xs text-muted-foreground">
                             {t(key)}
-                            <Input type="number" min="0" step="any" required value={rule[field]}
-                                onChange={event => updateRule(index, { [field]: event.target.value === '' ? 0 : Number(event.target.value) })}
+                            <Input type="number" min="0" step="any" required disabled={rule.multiplier !== undefined} value={rule.multiplier === undefined ? rule[field] : Number((basePrice[field] * Number(rule.multiplier)).toPrecision(12))}
+                                onChange={event => updateRule(index, { [field]: event.target.value === '' ? '' : Number(event.target.value) })}
                                 className="h-9 min-w-0 rounded-xl tabular-nums text-base sm:text-sm" />
                         </label>)}
                     </div>
-                </fieldset>)}
+                </fieldset>;
+                })}
             </>}
         </section>
     );

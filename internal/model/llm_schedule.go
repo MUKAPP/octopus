@@ -16,9 +16,10 @@ type LLMPriceSchedule struct {
 }
 
 type LLMTimePrice struct {
-	Name  string `json:"name"`
-	Start string `json:"start"`
-	End   string `json:"end"`
+	Multiplier *float64 `json:"multiplier,omitempty"`
+	Name       string   `json:"name"`
+	Start      string   `json:"start"`
+	End        string   `json:"end"`
 	// 0 为周日，空列表表示每天；跨午夜时以开始日决定星期。
 	Weekdays   []int   `json:"weekdays,omitempty"`
 	Input      float64 `json:"input"`
@@ -27,7 +28,11 @@ type LLMTimePrice struct {
 	CacheWrite float64 `json:"cache_write"`
 }
 
-func (r LLMTimePrice) price() LLMPrice {
+func (r LLMTimePrice) price(base LLMPrice) LLMPrice {
+	if r.Multiplier != nil {
+		m := *r.Multiplier
+		return LLMPrice{Input: base.Input * m, Output: base.Output * m, CacheRead: base.CacheRead * m, CacheWrite: base.CacheWrite * m}
+	}
 	return LLMPrice{Input: r.Input, Output: r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite}
 }
 
@@ -80,7 +85,10 @@ func (p LLMPrice) Validate() error {
 		if start == end {
 			return fmt.Errorf("price rule %d: start and end must differ; use 00:00–24:00 for a full day", i+1)
 		}
-		if err := rule.price().Validate(); err != nil {
+		if m := rule.Multiplier; m != nil && (math.IsNaN(*m) || math.IsInf(*m, 0) || *m < 0) {
+			return fmt.Errorf("price rule %d: invalid multiplier", i+1)
+		}
+		if err := rule.price(p).Validate(); err != nil {
 			return fmt.Errorf("price rule %d: %w", i+1, err)
 		}
 		days := rule.Weekdays
@@ -137,7 +145,7 @@ func (p LLMPrice) At(at time.Time) LLMPrice {
 			}
 		}
 		if matches && (len(rule.Weekdays) == 0 || slices.Contains(rule.Weekdays, day)) {
-			return rule.price()
+			return rule.price(p)
 		}
 	}
 	return p

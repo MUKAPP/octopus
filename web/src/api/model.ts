@@ -18,6 +18,7 @@ export interface LLMTimePrice extends Omit<LLMPrice, 'price_schedule'> {
     start: string;
     end: string;
     weekdays?: number[];
+    multiplier?: number;
 }
 
 export interface LLMPriceSchedule {

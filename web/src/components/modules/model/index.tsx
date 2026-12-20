@@ -31,7 +31,7 @@ export function Model() {
         const byName = !term ? sortedModels : sortedModels.filter((m) => m.name.toLowerCase().includes(term));
         const hasPricing = (model: (typeof byName)[number]) =>
             model.input + model.output + model.cache_read + model.cache_write > 0 ||
-            model.price_schedule?.rules.some(rule => rule.input + rule.output + rule.cache_read + rule.cache_write > 0) === true;
+            model.price_schedule?.rules.some(rule => rule.multiplier === undefined && rule.input + rule.output + rule.cache_read + rule.cache_write > 0) === true;
 
         if (filter === 'priced') {
             return byName.filter(hasPricing);
