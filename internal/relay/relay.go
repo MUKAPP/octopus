@@ -1070,6 +1070,13 @@ func (ra *relayAttempt) writeStreamWithHeartbeatTicker(
 			if hasContent && firstToken {
 				ra.metrics.FirstTokenTime = time.Now()
 				firstToken = false
+				if ra.metrics.ID != 0 && !ra.metrics.StartTime.IsZero() {
+					ftutMS := int(ra.metrics.FirstTokenTime.Sub(ra.metrics.StartTime).Milliseconds())
+					if ftutMS < 0 {
+						ftutMS = 0
+					}
+					op.RelayLogStoreFirstToken(ra.metrics.ID, ra.attemptIndex, ftutMS)
+				}
 				if firstTokenTimer != nil {
 					if !firstTokenTimer.Stop() {
 						select {

@@ -440,6 +440,7 @@ func RelayLogStoreAttemptStarted(id int64, attemptIndex int, attempt model.Chann
 	record.overview.CurrentAttemptIndex = attemptIndex
 	record.overview.UpstreamModelName = ""
 	record.overview.ResponseModelName = ""
+	record.overview.Ftut = 0
 	record.overview.Attempts = appendModelAttempts(record.overview.History)
 	record.overview.TotalAttempts = len(record.overview.History)
 	record.overview.ChannelId = entry.ChannelID
@@ -516,6 +517,28 @@ func RelayLogStoreModelNames(id int64, attemptIndex int, upstreamModel, response
 	}
 	record.overview.UpstreamModelName = upstreamModel
 	record.overview.ResponseModelName = responseModel
+	snapshot := relayLogStoreSnapshotLocked(record)
+	relayLogStore.Unlock()
+	notifyRelayLogOverview(snapshot)
+	notifyRelayLogDetail(id, RelayLogDetailEvent{Type: RelayLogEventOverview, ID: id, Overview: &snapshot})
+}
+
+// RelayLogStoreFirstToken publishes the first-token latency owned by the current active attempt.
+func RelayLogStoreFirstToken(id int64, attemptIndex int, ftutMS int) {
+	if id == 0 || ftutMS < 0 {
+		return
+	}
+	relayLogStore.Lock()
+	record, ok := relayLogStore.records[id]
+	if !ok || (record.overview.State != RelayLogStateRunning && record.overview.State != RelayLogStateCommitted) || record.overview.CurrentAttemptIndex != attemptIndex {
+		relayLogStore.Unlock()
+		return
+	}
+	if record.overview.Ftut == ftutMS {
+		relayLogStore.Unlock()
+		return
+	}
+	record.overview.Ftut = ftutMS
 	snapshot := relayLogStoreSnapshotLocked(record)
 	relayLogStore.Unlock()
 	notifyRelayLogOverview(snapshot)

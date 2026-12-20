@@ -71,8 +71,10 @@ function formatOutputSpeed(
     perSecondUnit: string,
 ): string {
     const generationTime = totalTime - firstTokenTime;
-    if (generationTime <= 0) return '—';
-    const value = ((outputTokens * 1000) / generationTime).toLocaleString(locale, { maximumFractionDigits: 2 });
+    // A short post-first-token window can be dominated by upstream buffering.
+    if (!Number.isFinite(generationTime) || !Number.isFinite(outputTokens)
+        || firstTokenTime <= 0 || generationTime < 1000 || outputTokens <= 1) return '—';
+    const value = (((outputTokens - 1) * 1000) / generationTime).toLocaleString(locale, { maximumFractionDigits: 2 });
     return `${value} ${perSecondUnit}`;
 }
 function getAttemptOrder(attempt: ChannelAttempt): number {
@@ -271,7 +273,8 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
     const [mobileExpanded, setMobileExpanded] = useState(false);
     const requestAPIKeyName = log.request_api_key_name?.trim() ?? '';
     const timeLabel = formatTime(log.time, locale);
-    const firstTokenDuration = formatDuration(log.ftut);
+    const isActive = log.state === 'running' || log.state === 'committed';
+    const firstTokenDuration = isActive && log.ftut <= 0 ? '—' : formatDuration(log.ftut);
     const totalDuration = formatDuration(totalTime);
     const firstTokenLabel = `${t('firstTokenTime')}: ${firstTokenDuration}`;
     const totalTimeLabel = `${t('totalTime')}: ${totalDuration}`;
@@ -1070,6 +1073,7 @@ export function LogCard({ log }: { log: RelayLog }) {
     const isActive = log.state === 'running' || log.state === 'committed';
     const requestState = log.state ?? (hasError ? 'failed' : 'success');
     const showRequestUpstreamStatus = requestState === 'failed' || requestState === 'canceled';
+    const firstTokenDuration = isActive && log.ftut <= 0 ? '—' : formatDuration(log.ftut);
     const hasMultipleAttempts = log.attempts && log.attempts.length > 1;
     const orderedAttempts = useMemo(() => sortAttempts(log.attempts ?? []), [log.attempts]);
     const lastUsedKeyAttempt = useMemo(() => {
@@ -1146,7 +1150,7 @@ export function LogCard({ log }: { log: RelayLog }) {
                                 )}
                                 <div className="flex min-w-0 items-center gap-1.5">
                                     <Zap className="size-3.5 shrink-0 text-amber-500" />
-                                    <span className="min-w-0 truncate" title={`${t('firstToken')} ${formatDuration(log.ftut)}`}>{t('firstToken')} {formatDuration(log.ftut)}</span>
+                                    <span className="min-w-0 truncate" title={`${t('firstToken')} ${firstTokenDuration}`}>{t('firstToken')} {firstTokenDuration}</span>
                                 </div>
                                 <div className="flex min-w-0 items-center gap-1.5">
                                     <Cpu className="size-3.5 shrink-0 text-blue-500" />
