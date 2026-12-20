@@ -36,7 +36,7 @@ export function CreateDialogContent() {
 
     const [rules, setRules] = useState<PriceRules>({});
     const payload = {
-        rules: source !== 'free' && Object.values(rules).some(Boolean) ? rules : undefined,
+        rules: source !== 'free' && Object.values(rules).some(v => v !== undefined) ? rules : undefined,
         name: formData.name.trim(),
         price_source: source,
         price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),

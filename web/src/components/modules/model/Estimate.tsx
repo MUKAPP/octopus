@@ -14,12 +14,12 @@ export function Estimate({ model }: { model: LLMInfo }) {
         const now = new Date();
         return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     });
-    const [counts, setCounts] = useState({ input: '1000', output: '500', cache_read: '0', cache_write: '0' });
+    const [counts, setCounts] = useState({ input: '1000', output: '500', cache_read: '0', cache_write: '0', write_5m: '0', write_1h: '0' });
     const { data: channels } = useModelChannelList();
     const [channel, setChannel] = useState(0);
     const channel_id = model.rules?.channels?.some(c => c.channel_id === channel) ? channel : 0;
-    const usage = { channel_id, input: +counts.input, output: +counts.output, cache_read: +counts.cache_read, cache_write: +counts.cache_write };
-    const invalid = rateKeys.some(k => !counts[k] || !Number.isSafeInteger(usage[k]) || usage[k] < 0) || usage.cache_read + usage.cache_write > usage.input;
+    const usage = { channel_id, write_5m: +counts.write_5m, write_1h: +counts.write_1h, input: +counts.input, output: +counts.output, cache_read: +counts.cache_read, cache_write: +counts.cache_write };
+    const invalid = ([...rateKeys, 'write_5m', 'write_1h'] as const).some(k => !counts[k] || !Number.isSafeInteger(usage[k]) || usage[k] < 0) || usage.cache_read + usage.cache_write > usage.input || usage.write_5m + usage.write_1h > usage.cache_write;
     const request = { model, usage, at: at ? new Date(at).toISOString() : '' };
     const current = JSON.stringify(request) === JSON.stringify(estimate.variables);
     const result = current && estimate.data;
@@ -36,6 +36,12 @@ export function Estimate({ model }: { model: LLMInfo }) {
                 {rateKeys.map((key, i) => <label key={key}>{t('overlay.' + labels[i])}
                     <Input inputMode="numeric" value={counts[key]} onChange={e => setCounts({ ...counts, [key]: e.target.value })} />
                     {result && <span className="text-xs tabular-nums">{dollars(result.cost[key])}</span>}
+                </label>)}
+            </div>
+            <p className="text-xs text-muted-foreground">{t('ttlCount')}</p>
+            <div className="grid grid-cols-2 gap-2">
+                {(['write_5m', 'write_1h'] as const).map(key => <label key={key}>{t(key)}
+                    <Input inputMode="numeric" value={counts[key]} onChange={e => setCounts({ ...counts, [key]: e.target.value })} />
                 </label>)}
             </div>
             {invalid && <p className="text-destructive">{t('invalidUsage')}</p>}

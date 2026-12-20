@@ -85,7 +85,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
 
     const [rules, setRules] = useState<PriceRules>(model.rules ?? {});
     const payload = {
-        rules: source !== 'free' && Object.values(rules).some(Boolean) ? rules : undefined,
+        rules: source !== 'free' && Object.values(rules).some(v => v !== undefined) ? rules : undefined,
         name: model.name,
         price_source: source,
         price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),

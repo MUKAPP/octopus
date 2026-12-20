@@ -71,7 +71,12 @@ func (m *RelayMetrics) RecordUsage(usage *llm.Usage) {
 	if modelPrice == nil {
 		return
 	}
-	cost := modelPrice.Quote(m.StartTime, model.PriceUsage{ChannelID: m.pricingChannelID, Input: usage.PromptTokens, Output: usage.CompletionTokens, Read: m.CachedTokens, Write: m.CacheWriteTokens}).Cost
+	units := model.PriceUsage{ChannelID: m.pricingChannelID, Input: usage.PromptTokens, Output: usage.CompletionTokens, Read: m.CachedTokens, Write: m.CacheWriteTokens}
+	if tokenDetails != nil {
+		units.Write5m = tokenDetails.WriteCached5MinTokens
+		units.Write1h = tokenDetails.WriteCached1HourTokens
+	}
+	cost := modelPrice.Quote(m.StartTime, units).Cost
 	m.Stats.InputCost = cost.Input + cost.Read + cost.Write
 	m.Stats.OutputCost = cost.Output
 }

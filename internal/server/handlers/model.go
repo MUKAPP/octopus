@@ -294,7 +294,7 @@ func estimatePrice(c *gin.Context) {
 		At    time.Time        `json:"at"`
 		Usage model.PriceUsage `json:"usage"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.At.IsZero() || req.Usage.Input < 0 || req.Usage.Output < 0 || req.Usage.Read < 0 || req.Usage.Write < 0 || req.Usage.Read > req.Usage.Input-req.Usage.Write {
+	if err := c.ShouldBindJSON(&req); err != nil || req.At.IsZero() || req.Usage.Input < 0 || req.Usage.Output < 0 || req.Usage.Read < 0 || !req.Usage.ValidDurations() || req.Usage.Read > req.Usage.Input-req.Usage.Write {
 		resp.Error(c, 400, resp.ErrInvalidParam)
 		return
 	}

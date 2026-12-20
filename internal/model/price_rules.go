@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -29,12 +30,19 @@ type ChannelRate struct {
 }
 
 type PriceRules struct {
+	Write5m  *float64      `json:"write_5m,omitempty"`
+	Write1h  *float64      `json:"write_1h,omitempty"`
 	Channels []ChannelRate `json:"channels,omitempty"`
 	Tiers    []ContextTier `json:"tiers,omitempty"`
 }
 
 func (r *PriceRules) validate(base LLMPrice) error {
 	base.Rules = nil
+	for _, rate := range []*float64{r.Write5m, r.Write1h} {
+		if rate != nil && (*rate < 0 || math.IsNaN(*rate) || math.IsInf(*rate, 0)) {
+			return fmt.Errorf("invalid cache duration rate")
+		}
+	}
 	seen := make(map[int]bool)
 	for _, channel := range r.Channels {
 		if channel.ChannelID <= 0 || seen[channel.ChannelID] {
@@ -90,6 +98,7 @@ func (p LLMPrice) Quote(at time.Time, u PriceUsage) Quote {
 	}
 	active, rule := p.Resolve(at)
 	q.Rule = rule
+	active.Rules = p.Rules
 	q.Cost = active.Cost(u)
 	q.Base = p.Cost(u)
 	return q

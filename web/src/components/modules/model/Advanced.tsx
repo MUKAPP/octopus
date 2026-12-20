@@ -56,5 +56,15 @@ export function Advanced({ value, change, base }: { value: PriceRules; change: (
                 <RateInputs value={row} change={patch => setChannels(channels.map(c => c === row ? { ...c, ...patch } : c))} />
             </fieldset>)}
         </div>
+        <div className="space-y-2 border-t pt-3">
+            <strong>{t('ttl')}</strong>
+            <p className="text-xs text-muted-foreground">{t('ttlHint')}</p>
+            <div className="grid grid-cols-2 gap-2">
+                {(['write_5m', 'write_1h'] as const).map(key => <label className="text-xs" key={key}>{t(key)}
+                    <Input className="h-9 rounded-xl" type="number" min="0" step="any" placeholder={t('overlay.cacheWrite')} value={value[key] ?? ''}
+                        onChange={e => change({ ...value, [key]: e.target.value === '' ? undefined : e.target.valueAsNumber })} />
+                </label>)}
+            </div>
+        </div>
     </section>;
 }
