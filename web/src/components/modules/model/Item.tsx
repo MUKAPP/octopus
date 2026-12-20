@@ -2,7 +2,7 @@ import { memo, useId, useMemo, useState } from 'react';
 import { Pencil, Trash2, ArrowDownToLine, ArrowUpFromLine, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useLocale, useTranslations } from 'use-intl';
-import { useDeleteModel, type LLMInfo } from '@/api/model';
+import { rateKeys, useDeleteModel, type LLMInfo } from '@/api/model';
 import { getModelIcon } from '@/lib/model-icons';
 import { toast } from '@/components/common/Toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils';
 interface ModelItemProps {
     model: LLMInfo;
     layout?: 'grid' | 'list';
+    selected?: boolean;
+    toggle?: () => void;
 }
 
 function formatModelPrice(price: number, locale: string): string {
@@ -30,7 +32,7 @@ function formatModelPrice(price: number, locale: string): string {
     });
 }
 
-export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: ModelItemProps) {
+export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selected, toggle }: ModelItemProps) {
     const t = useTranslations('model');
     const locale = useLocale();
     const isListLayout = layout === 'list';
@@ -68,9 +70,11 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                     confirmDelete && 'z-50'
                 )}
             >
-                <ModelIcon aria-hidden="true" className={cn('shrink-0', iconClassName)} width={52} height={52} />
+                {toggle && <input type="checkbox" className="size-4 shrink-0 accent-primary" aria-label={model.name} checked={selected} onChange={toggle} />}
+                <ModelIcon aria-hidden="true" className={cn('shrink-0', toggle && 'hidden sm:block', iconClassName)} width={52} height={52} />
 
-                <div className="flex-1 min-w-0 flex flex-col justify-center gap-1.5">
+                <div className={cn('flex-1 min-w-0 flex flex-col justify-center gap-1.5', isListLayout && 'lg:grid lg:grid-cols-[minmax(0,1fr)_repeat(4,12%)] lg:items-center lg:gap-0')}>
+                    <div className="min-w-0 space-y-1">
                     <Tooltip side="top" sideOffset={10} align="start">
                         <TooltipTrigger asChild>
                             <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold leading-tight text-card-foreground">
@@ -104,8 +108,10 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid' }: Mod
                         </div>
                     )}
 
-                    {model.price_source === 'missing' && !ruleCount ? <span className="text-xs text-muted-foreground">{t('noPreset')}</span> : isListLayout ? (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-snug text-muted-foreground">
+                    </div>
+                    {isListLayout && rateKeys.map(k => <span key={k} className="hidden text-right text-sm tabular-nums lg:block">{model.price_source === 'missing' && !ruleCount ? '—' : '$' + formatModelPrice(active[k], locale)}</span>)}
+                    {model.price_source === 'missing' && !ruleCount ? <span className={cn('text-xs text-muted-foreground', isListLayout && 'lg:hidden')}>{t('noPreset')}</span> : isListLayout ? (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 lg:hidden text-[13px] leading-snug text-muted-foreground">
                             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                 <ArrowDownToLine className="size-3.5 shrink-0" style={{ color: brandColor }} aria-hidden="true" />
                                 <span>{t('card.inputCache')}</span>

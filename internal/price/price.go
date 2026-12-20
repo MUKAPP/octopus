@@ -35,7 +35,6 @@ var developerFamilies = map[string][]string{
 }
 
 var syncPrices sync.Mutex
-var lastUpdateTime time.Time
 
 func UpdateLLMPrice(ctx context.Context) error {
 	syncPrices.Lock()
@@ -145,19 +144,11 @@ func UpdateLLMPrice(ctx context.Context) error {
 		llmPrice[modelID] = modelPrice
 	}
 	llmPriceLock.Unlock()
-	if _, err := op.RefreshPrices(ctx, Preset); err != nil {
+	report := model.PriceSync{ID: 1, At: time.Now(), Fetched: len(updatedPrices), Changes: []model.PriceChange{}}
+	if _, err := op.RefreshPrices(ctx, Preset, &report); err != nil {
 		return err
 	}
-	llmPriceLock.Lock()
-	lastUpdateTime = time.Now()
-	llmPriceLock.Unlock()
 	return nil
-}
-
-func GetLastUpdateTime() time.Time {
-	llmPriceLock.RLock()
-	defer llmPriceLock.RUnlock()
-	return lastUpdateTime
 }
 
 func GetLLMPrice(modelName string) *model.LLMPrice {

@@ -59,6 +59,7 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.Group{},
 		&model.GroupItem{},
 		&model.LLMInfo{},
+		&model.PriceSync{},
 		&model.APIKey{},
 		&model.Setting{},
 		&model.StatsTotal{},

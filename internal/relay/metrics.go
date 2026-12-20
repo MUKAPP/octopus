@@ -70,21 +70,9 @@ func (m *RelayMetrics) RecordUsage(usage *llm.Usage) {
 	if modelPrice == nil {
 		return
 	}
-	if tokenDetails == nil {
-		tokenDetails = &llm.PromptTokensDetails{}
-	}
-	// 缓存读、缓存写和普通输入的单价不同；如果上游返回的缓存明细超过总输入 token，就退回按全部输入 token 计费，避免出现负成本。
-	nonCachedTokens := usage.PromptTokens - tokenDetails.CachedTokens - tokenDetails.WriteCachedTokens
-	if nonCachedTokens < 0 {
-		nonCachedTokens = usage.PromptTokens
-		tokenDetails = &llm.PromptTokensDetails{}
-	}
-	// 整次请求按开始时间定价，流式请求跨越峰谷边界时也保持同一组单价。
-	activePrice := modelPrice.At(m.StartTime)
-	m.Stats.InputCost = (float64(tokenDetails.CachedTokens)*activePrice.CacheRead +
-		float64(tokenDetails.WriteCachedTokens)*activePrice.CacheWrite +
-		float64(nonCachedTokens)*activePrice.Input) * 1e-6
-	m.Stats.OutputCost = float64(usage.CompletionTokens) * activePrice.Output * 1e-6
+	cost := modelPrice.At(m.StartTime).Cost(model.PriceUsage{Input: usage.PromptTokens, Output: usage.CompletionTokens, Read: m.CachedTokens, Write: m.CacheWriteTokens})
+	m.Stats.InputCost = cost.Input + cost.Read + cost.Write
+	m.Stats.OutputCost = cost.Output
 }
 
 func (m *RelayMetrics) Save(ctx context.Context, success bool, err error, attempts []model.ChannelAttempt) {

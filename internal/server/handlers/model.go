@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -19,6 +20,18 @@ func init() {
 	router.NewGroupRouter("/api/v1/model").
 		Use(middleware.Auth()).
 		Use(middleware.RequireJSON()).
+		AddRoute(
+			router.NewRoute("/batch", http.MethodPost).
+				Handle(batchPrices),
+		).
+		AddRoute(
+			router.NewRoute("/estimate", http.MethodPost).
+				Handle(estimatePrice),
+		).
+		AddRoute(
+			router.NewRoute("/sync-report", http.MethodGet).
+				Handle(syncReport),
+		).
 		AddRoute(
 			router.NewRoute("/list", http.MethodGet).
 				Handle(listLLM),
@@ -221,7 +234,7 @@ func rebuildLLMPrice(c *gin.Context) {
 		return
 	}
 
-	count, err := op.RefreshPrices(ctx, price.Preset)
+	count, err := op.RefreshPrices(ctx, price.Preset, nil)
 	if err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
@@ -230,6 +243,65 @@ func rebuildLLMPrice(c *gin.Context) {
 }
 
 func getLastUpdateTime(c *gin.Context) {
-	time := price.GetLastUpdateTime()
-	resp.Success(c, time)
+	report, err := op.LastPriceSync(c.Request.Context())
+	if err != nil {
+		resp.Error(c, 500, err.Error())
+		return
+	}
+	resp.Success(c, report.At)
+}
+
+func syncReport(c *gin.Context) {
+	report, err := op.LastPriceSync(c.Request.Context())
+	if err != nil {
+		resp.Error(c, 500, err.Error())
+		return
+	}
+	resp.Success(c, report)
+}
+
+func batchPrices(c *gin.Context) {
+	var changes []model.PriceChange
+	if err := c.ShouldBindJSON(&changes); err != nil || len(changes) == 0 {
+		resp.Error(c, 400, resp.ErrInvalidParam)
+		return
+	}
+	cleanup := c.Query("cleanup") == "true"
+	for _, change := range changes {
+		if cleanup {
+			continue
+		}
+		info := model.LLMInfo{Name: change.Name, LLMPrice: change.After}
+		if err := price.Prepare(&info); err != nil {
+			resp.Error(c, 400, err.Error())
+			return
+		}
+		if !reflect.DeepEqual(info.LLMPrice, change.After) {
+			resp.Error(c, 409, "price preview out of date")
+			return
+		}
+	}
+	if err := op.ApplyPriceChanges(c.Request.Context(), changes, cleanup); err != nil {
+		resp.Error(c, 409, err.Error())
+		return
+	}
+	resp.Success(c, len(changes))
+}
+
+func estimatePrice(c *gin.Context) {
+	var req struct {
+		Model model.LLMInfo    `json:"model"`
+		At    time.Time        `json:"at"`
+		Usage model.PriceUsage `json:"usage"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.At.IsZero() || req.Usage.Input < 0 || req.Usage.Output < 0 || req.Usage.Read < 0 || req.Usage.Write < 0 || req.Usage.Read > req.Usage.Input-req.Usage.Write {
+		resp.Error(c, 400, resp.ErrInvalidParam)
+		return
+	}
+	if err := price.Prepare(&req.Model); err != nil {
+		resp.Error(c, 400, err.Error())
+		return
+	}
+	active, rule := req.Model.Resolve(req.At)
+	resp.Success(c, gin.H{"rule": rule, "cost": active.Cost(req.Usage), "base": req.Model.Cost(req.Usage), "source": req.Model.PriceSource})
 }

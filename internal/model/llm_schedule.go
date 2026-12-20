@@ -119,21 +119,27 @@ func (p LLMPrice) Validate() error {
 
 // At 使用请求开始时间选定整次请求的价格；未命中规则时使用基础价格。
 func (p LLMPrice) At(at time.Time) LLMPrice {
+	active, _ := p.Resolve(at)
+	return active
+}
+
+// Resolve returns the active rate and one-based rule number (zero for base).
+func (p LLMPrice) Resolve(at time.Time) (LLMPrice, int) {
 	schedule := p.PriceSchedule
 	p.PriceSchedule = nil
 	if schedule == nil {
-		return p
+		return p, 0
 	}
 	location, err := time.LoadLocation(schedule.Timezone)
 	if err != nil {
-		return p
+		return p, 0
 	}
 	local := at.In(location)
 	if slices.Contains(schedule.ExcludedDates, local.Format("2006-01-02")) {
-		return p
+		return p, 0
 	}
 	minute := local.Hour()*60 + local.Minute()
-	for _, rule := range schedule.Rules {
+	for i, rule := range schedule.Rules {
 		start, _ := priceMinute(rule.Start, false)
 		end, _ := priceMinute(rule.End, true)
 		day := int(local.Weekday())
@@ -145,8 +151,8 @@ func (p LLMPrice) At(at time.Time) LLMPrice {
 			}
 		}
 		if matches && (len(rule.Weekdays) == 0 || slices.Contains(rule.Weekdays, day)) {
-			return rule.price(p)
+			return rule.price(p), i + 1
 		}
 	}
-	return p
+	return p, 0
 }

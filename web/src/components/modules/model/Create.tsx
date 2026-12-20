@@ -1,3 +1,4 @@
+import { Estimate } from './Estimate';
 import { useState } from 'react';
 import { useCreateModel } from '@/api/model';
 import { Input } from '@/components/ui/input';
@@ -31,19 +32,21 @@ export function CreateDialogContent() {
         cache_write: '',
     });
 
+    const payload = {
+        name: formData.name.trim(),
+        price_source: source,
+        price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),
+        input: parseFloat(formData.input) || 0,
+        output: parseFloat(formData.output) || 0,
+        cache_read: parseFloat(formData.cache_read) || 0,
+        cache_write: parseFloat(formData.cache_write) || 0,
+    };
+
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (!formData.name.trim()) return;
 
-        createModel.mutate({
-            name: formData.name.trim(),
-            price_source: source,
-            price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),
-            input: parseFloat(formData.input) || 0,
-            output: parseFloat(formData.output) || 0,
-            cache_read: parseFloat(formData.cache_read) || 0,
-            cache_write: parseFloat(formData.cache_write) || 0,
-        }, {
+        createModel.mutate(payload, {
             onSuccess: () => {
                 setFormData({ name: '', input: '', output: '', cache_read: '', cache_write: '' });
                 setSchedule(null);
@@ -145,6 +148,7 @@ export function CreateDialogContent() {
                             input: Number(formData.input) || 0, output: Number(formData.output) || 0,
                             cache_read: Number(formData.cache_read) || 0, cache_write: Number(formData.cache_write) || 0,
                         }} />}
+                        <Estimate model={payload} />
                     </FieldGroup>
                 </MorphingDialogDescription>
                 <div className="mt-3 flex shrink-0 gap-2 border-t border-border/50 pt-4">

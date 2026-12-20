@@ -4,7 +4,7 @@ import { DollarSign, Clock, RefreshCw } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
-import { useUpdateModelPrice, useLastUpdateTime } from '@/api/model';
+import { rateKeys, useUpdateModelPrice, useSyncReport } from '@/api/model';
 import { toast } from '@/components/common/Toast';
 
 export function SettingLLMPrice() {
@@ -14,7 +14,8 @@ export function SettingLLMPrice() {
     const { data: settings } = useSettingList();
     const setSetting = useSetSetting();
     const updatePrice = useUpdateModelPrice();
-    const { data: lastUpdateTime } = useLastUpdateTime();
+    const { data: report } = useSyncReport();
+    const price = useTranslations('model');
 
     const [updateInterval, setUpdateInterval] = useState('');
     const initialUpdateInterval = useRef('');
@@ -97,7 +98,7 @@ export function SettingLLMPrice() {
                         <span className="text-sm font-medium">{t('llmPrice.manualUpdate.label')}</span>
                     </div>
                     <span className="text-xs text-muted-foreground ml-8">
-                        {t('llmPrice.lastUpdate')}: {formatLastUpdateTime(lastUpdateTime)}
+                        {t('llmPrice.lastUpdate')}: {formatLastUpdateTime(report?.at)}
                     </span>
                 </div>
                 <Button
@@ -110,6 +111,14 @@ export function SettingLLMPrice() {
                     {updatePrice.isPending ? t('llmPrice.manualUpdate.updating') : t('llmPrice.manualUpdate.button')}
                 </Button>
             </div>
+            {report?.fetched ? <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">models.dev · {price('report', { fetched: report.fetched, changed: report.changes?.length ?? 0, skipped: report.skipped, missing: report.missing })}</summary>
+                <div className="mt-2 max-h-52 space-y-2 overflow-auto tabular-nums">
+                    <p>{price('order')}</p>
+                    {report.changes?.map(change => <p key={change.name} className="break-words"><strong>{change.name}</strong><br />
+                        {rateKeys.map(k => change.before[k]).join(' / ')} → {rateKeys.map(k => change.after[k]).join(' / ')}</p>)}
+                </div>
+            </details> : null}
         </div>
     );
 }

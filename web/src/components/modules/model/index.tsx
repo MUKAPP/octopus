@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { Batch } from './Batch';
+import { useMemo, useState } from 'react';
 import { SearchX } from 'lucide-react';
 import { useTranslations } from 'use-intl';
-import { useModelList } from '@/api/model';
+import { useModelList, rateKeys, type RateKey } from '@/api/model';
 import { ModelItem } from './Item';
 import { useSearchStore, useToolbarViewOptionsStore } from '@/components/modules/toolbar';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
@@ -17,12 +18,17 @@ export function Model() {
     const sortOrder = useToolbarViewOptionsStore((s) => s.getSortOrder(pageKey));
     const filter = useToolbarViewOptionsStore((s) => s.modelFilter);
 
+    const [selection, setSelection] = useState<string[] | null>(null);
+    const [sort, setSort] = useState<{ key: RateKey; direction: number } | null>(null);
+    const close = () => setSelection(null);
     const sortedModels = useMemo(() => {
         if (!models) return [];
+        if (sort && layout === 'list') return [...models].sort((a, b) =>
+            ((a.active ?? a)[sort.key] - (b.active ?? b)[sort.key]) * sort.direction || a.name.localeCompare(b.name));
         return [...models].sort((a, b) =>
             sortOrder === 'asc' ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)
         );
-    }, [models, sortOrder]);
+    }, [models, sortOrder, sort, layout]);
 
     const setFilter = useToolbarViewOptionsStore(s => s.setModelFilter);
     const missing = sortedModels.filter(m => m.price_source === 'missing').length;
@@ -53,7 +59,18 @@ export function Model() {
                     isRetrying={isFetching}
                 />
             )}
-            {missing > 0 && <button type="button" className="mb-2 self-start rounded-lg bg-muted px-3 py-1 text-sm" onClick={() => setFilter(filter === 'missing' ? 'all' : 'missing')}>{t('missing')} · {missing}</button>}
+            <div className="flex items-center gap-2">
+                <button type="button" className="mb-2 rounded-lg bg-muted px-3 py-1 text-sm" onClick={() => setSelection(selection ? null : [])}>{selection ? t('overlay.cancel') : t('batch')}</button>
+                {missing > 0 && <button type="button" className="mb-2 self-start rounded-lg bg-muted px-3 py-1 text-sm" onClick={() => setFilter(filter === 'missing' ? 'all' : 'missing')}>{t('missing')} · {missing}</button>}
+            </div>
+            {selection && <Batch models={sortedModels} selected={visibleModels.filter(row => selection.includes(row.name))} close={close}
+                selectAll={() => setSelection(visibleModels.every(row => selection.includes(row.name)) ? [] : visibleModels.map(row => row.name))} />}
+            {layout === 'list' && <div className={'mb-2 hidden grid-cols-[minmax(0,1fr)_repeat(4,12%)] pr-[108px] text-xs text-muted-foreground lg:grid ' + (selection ? 'pl-[108px]' : 'pl-20')}>
+                <button className="text-left" onClick={() => setSort(null)}>{t('create.name')}</button>
+                {rateKeys.map((key, i) => <button key={key} className="text-right" onClick={() => setSort({ key, direction: sort?.key === key ? -sort.direction : 1 })}>
+                    {t('overlay.' + ['input', 'output', 'cacheRead', 'cacheWrite'][i])}{sort?.key === key && (sort.direction === 1 ? ' ↑' : ' ↓')}
+                </button>)}
+            </div>}
             <VirtualizedGrid
                 items={visibleModels}
                 isLoading={isLoading}
@@ -76,7 +93,8 @@ export function Model() {
                     )
                 }
                 getItemKey={(model) => `model-${model.name}`}
-                renderItem={(model) => <ModelItem model={model} layout={layout} />}
+                renderItem={(model) => <ModelItem model={model} layout={layout} selected={selection?.includes(model.name)}
+                    toggle={selection ? () => setSelection(selection.includes(model.name) ? selection.filter(n => n !== model.name) : [...selection, model.name]) : undefined} />}
             />
         </div>
     );

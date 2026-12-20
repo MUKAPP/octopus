@@ -195,6 +195,7 @@ export function useUpdateModelPrice() {
         },
         onSuccess: () => {
             logger.log('模型价格更新成功');
+            queryClient.invalidateQueries({ queryKey: ['models', 'sync-report'] });
             queryClient.invalidateQueries({ queryKey: ['models', 'list'] });
             queryClient.invalidateQueries({ queryKey: ['models', 'last-update-time'] });
         },
@@ -221,5 +222,33 @@ export function useLastUpdateTime() {
             return apiRequest<string>('/api/v1/model/last-update-time');
         },
         refetchInterval: 30000,
+    });
+}
+
+export const rateKeys = ['input', 'output', 'cache_read', 'cache_write'] as const;
+export type RateKey = typeof rateKeys[number];
+type Rates = Record<RateKey, number>;
+export interface PriceChange { name: string; before: LLMInfo; after: LLMInfo }
+
+export function usePriceBatch() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: ({ changes, cleanup }: { changes: PriceChange[]; cleanup: boolean }) =>
+            apiRequest<number>('/api/v1/model/batch', { method: 'POST', params: { cleanup }, body: changes }),
+        onSuccess: () => client.invalidateQueries({ queryKey: ['models', 'list'] }),
+    });
+}
+
+export function useEstimate() {
+    return useMutation({
+        mutationFn: (body: { model: LLMInfo; at: string; usage: Rates }) =>
+            apiRequest<{ rule: number; cost: Rates; base: Rates; source: string }>('/api/v1/model/estimate', { method: 'POST', body }),
+    });
+}
+
+export function useSyncReport() {
+    return useQuery({
+        queryKey: ['models', 'sync-report'], refetchInterval: 30000,
+        queryFn: () => apiRequest<{ at: string; fetched: number; skipped: number; missing: number; changes: {name: string; before: Rates; after: Rates}[] | null }>('/api/v1/model/sync-report'),
     });
 }

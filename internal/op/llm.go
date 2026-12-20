@@ -9,6 +9,7 @@ import (
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -212,10 +213,10 @@ func LLMBatchSave(llmInfos []model.LLMInfo, ctx context.Context) error {
 	if len(llmInfos) == 0 {
 		return nil
 	}
-	return savePrices(llmInfos, ctx)
+	return savePrices(llmInfos, ctx, nil)
 }
 
-func savePrices(llmInfos []model.LLMInfo, ctx context.Context) error {
+func savePrices(llmInfos []model.LLMInfo, ctx context.Context, report *model.PriceSync) error {
 	normalized := make([]model.LLMInfo, 0, len(llmInfos))
 	seen := make(map[string]struct{}, len(llmInfos))
 	for _, llmInfo := range llmInfos {
@@ -232,10 +233,20 @@ func savePrices(llmInfos []model.LLMInfo, ctx context.Context) error {
 		seen[llmInfo.Name] = struct{}{}
 		normalized = append(normalized, llmInfo)
 	}
-	if len(normalized) == 0 {
+	if len(normalized) == 0 && report == nil {
 		return nil
 	}
-	if err := db.GetDB().WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).CreateInBatches(&normalized, 100).Error; err != nil {
+	if err := db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if len(normalized) > 0 {
+			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).CreateInBatches(&normalized, 100).Error; err != nil {
+				return err
+			}
+		}
+		if report != nil {
+			return tx.Save(report).Error
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	for _, llmInfo := range normalized {
@@ -266,23 +277,39 @@ func llmRefreshCache(ctx context.Context) error {
 }
 
 // RefreshPrices serializes the read/modify/write with edits and channel cleanup.
-func RefreshPrices(ctx context.Context, lookup func(string) *model.LLMPrice) (int, error) {
+func RefreshPrices(ctx context.Context, lookup func(string) *model.LLMPrice, report *model.PriceSync) (int, error) {
 	priceWrites.Lock()
 	defer priceWrites.Unlock()
 	var changes []model.LLMInfo
 	for name, old := range llmModelCache.GetAll() {
 		if old.PriceSource != model.PriceAuto && old.PriceSource != model.PriceMissing {
+			if report != nil {
+				if old.Source() == model.PriceMissing {
+					report.Missing++
+				} else {
+					report.Skipped++
+				}
+			}
 			continue
 		}
 		next := lookup(name)
 		if next == nil {
+			if report != nil {
+				report.Missing++
+			}
 			continue
 		}
 		next.PriceSource = model.PriceAuto
 		next.PriceSchedule = old.PriceSchedule
 		if *next != old {
+			if report != nil {
+				before, after := old, *next
+				before.PriceSchedule = nil
+				after.PriceSchedule = nil
+				report.Changes = append(report.Changes, model.PriceChange{Name: name, Before: before, After: after})
+			}
 			changes = append(changes, model.LLMInfo{Name: name, LLMPrice: *next})
 		}
 	}
-	return len(changes), savePrices(changes, ctx)
+	return len(changes), savePrices(changes, ctx, report)
 }

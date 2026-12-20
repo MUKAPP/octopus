@@ -1,0 +1,84 @@
+import { useState } from 'react';
+import { useTranslations } from 'use-intl';
+import { rateKeys, useModelChannelList, usePriceBatch, type LLMInfo, type PriceChange } from '@/api/model';
+import { Button } from '@/components/ui/button';
+import { toast } from '@/components/common/Toast';
+
+const actions = ['scale', 'auto', 'free', 'copy', 'template', 'cleanup'] as const;
+type Action = typeof actions[number];
+const zero = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+
+function proposal(row: LLMInfo, action: Action, factor: number, source?: LLMInfo): LLMInfo | null {
+    const { name, input, output, cache_read, cache_write, price_schedule, price_source } = row;
+    const base = { name, input, output, cache_read, cache_write, price_schedule, price_source };
+    switch (action) {
+        case 'free': return { name, ...zero, price_source: 'free' };
+        case 'auto': return row.preset ? { ...row.preset, name, price_schedule, price_source: 'auto' } : null;
+        case 'copy': return source && name !== source.name ? {
+            name, input: source.input, output: source.output, cache_read: source.cache_read,
+            cache_write: source.cache_write, price_schedule, price_source: 'manual',
+        } : null;
+        case 'template': return source?.price_schedule && name !== source.name && price_source !== 'free' && price_source !== 'missing'
+            ? { ...base, price_schedule: source.price_schedule } : null;
+        case 'cleanup': return price_source === 'missing' && !price_schedule ? base : null;
+        case 'scale': {
+            if (price_source === 'missing' || price_source === 'free') return null;
+            for (const key of rateKeys) base[key] = Number((base[key] * factor).toPrecision(14));
+            return { ...base, price_source: 'manual' };
+        }
+    }
+}
+
+export function Batch({ models, selected, selectAll, close }: {
+    models: LLMInfo[]; selected: LLMInfo[]; selectAll: () => void; close: () => void;
+}) {
+    const t = useTranslations('model');
+    const mutation = usePriceBatch();
+    const [action, setAction] = useState<Action>('scale');
+    const [factor, setFactor] = useState('1');
+    const [from, setFrom] = useState('');
+    const [preview, setPreview] = useState<PriceChange[] | null>(null);
+    const { data: channels } = useModelChannelList();
+    const source = models.find(m => m.name === from);
+    const requiresSource = action === 'copy' || action === 'template';
+    const cleanup = action === 'cleanup';
+    const prepare = () => {
+        const used = new Set(channels?.map(c => c.name.trim().toLowerCase()));
+        const changes: PriceChange[] = [];
+        for (const row of selected) {
+            if (cleanup && used.has(row.name)) continue;
+            const after = proposal(row, action, Number(factor), source);
+            if (after) changes.push({ name: row.name, before: row, after });
+        }
+        setPreview(changes);
+    };
+    const describe = (m: LLMInfo) => [t(m.price_source ?? 'manual'), rateKeys.map(k => m[k]).join(' / '),
+        ...(m.price_schedule?.rules ?? []).map(r => r.start + '–' + r.end + ' ' + (r.multiplier === undefined ? rateKeys.map(k => r[k]).join('/') : r.multiplier + '×'))].join(' · ');
+    return <div className="mb-3 space-y-2 rounded-2xl border bg-card p-3 text-sm">
+        {!preview ? <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={selectAll}>{t('allVisible')} · {selected.length}</Button>
+            <select className="h-9 max-w-full rounded-xl border bg-card px-2" aria-label={t('batch')} value={action} onChange={e => { setAction(e.target.value as Action); setFrom(''); }}>
+                {actions.map(a => <option key={a} value={a}>{t(a)}</option>)}
+            </select>
+            {action === 'scale' && <input type="number" min="0" step="any" aria-label={t('scale')} className="h-9 w-24 rounded-xl border px-2" value={factor} onChange={e => setFactor(e.target.value)} />}
+            {requiresSource && <select className="h-9 max-w-full rounded-xl border bg-card px-2" aria-label={t('choose')} value={from} onChange={e => setFrom(e.target.value)}>
+                <option value="">{t('choose')}</option>
+                {models.filter(m => action === 'template' ? m.price_schedule : m.price_source !== 'missing').map(m => <option key={m.name}>{m.name}</option>)}
+            </select>}
+            <Button size="sm" disabled={!selected.length || (requiresSource && !source) || (cleanup && !channels) || (action === 'scale' && (!factor || +factor < 0 || !Number.isFinite(+factor)))} onClick={prepare}>{t('preview')}</Button>
+        </div> : <>
+            <div className="flex flex-wrap items-center gap-2">
+                <strong>{t(action)}</strong><span>{t('skip', { count: Math.max(0, selected.length - preview.length) })}</span>
+                <Button size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setPreview(null)}>{t('overlay.cancel')}</Button>
+                <Button size="sm" disabled={!preview.length || mutation.isPending} onClick={() => mutation.mutate({ changes: preview, cleanup }, {
+                    onSuccess: () => { toast.success(t('toast.updated')); close(); },
+                    onError: error => toast.error(t('toast.updateFailed'), { description: error.message }),
+                })}>{t('confirm', { count: preview.length })}</Button>
+            </div>
+            <div className="max-h-48 space-y-2 overflow-auto text-xs tabular-nums">
+                <p>{t('order')}</p>
+                {preview.map(c => <p key={c.name} className="break-words"><strong>{c.name}</strong> · {describe(c.before)} → {cleanup ? t('card.delete') : describe(c.after)}</p>)}
+            </div>
+        </>}
+    </div>;
+}

@@ -1,3 +1,4 @@
+import { Estimate } from './Estimate';
 import { useId, useState } from 'react';
 import { Loader2, Trash2, X } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -80,17 +81,19 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
     }));
     const [schedule, setSchedule] = useState<PriceScheduleDraft | null>(() => toScheduleDraft(model.price_schedule));
 
+    const payload = {
+        name: model.name,
+        price_source: source,
+        price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),
+        input: parseFloat(editValues.input) || 0,
+        output: parseFloat(editValues.output) || 0,
+        cache_read: parseFloat(editValues.cache_read) || 0,
+        cache_write: parseFloat(editValues.cache_write) || 0,
+    };
+
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        updateModel.mutate({
-            name: model.name,
-            price_source: source,
-            price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),
-            input: parseFloat(editValues.input) || 0,
-            output: parseFloat(editValues.output) || 0,
-            cache_read: parseFloat(editValues.cache_read) || 0,
-            cache_write: parseFloat(editValues.cache_write) || 0,
-        }, {
+        updateModel.mutate(payload, {
             onSuccess: () => {
                 setIsOpen(false);
                 toast.success(tToast('updated'));
@@ -190,6 +193,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                 cache_write: Number(editValues.cache_write) || 0,
                             }}
                         />}
+                        <Estimate model={payload} />
                     </FieldGroup>
                 </MorphingDialogDescription>
                 <div className="mt-3 flex shrink-0 gap-2 border-t border-border/50 pt-4">
