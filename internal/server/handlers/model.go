@@ -302,6 +302,5 @@ func estimatePrice(c *gin.Context) {
 		resp.Error(c, 400, err.Error())
 		return
 	}
-	active, rule := req.Model.Resolve(req.At)
-	resp.Success(c, gin.H{"rule": rule, "cost": active.Cost(req.Usage), "base": req.Model.Cost(req.Usage), "source": req.Model.PriceSource})
+	resp.Success(c, req.Model.Quote(req.At, req.Usage))
 }

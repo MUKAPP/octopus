@@ -1,3 +1,5 @@
+import { Advanced } from './Advanced';
+import type { PriceRules } from '@/api/model';
 import { Estimate } from './Estimate';
 import { useState } from 'react';
 import { useCreateModel } from '@/api/model';
@@ -32,7 +34,9 @@ export function CreateDialogContent() {
         cache_write: '',
     });
 
+    const [rules, setRules] = useState<PriceRules>({});
     const payload = {
+        rules: source !== 'free' && Object.values(rules).some(Boolean) ? rules : undefined,
         name: formData.name.trim(),
         price_source: source,
         price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),
@@ -50,6 +54,7 @@ export function CreateDialogContent() {
             onSuccess: () => {
                 setFormData({ name: '', input: '', output: '', cache_read: '', cache_write: '' });
                 setSchedule(null);
+                setRules({});
                 setSource('manual');
                 setIsOpen(false);
             },
@@ -148,6 +153,7 @@ export function CreateDialogContent() {
                             input: Number(formData.input) || 0, output: Number(formData.output) || 0,
                             cache_read: Number(formData.cache_read) || 0, cache_write: Number(formData.cache_write) || 0,
                         }} />}
+                        {source !== 'free' && <Advanced value={rules} change={setRules} base={payload} />}
                         <Estimate model={payload} />
                     </FieldGroup>
                 </MorphingDialogDescription>

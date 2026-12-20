@@ -127,7 +127,7 @@ func LLMCleanupGhosts(ctx context.Context) error {
 		}
 		// Keep manually assigned or otherwise priced entries even when their
 		// model is no longer referenced by a channel.
-		if modelPrice.Source() != model.PriceMissing || modelPrice.Input != 0 || modelPrice.Output != 0 || modelPrice.CacheRead != 0 || modelPrice.CacheWrite != 0 || modelPrice.PriceSchedule != nil {
+		if modelPrice.Source() != model.PriceMissing || modelPrice.Input != 0 || modelPrice.Output != 0 || modelPrice.CacheRead != 0 || modelPrice.CacheWrite != 0 || modelPrice.PriceSchedule != nil || modelPrice.Rules != nil {
 			continue
 		}
 		ghostModelNames = append(ghostModelNames, modelName)
@@ -301,9 +301,11 @@ func RefreshPrices(ctx context.Context, lookup func(string) *model.LLMPrice, rep
 		}
 		next.PriceSource = model.PriceAuto
 		next.PriceSchedule = old.PriceSchedule
+		next.Rules = old.Rules
 		if *next != old {
 			if report != nil {
 				before, after := old, *next
+				before.Rules, after.Rules = nil, nil
 				before.PriceSchedule = nil
 				after.PriceSchedule = nil
 				report.Changes = append(report.Changes, model.PriceChange{Name: name, Before: before, After: after})

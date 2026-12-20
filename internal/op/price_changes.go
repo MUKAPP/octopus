@@ -49,7 +49,7 @@ func ApplyPriceChanges(ctx context.Context, changes []model.PriceChange, cleanup
 			return fmt.Errorf("price changed: %s", name)
 		}
 		if cleanup {
-			if referenced[name] || old.PriceSource != model.PriceMissing || old.PriceSchedule != nil || old.Input != 0 || old.Output != 0 || old.CacheRead != 0 || old.CacheWrite != 0 {
+			if referenced[name] || old.PriceSource != model.PriceMissing || old.PriceSchedule != nil || old.Rules != nil || old.Input != 0 || old.Output != 0 || old.CacheRead != 0 || old.CacheWrite != 0 {
 				return fmt.Errorf("cannot remove %s", name)
 			}
 			remove = append(remove, name)

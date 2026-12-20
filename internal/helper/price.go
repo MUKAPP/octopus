@@ -44,7 +44,7 @@ func LLMPriceDeleteFromDBWithNoPrice(modelNames []string, ctx context.Context) e
 		if err != nil {
 			return err
 		}
-		if modelPrice.Source() != model.PriceMissing || modelPrice.Input != 0 || modelPrice.Output != 0 || modelPrice.CacheRead != 0 || modelPrice.CacheWrite != 0 || modelPrice.PriceSchedule != nil {
+		if modelPrice.Source() != model.PriceMissing || modelPrice.Input != 0 || modelPrice.Output != 0 || modelPrice.CacheRead != 0 || modelPrice.CacheWrite != 0 || modelPrice.PriceSchedule != nil || modelPrice.Rules != nil {
 			continue
 		}
 		needDeleteModelNames = append(needDeleteModelNames, modelName)

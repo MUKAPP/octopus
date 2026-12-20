@@ -37,6 +37,7 @@ export function Estimate({ model }: { model: LLMInfo }) {
             }}>{t('estimate')}</Button>
             {current && estimate.error && <p role="alert">{estimate.error.message}</p>}
             {result && <p className="tabular-nums">{result.source === 'missing' && t('noPreset') + ' · '}
+                {result.above > 0 && t('above') + ' ' + result.above + ' · '}
                 {result.rule ? t('schedule.rule', { number: result.rule }) : t('base')} · {t('total')} {dollars(rateKeys.reduce((n, k) => n + result.cost[k], 0))}
                 {' / '}{t('base')} {dollars(rateKeys.reduce((n, k) => n + result.base[k], 0))}</p>}
         </div>

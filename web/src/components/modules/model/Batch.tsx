@@ -9,18 +9,18 @@ type Action = typeof actions[number];
 const zero = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
 
 function proposal(row: LLMInfo, action: Action, factor: number, source?: LLMInfo): LLMInfo | null {
-    const { name, input, output, cache_read, cache_write, price_schedule, price_source } = row;
-    const base = { name, input, output, cache_read, cache_write, price_schedule, price_source };
+    const { name, input, output, cache_read, cache_write, price_schedule, rules, price_source } = row;
+    const base = { name, input, output, cache_read, cache_write, price_schedule, rules, price_source };
     switch (action) {
         case 'free': return { name, ...zero, price_source: 'free' };
-        case 'auto': return row.preset ? { ...row.preset, name, price_schedule, price_source: 'auto' } : null;
+        case 'auto': return row.preset ? { ...row.preset, name, price_schedule, rules, price_source: 'auto' } : null;
         case 'copy': return source && name !== source.name ? {
             name, input: source.input, output: source.output, cache_read: source.cache_read,
-            cache_write: source.cache_write, price_schedule, price_source: 'manual',
+            cache_write: source.cache_write, price_schedule, rules, price_source: 'manual',
         } : null;
         case 'template': return source?.price_schedule && name !== source.name && price_source !== 'free' && price_source !== 'missing'
             ? { ...base, price_schedule: source.price_schedule } : null;
-        case 'cleanup': return price_source === 'missing' && !price_schedule ? base : null;
+        case 'cleanup': return price_source === 'missing' && !price_schedule && !rules ? base : null;
         case 'scale': {
             if (price_source === 'missing' || price_source === 'free') return null;
             for (const key of rateKeys) base[key] = Number((base[key] * factor).toPrecision(14));
@@ -53,6 +53,7 @@ export function Batch({ models, selected, selectAll, close }: {
         setPreview(changes);
     };
     const describe = (m: LLMInfo) => [t(m.price_source ?? 'manual'), rateKeys.map(k => m[k]).join(' / '),
+        ...(m.rules?.tiers ?? []).map(tier => '> ' + tier.above + ': ' + rateKeys.map(k => tier[k]).join('/')),
         ...(m.price_schedule?.rules ?? []).map(r => r.start + '–' + r.end + ' ' + (r.multiplier === undefined ? rateKeys.map(k => r[k]).join('/') : r.multiplier + '×'))].join(' · ');
     return <div className="mb-3 space-y-2 rounded-2xl border bg-card p-3 text-sm">
         {!preview ? <div className="flex flex-wrap items-center gap-2">

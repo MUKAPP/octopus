@@ -1,0 +1,70 @@
+package model
+
+import (
+	"fmt"
+	"time"
+)
+
+// Rates are USD per million tokens, without any nested pricing rules.
+type Rates struct {
+	Input      float64 `json:"input"`
+	Output     float64 `json:"output"`
+	CacheRead  float64 `json:"cache_read"`
+	CacheWrite float64 `json:"cache_write"`
+}
+
+func (r Rates) apply(p LLMPrice) LLMPrice {
+	p.Input, p.Output, p.CacheRead, p.CacheWrite = r.Input, r.Output, r.CacheRead, r.CacheWrite
+	return p
+}
+
+type ContextTier struct {
+	Above int64 `json:"above"`
+	Rates
+}
+
+type PriceRules struct {
+	Tiers []ContextTier `json:"tiers,omitempty"`
+}
+
+func (r *PriceRules) validate(base LLMPrice) error {
+	base.Rules = nil
+	var last int64
+	for _, tier := range r.Tiers {
+		if tier.Above <= last {
+			return fmt.Errorf("context thresholds must be positive and strictly increasing")
+		}
+		if err := tier.apply(base).Validate(); err != nil {
+			return err
+		}
+		last = tier.Above
+	}
+	return nil
+}
+
+type Quote struct {
+	Cost   PriceCost `json:"cost"`
+	Base   PriceCost `json:"base"`
+	Rule   int       `json:"rule"`
+	Above  int64     `json:"above"`
+	Source string    `json:"source"`
+}
+
+// Quote selects a single tier for the entire request before applying the schedule.
+func (p LLMPrice) Quote(at time.Time, u PriceUsage) Quote {
+	q := Quote{Source: p.Source()}
+	if p.Rules != nil {
+		for _, tier := range p.Rules.Tiers {
+			if u.Input <= tier.Above {
+				break
+			}
+			p = tier.apply(p)
+			q.Above = tier.Above
+		}
+	}
+	active, rule := p.Resolve(at)
+	q.Rule = rule
+	q.Cost = active.Cost(u)
+	q.Base = p.Cost(u)
+	return q
+}

@@ -225,14 +225,14 @@ func Preset(modelName string) *model.LLMPrice {
 func Prepare(info *model.LLMInfo) error {
 	switch info.PriceSource {
 	case model.PriceAuto, model.PriceMissing:
-		schedule := info.PriceSchedule
+		schedule, rules := info.PriceSchedule, info.Rules
 		if base := Preset(info.Name); base != nil {
 			info.LLMPrice = *base
 			info.PriceSource = model.PriceAuto
 		} else {
 			info.LLMPrice = model.LLMPrice{PriceSource: model.PriceMissing}
 		}
-		info.PriceSchedule = schedule
+		info.PriceSchedule, info.Rules = schedule, rules
 	case model.PriceFree:
 		info.LLMPrice = model.LLMPrice{PriceSource: model.PriceFree}
 	case "", model.PriceManual:

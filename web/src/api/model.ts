@@ -30,7 +30,12 @@ export interface LLMPriceSchedule {
 /**
  * LLM 模型信息
  */
+export interface PriceRules {
+    tiers?: (Rates & { above: number })[];
+}
+
 export interface LLMInfo extends LLMPrice {
+    rules?: PriceRules;
     price_source?: 'auto' | 'manual' | 'missing' | 'free';
     active?: LLMPrice;
     preset?: LLMPrice;
@@ -227,7 +232,7 @@ export function useLastUpdateTime() {
 
 export const rateKeys = ['input', 'output', 'cache_read', 'cache_write'] as const;
 export type RateKey = typeof rateKeys[number];
-type Rates = Record<RateKey, number>;
+export type Rates = Record<RateKey, number>;
 export interface PriceChange { name: string; before: LLMInfo; after: LLMInfo }
 
 export function usePriceBatch() {
@@ -242,7 +247,7 @@ export function usePriceBatch() {
 export function useEstimate() {
     return useMutation({
         mutationFn: (body: { model: LLMInfo; at: string; usage: Rates }) =>
-            apiRequest<{ rule: number; cost: Rates; base: Rates; source: string }>('/api/v1/model/estimate', { method: 'POST', body }),
+            apiRequest<{ rule: number; above: number; cost: Rates; base: Rates; source: string }>('/api/v1/model/estimate', { method: 'POST', body }),
     });
 }
 

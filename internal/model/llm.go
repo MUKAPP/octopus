@@ -12,13 +12,14 @@ func (p LLMPrice) Source() string {
 	if p.PriceSource != "" {
 		return p.PriceSource
 	}
-	if p.Input == 0 && p.Output == 0 && p.CacheRead == 0 && p.CacheWrite == 0 && p.PriceSchedule == nil {
+	if p.Input == 0 && p.Output == 0 && p.CacheRead == 0 && p.CacheWrite == 0 && p.PriceSchedule == nil && p.Rules == nil {
 		return PriceMissing
 	}
 	return PriceManual
 }
 
 type LLMPrice struct {
+	Rules         *PriceRules       `json:"rules,omitempty" gorm:"serializer:json;type:text"`
 	PriceSource   string            `json:"price_source,omitempty"`
 	Input         float64           `json:"input"`
 	Output        float64           `json:"output"`

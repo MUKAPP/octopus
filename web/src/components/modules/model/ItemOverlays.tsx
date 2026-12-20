@@ -1,3 +1,5 @@
+import { Advanced } from './Advanced';
+import type { PriceRules } from '@/api/model';
 import { Estimate } from './Estimate';
 import { useId, useState } from 'react';
 import { Loader2, Trash2, X } from 'lucide-react';
@@ -81,7 +83,9 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
     }));
     const [schedule, setSchedule] = useState<PriceScheduleDraft | null>(() => toScheduleDraft(model.price_schedule));
 
+    const [rules, setRules] = useState<PriceRules>(model.rules ?? {});
     const payload = {
+        rules: source !== 'free' && Object.values(rules).some(Boolean) ? rules : undefined,
         name: model.name,
         price_source: source,
         price_schedule: source === 'free' ? null : fromScheduleDraft(schedule),
@@ -193,6 +197,7 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                                 cache_write: Number(editValues.cache_write) || 0,
                             }}
                         />}
+                        {source !== 'free' && <Advanced value={rules} change={setRules} base={source === 'auto' && model.preset ? model.preset : payload} />}
                         <Estimate model={payload} />
                     </FieldGroup>
                 </MorphingDialogDescription>

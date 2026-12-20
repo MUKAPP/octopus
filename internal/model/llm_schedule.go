@@ -48,6 +48,11 @@ func priceMinute(value string, allowEndOfDay bool) (int, error) {
 }
 
 func (p LLMPrice) Validate() error {
+	if p.Rules != nil {
+		if err := p.Rules.validate(p); err != nil {
+			return err
+		}
+	}
 	for _, value := range []float64{p.Input, p.Output, p.CacheRead, p.CacheWrite} {
 		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 			return fmt.Errorf("prices must be finite and non-negative")
@@ -127,6 +132,7 @@ func (p LLMPrice) At(at time.Time) LLMPrice {
 func (p LLMPrice) Resolve(at time.Time) (LLMPrice, int) {
 	schedule := p.PriceSchedule
 	p.PriceSchedule = nil
+	p.Rules = nil
 	if schedule == nil {
 		return p, 0
 	}
