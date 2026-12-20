@@ -31,6 +31,7 @@ export interface LLMPriceSchedule {
  * LLM 模型信息
  */
 export interface PriceRules {
+    channels?: (Rates & { channel_id: number })[];
     tiers?: (Rates & { above: number })[];
 }
 
@@ -246,8 +247,8 @@ export function usePriceBatch() {
 
 export function useEstimate() {
     return useMutation({
-        mutationFn: (body: { model: LLMInfo; at: string; usage: Rates }) =>
-            apiRequest<{ rule: number; above: number; cost: Rates; base: Rates; source: string }>('/api/v1/model/estimate', { method: 'POST', body }),
+        mutationFn: (body: { model: LLMInfo; at: string; usage: Rates & { channel_id: number } }) =>
+            apiRequest<{ rule: number; channel_id: number; above: number; cost: Rates; base: Rates; source: string }>('/api/v1/model/estimate', { method: 'POST', body }),
     });
 }
 

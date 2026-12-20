@@ -427,6 +427,7 @@ func (r *relayRun) preparedAttempt(item dbmodel.GroupItem, channel *dbmodel.Chan
 	// 每次尝试都把客户端模型改成本次候选的实际上游模型；重试时会被下一候选覆盖。
 	r.internalRequest.Model = item.ModelName
 	r.metrics.ActualModel = item.ModelName
+	r.metrics.pricingChannelID = channel.ID
 	// Usage and timing belong to the final executed attempt, not a failed predecessor.
 	r.metrics.Stats = dbmodel.StatsMetrics{}
 	r.metrics.FirstTokenTime = time.Time{}

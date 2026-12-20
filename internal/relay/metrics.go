@@ -17,12 +17,13 @@ import (
 
 // RelayMetrics 负责最终的日志收集与持久化
 type RelayMetrics struct {
-	DebugEnabled bool
-	ID           int64 // Snowflake ID，进行中请求与最终日志共用
-	APIKeyID     int
-	APIKeyName   string
-	RequestModel string
-	StartTime    time.Time
+	pricingChannelID int
+	DebugEnabled     bool
+	ID               int64 // Snowflake ID，进行中请求与最终日志共用
+	APIKeyID         int
+	APIKeyName       string
+	RequestModel     string
+	StartTime        time.Time
 
 	// 首 Token 时间
 	FirstTokenTime time.Time
@@ -70,7 +71,7 @@ func (m *RelayMetrics) RecordUsage(usage *llm.Usage) {
 	if modelPrice == nil {
 		return
 	}
-	cost := modelPrice.Quote(m.StartTime, model.PriceUsage{Input: usage.PromptTokens, Output: usage.CompletionTokens, Read: m.CachedTokens, Write: m.CacheWriteTokens}).Cost
+	cost := modelPrice.Quote(m.StartTime, model.PriceUsage{ChannelID: m.pricingChannelID, Input: usage.PromptTokens, Output: usage.CompletionTokens, Read: m.CachedTokens, Write: m.CacheWriteTokens}).Cost
 	m.Stats.InputCost = cost.Input + cost.Read + cost.Write
 	m.Stats.OutputCost = cost.Output
 }

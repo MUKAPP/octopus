@@ -1,5 +1,5 @@
 import { useTranslations } from 'use-intl';
-import { rateKeys, type Rates, type PriceRules } from '@/api/model';
+import { useModelChannelList, rateKeys, type Rates, type PriceRules } from '@/api/model';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 
@@ -17,6 +17,10 @@ function RateInputs({ value, change }: { value: Rates; change: (patch: Partial<R
 
 export function Advanced({ value, change, base }: { value: PriceRules; change: (rules: PriceRules) => void; base: Rates }) {
     const t = useTranslations('model');
+    const { data } = useModelChannelList();
+    const names = new Map(data?.map(c => [c.channel_id, c.channel_name]));
+    const channels = value.channels ?? [];
+    const setChannels = (next: typeof channels) => change({ ...value, channels: next.length ? next : undefined });
     const tiers = value.tiers ?? [];
     const setTiers = (next: typeof tiers) => change({ ...value, tiers: next.length ? next : undefined });
     const seed = Object.fromEntries(rateKeys.map(key => [key, base[key]])) as Rates;
@@ -37,5 +41,20 @@ export function Advanced({ value, change, base }: { value: PriceRules; change: (
                 <RateInputs value={tier} change={update} />
             </fieldset>;
         })}
+        <div className="space-y-2 border-t pt-3">
+            <strong>{t('channels')}</strong>
+            <p className="text-xs text-muted-foreground">{t('channelHint')}</p>
+            <select className="h-9 w-full rounded-xl border bg-card px-2" aria-label={t('addChannel')} value="" onChange={e => setChannels([...channels, { ...seed, channel_id: +e.target.value }])}>
+                <option value="" disabled>{t('addChannel')}</option>
+                {[...names].filter(([id]) => !channels.some(c => c.channel_id === id)).map(([id, name]) => <option key={id} value={id}>{name} · #{id}</option>)}
+            </select>
+            {channels.map(row => <fieldset key={row.channel_id} className="space-y-2 rounded-xl border p-3">
+                <div className="flex items-center justify-between gap-2">
+                    <span className="truncate">{names.get(row.channel_id)} · #{row.channel_id}</span>
+                    <Button type="button" variant="ghost" onClick={() => setChannels(channels.filter(c => c !== row))}>{t('card.delete')}</Button>
+                </div>
+                <RateInputs value={row} change={patch => setChannels(channels.map(c => c === row ? { ...c, ...patch } : c))} />
+            </fieldset>)}
+        </div>
     </section>;
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { rateKeys, useEstimate, type LLMInfo } from '@/api/model';
+import { useModelChannelList, rateKeys, useEstimate, type LLMInfo } from '@/api/model';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -15,7 +15,10 @@ export function Estimate({ model }: { model: LLMInfo }) {
         return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     });
     const [counts, setCounts] = useState({ input: '1000', output: '500', cache_read: '0', cache_write: '0' });
-    const usage = { input: +counts.input, output: +counts.output, cache_read: +counts.cache_read, cache_write: +counts.cache_write };
+    const { data: channels } = useModelChannelList();
+    const [channel, setChannel] = useState(0);
+    const channel_id = model.rules?.channels?.some(c => c.channel_id === channel) ? channel : 0;
+    const usage = { channel_id, input: +counts.input, output: +counts.output, cache_read: +counts.cache_read, cache_write: +counts.cache_write };
     const invalid = rateKeys.some(k => !counts[k] || !Number.isSafeInteger(usage[k]) || usage[k] < 0) || usage.cache_read + usage.cache_write > usage.input;
     const request = { model, usage, at: at ? new Date(at).toISOString() : '' };
     const current = JSON.stringify(request) === JSON.stringify(estimate.variables);
@@ -24,6 +27,10 @@ export function Estimate({ model }: { model: LLMInfo }) {
         <summary className="cursor-pointer font-medium">{t('estimate')}</summary>
         <div className="mt-3 grid gap-2">
             <label>{t('when')}<Input type="datetime-local" value={at} onChange={e => setAt(e.target.value)} /></label>
+            {!!model.rules?.channels?.length && <select className="h-9 w-full rounded-xl border bg-card px-2" aria-label={t('channels')} value={channel_id} onChange={e => setChannel(+e.target.value)}>
+                <option value={0}>{t('defaultChannel')}</option>
+                {model.rules.channels.map(row => <option key={row.channel_id} value={row.channel_id}>{channels?.find(c => c.channel_id === row.channel_id)?.channel_name} · #{row.channel_id}</option>)}
+            </select>}
             <p className="text-xs text-muted-foreground">{t('usage')}</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {rateKeys.map((key, i) => <label key={key}>{t('overlay.' + labels[i])}
@@ -37,6 +44,7 @@ export function Estimate({ model }: { model: LLMInfo }) {
             }}>{t('estimate')}</Button>
             {current && estimate.error && <p role="alert">{estimate.error.message}</p>}
             {result && <p className="tabular-nums">{result.source === 'missing' && t('noPreset') + ' · '}
+                {result.channel_id > 0 && '#' + result.channel_id + ' · '}
                 {result.above > 0 && t('above') + ' ' + result.above + ' · '}
                 {result.rule ? t('schedule.rule', { number: result.rule }) : t('base')} · {t('total')} {dollars(rateKeys.reduce((n, k) => n + result.cost[k], 0))}
                 {' / '}{t('base')} {dollars(rateKeys.reduce((n, k) => n + result.base[k], 0))}</p>}

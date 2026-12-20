@@ -23,12 +23,28 @@ type ContextTier struct {
 	Rates
 }
 
+type ChannelRate struct {
+	ChannelID int `json:"channel_id"`
+	Rates
+}
+
 type PriceRules struct {
-	Tiers []ContextTier `json:"tiers,omitempty"`
+	Channels []ChannelRate `json:"channels,omitempty"`
+	Tiers    []ContextTier `json:"tiers,omitempty"`
 }
 
 func (r *PriceRules) validate(base LLMPrice) error {
 	base.Rules = nil
+	seen := make(map[int]bool)
+	for _, channel := range r.Channels {
+		if channel.ChannelID <= 0 || seen[channel.ChannelID] {
+			return fmt.Errorf("channel IDs must be positive and unique")
+		}
+		seen[channel.ChannelID] = true
+		if err := channel.apply(base).Validate(); err != nil {
+			return err
+		}
+	}
 	var last int64
 	for _, tier := range r.Tiers {
 		if tier.Above <= last {
@@ -43,11 +59,12 @@ func (r *PriceRules) validate(base LLMPrice) error {
 }
 
 type Quote struct {
-	Cost   PriceCost `json:"cost"`
-	Base   PriceCost `json:"base"`
-	Rule   int       `json:"rule"`
-	Above  int64     `json:"above"`
-	Source string    `json:"source"`
+	ChannelID int       `json:"channel_id"`
+	Cost      PriceCost `json:"cost"`
+	Base      PriceCost `json:"base"`
+	Rule      int       `json:"rule"`
+	Above     int64     `json:"above"`
+	Source    string    `json:"source"`
 }
 
 // Quote selects a single tier for the entire request before applying the schedule.
@@ -60,6 +77,15 @@ func (p LLMPrice) Quote(at time.Time, u PriceUsage) Quote {
 			}
 			p = tier.apply(p)
 			q.Above = tier.Above
+		}
+		// A channel contract overrides the entire global base/tier table.
+		for _, channel := range p.Rules.Channels {
+			if channel.ChannelID == u.ChannelID {
+				p = channel.apply(p)
+				q.ChannelID = u.ChannelID
+				q.Above = 0
+				break
+			}
 		}
 	}
 	active, rule := p.Resolve(at)

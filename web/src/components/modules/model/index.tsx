@@ -36,6 +36,7 @@ export function Model() {
         const term = searchTerm.toLowerCase().trim();
         const byName = !term ? sortedModels : sortedModels.filter((m) => m.name.toLowerCase().includes(term));
         const hasPricing = (model: (typeof byName)[number]) =>
+            model.rules?.channels?.some(row => rateKeys.some(k => row[k] > 0)) ||
             model.rules?.tiers?.some(row => rateKeys.some(k => row[k] > 0)) ||
             model.input + model.output + model.cache_read + model.cache_write > 0 ||
             model.price_schedule?.rules.some(rule => rule.multiplier === undefined && rule.input + rule.output + rule.cache_read + rule.cache_write > 0) === true;

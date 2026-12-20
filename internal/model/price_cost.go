@@ -3,10 +3,11 @@ package model
 import "time"
 
 type PriceUsage struct {
-	Input  int64 `json:"input"`
-	Output int64 `json:"output"`
-	Read   int64 `json:"cache_read"`
-	Write  int64 `json:"cache_write"`
+	ChannelID int   `json:"channel_id"`
+	Input     int64 `json:"input"`
+	Output    int64 `json:"output"`
+	Read      int64 `json:"cache_read"`
+	Write     int64 `json:"cache_write"`
 }
 
 type PriceCost struct {

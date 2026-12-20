@@ -79,7 +79,7 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selec
                         <TooltipTrigger asChild>
                             <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold leading-tight text-card-foreground">
                                 <span className="truncate">{model.name}</span>
-                                <span className="shrink-0 text-xs font-normal text-muted-foreground">{t(model.price_source ?? 'manual')}{model.rules?.tiers?.length ? ' · ' + t('tiers') : ''}</span>
+                                <span className="shrink-0 text-xs font-normal text-muted-foreground">{t(model.price_source ?? 'manual')}{model.rules?.tiers?.length ? ' · ' + t('tiers') : ''}{model.rules?.channels?.length ? ' · ' + t('channels') : ''}</span>
                                 {isListLayout && ruleCount > 0 && model.price_schedule && (
                                     <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium leading-none text-primary">
                                         <Clock className="size-3 shrink-0" aria-hidden="true" />
