@@ -36,6 +36,7 @@ export default function Logo({ size = 48, animate = false }: LogoProps) {
                 width={sizeValue}
                 height={sizeValue}
                 className="text-primary"
+                aria-hidden="true"
             >
                 <motion.g
                     initial={{ opacity: 1 }}
@@ -103,6 +104,7 @@ export default function Logo({ size = 48, animate = false }: LogoProps) {
             width={sizeValue}
             height={sizeValue}
             className="text-primary"
+            aria-hidden="true"
         >
             {paths.map((d, index) => (
                 <path

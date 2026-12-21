@@ -1,7 +1,8 @@
 import { useCallback, useId, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'use-intl';
 import { KeyRound, Plus, Loader2, Trash2, Check, X, Info, CalendarDays, Pencil, Maximize2 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -27,6 +28,7 @@ import { useStatsAPIKey } from '@/api/stats';
 import { cn } from '@/lib/utils';
 import { toast } from '@/components/common/Toast';
 import { CopyIconButton } from '@/components/common/CopyButton';
+import { InlineRetry } from '@/components/common/InlineRetry';
 import type { ApiError } from '@/api/client';
 import { SPRING } from '@/lib/animations/fluid-transitions';
 
@@ -318,7 +320,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
 
             <div className="grid gap-1 text-xs text-muted-foreground">
                 {t('apiKey.form.expireAt')}
-                <div className="flex items-center gap-2 relative">
+                <div className="flex flex-wrap items-center gap-2 relative">
                     <Popover
                         open={expireOpen && !neverExpire}
                         onOpenChange={setExpireOpen}
@@ -328,17 +330,17 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                                 type="button"
                                 disabled={isPending || neverExpire}
                                 aria-label={t('apiKey.form.expireAt')}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 flex-1 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 px-3 text-sm text-foreground transition-colors motion-reduce:transition-none hover:bg-muted/30 disabled:opacity-50"
+                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 min-w-[140px] flex-1 flex items-center justify-between gap-2 rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 text-sm text-foreground transition-colors motion-reduce:transition-none hover:bg-muted/30 disabled:opacity-50"
                             >
                                 <span className="truncate">{expireLabel}</span>
-                                <CalendarDays className="size-4 text-muted-foreground" />
+                                <CalendarDays className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
                             </button>
                         </PopoverTrigger>
                         <PopoverContent
                             align="start"
                             side="bottom"
                             sideOffset={8}
-                            className="z-[70] w-fit max-h-(--radix-popover-content-available-height) overflow-y-auto scrollbar rounded-2xl border border-border/60 shadow-xl bg-card p-0"
+                            className="z-[70] w-fit max-h-(--radix-popover-content-available-height) overflow-y-auto scrollbar border-border/60 shadow-xl p-0"
                         >
                             <Calendar
                                 mode="single"
@@ -448,23 +450,24 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
             </div>
 
             <div className="flex gap-2 pt-2 mt-3">
-                <button
+                <Button
                     type="button"
+                    variant="secondary"
                     onClick={onClose}
                     disabled={isPending}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-9 flex items-center justify-center gap-1.5 rounded-xl bg-muted text-muted-foreground text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-muted/80 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50"
+                    className="flex-1"
                 >
-                    <X className="size-4" />
+                    <X className="size-4" aria-hidden="true" />
                     {t('apiKey.form.cancel')}
-                </button>
-                <button
+                </Button>
+                <Button
                     type="submit"
                     disabled={isPending || !form.name.trim()}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-9 flex items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-primary/90 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50"
+                    className="flex-1"
                 >
-                    {isPending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Check className="size-4" />}
+                    {isPending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
                     {submitLabel}
-                </button>
+                </Button>
             </div>
         </form>
     );
@@ -472,6 +475,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
 
 function APIKeyFormOverlay({
     layoutId,
+    title,
     apiKey,
     isPending,
     submitLabel,
@@ -479,19 +483,39 @@ function APIKeyFormOverlay({
     onClose,
 }: {
     layoutId: string;
+    title: string;
     apiKey?: APIKey;
     isPending: boolean;
     submitLabel: string;
     onSubmit: (data: APIKeyFormData) => void;
     onClose: () => void;
 }) {
+    const tCommon = useTranslations('common');
+    const titleId = useId();
+
     return (
         <MorphingDialogOverlayLayer
             layoutId={layoutId}
             transition={SPRING.morph}
+            ariaLabelledBy={titleId}
+            dismissOnClickOutside={!isPending}
             onClose={() => { if (!isPending) onClose(); }}
             panelClassName="w-[min(420px,calc(100vw-2rem))] p-5"
         >
+            <div className="mb-4 flex items-center justify-between gap-2">
+                <h3 id={titleId} className="text-base font-semibold text-card-foreground">
+                    {title}
+                </h3>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    disabled={isPending}
+                    aria-label={tCommon('close')}
+                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                    <X className="size-4" aria-hidden="true" />
+                </button>
+            </div>
             <APIKeyForm
                 apiKey={apiKey}
                 isPending={isPending}
@@ -514,6 +538,7 @@ function APIKeyStatsCard({
 }) {
     const t = useTranslations('setting');
     const tCommon = useTranslations('common');
+    const titleId = useId();
     const { data: statsList = [], isLoading } = useStatsAPIKey();
     const stats = useMemo(() => statsList.find((s) => s.api_key_id === apiKey.id), [statsList, apiKey.id]);
 
@@ -521,20 +546,21 @@ function APIKeyStatsCard({
         <MorphingDialogOverlayLayer
             layoutId={layoutId}
             transition={SPRING.morph}
+            ariaLabelledBy={titleId}
             onClose={onClose}
             panelClassName="flex w-[min(320px,calc(100vw-2rem))] flex-col p-5"
         >
             <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-sm font-semibold text-card-foreground line-clamp-1">
+                <h3 id={titleId} className="text-sm font-semibold text-card-foreground line-clamp-1">
                     {apiKey.name}
                 </h3>
                 <button
                     type="button"
                     onClick={onClose}
                     aria-label={tCommon('close')}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring size-8 flex items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted/80"
+                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
                 >
-                    <X className="size-4" />
+                    <X className="size-4" aria-hidden="true" />
                 </button>
             </div>
 
@@ -615,15 +641,16 @@ function APIKeyKeyItem({
 }) {
     const t = useTranslations('setting');
     const tCommon = useTranslations('common');
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const [confirmDelete, setConfirmDelete] = useState(false);
 
     return (
         <motion.div
-            layout
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
-            transition={SPRING.listItem}
+            layout={!shouldReduceMotion}
+            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95 }}
+            animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, transition: { duration: 0.2 } }}
+            transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.listItem}
             className="group relative flex items-center justify-between gap-3 p-3 rounded-xl bg-muted/50 overflow-hidden origin-top"
         >
             <span className="text-sm font-medium truncate">{apiKey.name}</span>
@@ -673,9 +700,9 @@ function APIKeyKeyItem({
             <AnimatePresence>
                 {confirmDelete && (
                     <motion.div
-                        layoutId={deleteLayoutId}
+                        layoutId={shouldReduceMotion ? undefined : deleteLayoutId}
                         className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-3 rounded-xl"
-                        transition={SPRING.morph}
+                        transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                     >
                         <button
                             type="button"
@@ -716,7 +743,8 @@ function APIKeyPanelBase({
     }) => React.ReactNode;
 }) {
     const t = useTranslations('setting');
-    const { data: apiKeys, isLoading: apiKeysLoading, error: apiKeysError } = useAPIKeyList();
+    const tCommon = useTranslations('common');
+    const { data: apiKeys, isLoading: apiKeysLoading, isFetching: apiKeysFetching, error: apiKeysError, refetch: refetchApiKeys } = useAPIKeyList();
     const createAPIKey = useCreateAPIKey();
     const updateAPIKey = useUpdateAPIKey();
     const deleteAPIKey = useDeleteAPIKey();
@@ -812,6 +840,7 @@ function APIKeyPanelBase({
                 {isAdding && (
                     <APIKeyFormOverlay
                         layoutId={addLayoutId}
+                        title={t('apiKey.add')}
                         isPending={createAPIKey.isPending}
                         submitLabel={t('apiKey.form.create')}
                         onSubmit={handleCreate}
@@ -834,6 +863,7 @@ function APIKeyPanelBase({
                 {editingKey && (
                     <APIKeyFormOverlay
                         layoutId={editingKey.layoutId}
+                        title={tCommon('edit')}
                         apiKey={editingKey.apiKey}
                         isPending={updateAPIKey.isPending}
                         submitLabel={t('apiKey.form.save')}
@@ -849,8 +879,13 @@ function APIKeyPanelBase({
                         <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
                     </div>
                 ) : apiKeysError ? (
-                    <div className="h-full flex items-center justify-center text-sm text-destructive">
-                        {t('apiKey.loadFailed')}
+                    <div className="h-full flex flex-col items-center justify-center gap-2 text-sm text-destructive">
+                        <span>{t('apiKey.loadFailed')}</span>
+                        <InlineRetry
+                            label={tCommon('listRetry')}
+                            onRetry={() => refetchApiKeys()}
+                            isRetrying={apiKeysFetching}
+                        />
                     </div>
                 ) : apiKeys?.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-sm text-muted-foreground">

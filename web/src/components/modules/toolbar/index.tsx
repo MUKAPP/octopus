@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpAZ, Clock3, LayoutGrid, List, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDownZA, ArrowUpAZ, Clock3, LayoutGrid, List, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
     MorphingDialog,
@@ -165,10 +165,10 @@ export function Toolbar() {
                     ) : (
                         <motion.div
                             layoutId={shouldReduceMotion ? undefined : "search-box"}
-                            className="absolute right-0 top-0 z-10 flex items-center gap-2 h-9 px-3 rounded-xl border border-border bg-card shadow-sm"
+                            className="absolute right-0 top-0 z-10 flex items-center gap-1.5 h-9 px-3 rounded-xl border border-border bg-card shadow-sm focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]"
                             transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                         >
-                            <motion.span layout={shouldReduceMotion ? false : "position"}><Search className="size-4 text-muted-foreground shrink-0" /></motion.span>
+                            <motion.span layout={shouldReduceMotion ? false : "position"}><Search className="size-4 text-muted-foreground shrink-0" aria-hidden="true" /></motion.span>
                             <input
                                 type="search"
                                 value={searchTerm}
@@ -182,7 +182,7 @@ export function Toolbar() {
                                     setExpandedSearchItem(null);
                                 }}
                                 autoFocus
-                                className="w-32 bg-transparent text-base sm:text-sm outline-none placeholder:text-muted-foreground sm:w-48"
+                                className="w-32 bg-transparent text-base sm:text-sm outline-hidden placeholder:text-muted-foreground sm:w-48"
                             />
                             <button
                                 type="button"
@@ -191,9 +191,9 @@ export function Toolbar() {
                                     setSearchTerm(toolbarItem, '');
                                     setExpandedSearchItem(null);
                                 }}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring p-0.5 rounded shrink-0 text-muted-foreground hover:text-foreground transition-colors motion-reduce:transition-none"
+                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring -mr-1 inline-flex size-7 items-center justify-center rounded-lg shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors motion-reduce:transition-none"
                             >
-                                <X className="size-3.5" />
+                                <X className="size-3.5" aria-hidden="true" />
                             </button>
                         </motion.div>
                     )}
@@ -210,14 +210,14 @@ export function Toolbar() {
                                 className: 'rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground',
                             })}
                         >
-                            <SlidersHorizontal className="size-4 transition-colors duration-300 motion-reduce:transition-none" />
+                            <SlidersHorizontal className="size-4 transition-colors duration-300 motion-reduce:transition-none" aria-hidden="true" />
                         </button>
                     </PopoverTrigger>
                     <PopoverContent
                         align="center"
                         side="bottom"
                         sideOffset={8}
-                        className="w-64 rounded-2xl border border-border/60 bg-card p-3 shadow-xl"
+                        className="w-64 p-3 shadow-xl"
                     >
                         <div className="grid gap-3">
                             {showLayoutOptions && (
@@ -226,26 +226,28 @@ export function Toolbar() {
                                     <div className="grid grid-cols-2 gap-2">
                                         <button
                                             type="button"
+                                            aria-pressed={layout === 'grid'}
                                             onClick={() => setLayout(toolbarItem, 'grid')}
                                             className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
                                                 layout === 'grid'
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
-                                                    : 'border-border bg-muted/20 text-foreground hover:bg-muted/30'
+                                                    : 'border-border bg-muted/50 text-foreground hover:bg-muted'
                                             )}
                                         >
-                                            <LayoutGrid className="size-3.5" />
+                                            <LayoutGrid className="size-3.5" aria-hidden="true" />
                                             {t('popover.grid')}
                                         </button>
                                         <button
                                             type="button"
+                                            aria-pressed={layout === 'list'}
                                             onClick={() => setLayout(toolbarItem, 'list')}
                                             className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
                                                 layout === 'list'
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
-                                                    : 'border-border bg-muted/20 text-foreground hover:bg-muted/30'
+                                                    : 'border-border bg-muted/50 text-foreground hover:bg-muted'
                                             )}
                                         >
-                                            <List className="size-3.5" />
+                                            <List className="size-3.5" aria-hidden="true" />
                                             {t('popover.list')}
                                         </button>
                                     </div>
@@ -260,6 +262,7 @@ export function Toolbar() {
                                             <button
                                                 key={option.value}
                                                 type="button"
+                                                aria-pressed={sortField === option.field && sortOrder === option.order}
                                                 onClick={() => {
                                                     if (toolbarItem === 'channel' || toolbarItem === 'group') {
                                                         setSortConfig(toolbarItem, option.field, option.order);
@@ -268,10 +271,14 @@ export function Toolbar() {
                                                 className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
                                                     sortField === option.field && sortOrder === option.order
                                                         ? 'border-primary/30 bg-primary text-primary-foreground'
-                                                        : 'border-border bg-muted/20 text-foreground hover:bg-muted/30'
+                                                        : 'border-border bg-muted/50 text-foreground hover:bg-muted'
                                                 )}
                                             >
-                                                {option.field === 'name' ? <ArrowUpAZ className="size-3.5" /> : <Clock3 className="size-3.5" />}
+                                                {option.field === 'name'
+                                                    ? (option.order === 'asc'
+                                                        ? <ArrowUpAZ className="size-3.5" aria-hidden="true" />
+                                                        : <ArrowDownZA className="size-3.5" aria-hidden="true" />)
+                                                    : <Clock3 className="size-3.5" aria-hidden="true" />}
                                                 {t(option.labelKey)}
                                             </button>
                                         ))}
@@ -280,26 +287,28 @@ export function Toolbar() {
                                     <div className="grid grid-cols-2 gap-2">
                                         <button
                                             type="button"
+                                            aria-pressed={sortOrder === 'asc'}
                                             onClick={() => setSortOrder(toolbarItem, 'asc')}
                                             className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
                                                 sortOrder === 'asc'
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
-                                                    : 'border-border bg-muted/20 text-foreground hover:bg-muted/30'
+                                                    : 'border-border bg-muted/50 text-foreground hover:bg-muted'
                                             )}
                                         >
-                                            <ArrowUpAZ className="size-3.5" />
+                                            <ArrowUpAZ className="size-3.5" aria-hidden="true" />
                                             {t('popover.nameAsc')}
                                         </button>
                                         <button
                                             type="button"
+                                            aria-pressed={sortOrder === 'desc'}
                                             onClick={() => setSortOrder(toolbarItem, 'desc')}
                                             className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
                                                 sortOrder === 'desc'
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
-                                                    : 'border-border bg-muted/20 text-foreground hover:bg-muted/30'
+                                                    : 'border-border bg-muted/50 text-foreground hover:bg-muted'
                                             )}
                                         >
-                                            <ArrowUpAZ className="size-3.5" />
+                                            <ArrowDownZA className="size-3.5" aria-hidden="true" />
                                             {t('popover.nameDesc')}
                                         </button>
                                     </div>
@@ -313,11 +322,12 @@ export function Toolbar() {
                                         <button
                                             key={option.value}
                                             type="button"
+                                            aria-pressed={activeFilter === option.value}
                                             onClick={() => handleFilterChange(option.value)}
                                             className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border px-2 text-xs font-medium text-left transition-colors motion-reduce:transition-none',
                                                 activeFilter === option.value
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
-                                                    : 'border-border bg-muted/20 text-foreground hover:bg-muted/30'
+                                                    : 'border-border bg-muted/50 text-foreground hover:bg-muted'
                                             )}
                                         >
                                             {option.label}

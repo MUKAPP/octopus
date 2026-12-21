@@ -616,6 +616,13 @@
                 "change": "Change Password",
                 "success": "Password changed successfully",
                 "failed": "Failed to change password"
+            },
+            "logout": {
+                "label": "Sign out of current session",
+                "button": "Log out",
+                "confirmTitle": "Confirm log out",
+                "confirmDescription": "You will need to sign in again with your account credentials or API key to access the console.",
+                "confirm": "Log out"
             }
         },
         "info": {

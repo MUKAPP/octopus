@@ -616,6 +616,13 @@
                 "change": "修改密碼",
                 "success": "密碼修改成功",
                 "failed": "密碼修改失敗"
+            },
+            "logout": {
+                "label": "登出目前帳戶",
+                "button": "登出",
+                "confirmTitle": "確認登出",
+                "confirmDescription": "登出後需要重新輸入帳號密碼或 API 金鑰才能繼續存取控制台。",
+                "confirm": "登出"
             }
         },
         "info": {

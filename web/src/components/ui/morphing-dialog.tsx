@@ -17,6 +17,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'use-intl';
 import { cn } from '@/lib/utils';
+import { SPRING } from '@/lib/animations/fluid-transitions';
 import { XIcon } from 'lucide-react';
 import useClickOutside from '@/hooks/useClickOutside';
 
@@ -84,7 +85,7 @@ export type MorphingDialogProps = {
   transition?: Transition;
 };
 
-function MorphingDialog({ children, transition }: MorphingDialogProps) {
+function MorphingDialog({ children, transition = SPRING.morph }: MorphingDialogProps) {
   return (
     <MorphingDialogProvider>
       <MotionConfig transition={transition}>{children}</MotionConfig>
@@ -144,7 +145,10 @@ function MorphingDialogTrigger({
     <motion.div
       ref={triggerRefProp ?? triggerRef}
       layoutId={`dialog-${uniqueId}`}
-      className={cn('relative cursor-pointer', className)}
+      className={cn(
+        'relative cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        className
+      )}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       style={style}
@@ -376,7 +380,7 @@ function MorphingDialogContent({
         ref={containerRef}
         id={`motion-ui-morphing-dialog-content-${uniqueId}`}
         layoutId={`dialog-${uniqueId}`}
-        className={cn('overflow-hidden', className)}
+        className={cn('overflow-hidden border border-border shadow-xl', className)}
         style={style}
         role='dialog'
         aria-modal='true'
@@ -397,14 +401,21 @@ export type MorphingDialogOverlayLayerProps = {
   layoutId: string;
   /** morph 动画参数，须与触发元素侧一致 */
   transition?: Transition;
-  /** 最上层浮层按下 Escape 时调用；表单调用方保留提交期间的关闭约束。 */
+  /** 最上层浮层按下 Escape 或点击遮罩时调用；表单调用方保留提交期间的关闭约束。 */
   onClose: () => void;
-  /** 浮层面板类名（宽度、内边距等；圆角/边框/背景/滚动已由原语提供） */
+  /** 点击遮罩是否触发关闭，默认 true。 */
+  dismissOnClickOutside?: boolean;
+  /** 对话框无障碍标题关联 id。 */
+  ariaLabelledBy?: string;
+  /** 对话框无障碍标题文本。 */
+  ariaLabel?: string;
+  /** 浮层面板类名（宽度、内边距等；圆角/边框/背景/阴影/滚动已由原语提供） */
   panelClassName?: string;
 };
 
 /**
  * 视口居中的共享浮层面板：渲染到 document.body，脱离祖先滚动/裁切容器，
+ * 提供与 MorphingDialogContainer 一致的毛玻璃遮罩与边框阴影，
  * 面板高度受视口约束、自身可滚动并带细滚动条（.scrollbar）。
  * 仅最上层浮层响应 Escape/Tab；浮层内部打开的日期面板等自有弹层优先处理键盘与指针事件。
  * 打开时聚焦面板内首个可聚焦元素，关闭时把焦点归还给打开前的元素。
@@ -412,8 +423,11 @@ export type MorphingDialogOverlayLayerProps = {
 function MorphingDialogOverlayLayer({
   children,
   layoutId,
-  transition,
+  transition = SPRING.morph,
   onClose,
+  dismissOnClickOutside = true,
+  ariaLabelledBy,
+  ariaLabel,
   panelClassName,
 }: MorphingDialogOverlayLayerProps) {
   const host = useContext(NestedLayerContext);
@@ -424,11 +438,13 @@ function MorphingDialogOverlayLayer({
     document.activeElement instanceof HTMLElement ? document.activeElement : null
   );
 
-  // 处于对话框内时登记，宿主据此让出 Escape/Tab/外部点击处理
+  // 处于对话框内时登记，宿主据此让出 Escape/Tab/外部点击处理；独立打开时锁定页面滚动
   useEffect(() => {
-    if (!host.enabled) return;
-    host.register();
-    return host.unregister;
+    if (host.enabled) {
+      host.register();
+      return host.unregister;
+    }
+    return lockBodyScroll();
   }, [host]);
 
   // 入栈顺序决定谁是最上层；卸载时把焦点归还触发元素
@@ -472,16 +488,38 @@ function MorphingDialogOverlayLayer({
     collectFocusables(panelRef.current)[0]?.focus();
   }, []);
 
+  const handleBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (!dismissOnClickOutside) return;
+    if (openLayerStack[openLayerStack.length - 1] !== layerId) return;
+    if (hasOwnedOpenPopup(panelRef.current) || hasOpenAlertDialog()) return;
+    onClose();
+  };
 
   return createPortal(
-    <div className='pointer-events-none fixed inset-0 z-[60]'>
-      <div className='flex h-full items-center justify-center pt-(--overlay-top) pr-(--overlay-right) pb-(--overlay-bottom) pl-(--overlay-left)'>
+    <div className='fixed inset-0 z-[60]'>
+      <motion.div
+        aria-hidden='true'
+        className='fixed inset-0 bg-white/40 backdrop-blur-xs dark:bg-black/40'
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={handleBackdropClick}
+      />
+      <div
+        className='relative z-10 flex h-full items-center justify-center pt-(--overlay-top) pr-(--overlay-right) pb-(--overlay-bottom) pl-(--overlay-left)'
+        onClick={handleBackdropClick}
+      >
         <motion.div
           ref={panelRef}
           layoutId={layoutId}
           transition={transition}
+          role='dialog'
+          aria-modal='true'
+          aria-labelledby={ariaLabelledBy}
+          aria-label={ariaLabelledBy ? undefined : ariaLabel}
           className={cn(
-            'pointer-events-auto max-h-full overflow-y-auto scrollbar rounded-3xl border border-border bg-card outline-none',
+            'pointer-events-auto max-h-full overflow-y-auto scrollbar rounded-3xl border border-border bg-card text-card-foreground shadow-xl outline-hidden',
             panelClassName
           )}
         >

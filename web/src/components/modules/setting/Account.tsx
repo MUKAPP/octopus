@@ -1,7 +1,19 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslations } from 'use-intl';
-import { User, KeyRound, Lock, Eye, EyeOff, Pencil, Check, X, Loader2 } from 'lucide-react';
+import { User, KeyRound, Lock, LogOut, Eye, EyeOff, Pencil, Check, X, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MorphingDialogOverlayLayer } from '@/components/ui/morphing-dialog';
 import { useChangeUsername, useChangePassword, useAuth } from '@/api/user';
@@ -50,6 +62,8 @@ function PasswordInput({
 /** 修改用户名的弹出表单，成功后延迟登出 */
 function UsernameForm({ onClose }: { onClose: () => void }) {
     const t = useTranslations('setting');
+    const tCommon = useTranslations('common');
+    const titleId = useId();
     const { logout } = useAuth();
     const changeUsername = useChangeUsername();
     const [newUsername, setNewUsername] = useState('');
@@ -78,38 +92,54 @@ function UsernameForm({ onClose }: { onClose: () => void }) {
         <MorphingDialogOverlayLayer
             layoutId="account-username"
             transition={SPRING.morph}
+            ariaLabelledBy={titleId}
             onClose={() => { if (!changeUsername.isPending) onClose(); }}
             panelClassName="w-[min(420px,calc(100vw-2rem))] p-5"
         >
-            <form onSubmit={handleSubmit} className="grid gap-2">
+            <div className="mb-4 flex items-center justify-between gap-2">
+                <h3 id={titleId} className="text-base font-semibold text-card-foreground">
+                    {t('account.username.label')}
+                </h3>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    disabled={changeUsername.isPending}
+                    aria-label={tCommon('close')}
+                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                    <X className="size-4" aria-hidden="true" />
+                </button>
+            </div>
+            <form onSubmit={handleSubmit} className="grid gap-3">
                 <Input
                     type="text"
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
                     placeholder={t('account.username.placeholder')}
                     aria-label={t('account.username.placeholder')}
-                    className="h-9 text-base sm:text-sm rounded-xl"
+                    className="text-base sm:text-sm"
                     disabled={changeUsername.isPending}
                 />
 
                 <div className="flex gap-2 pt-1">
-                    <button
+                    <Button
                         type="button"
+                        variant="secondary"
                         onClick={onClose}
                         disabled={changeUsername.isPending}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-9 flex items-center justify-center gap-1.5 rounded-xl bg-muted text-muted-foreground text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-muted/80 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50"
+                        className="flex-1"
                     >
-                        <X className="size-4" />
+                        <X className="size-4" aria-hidden="true" />
                         {t('account.cancel')}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                         type="submit"
                         disabled={changeUsername.isPending || !newUsername.trim()}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-9 flex items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-primary/90 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50"
+                        className="flex-1"
                     >
-                        {changeUsername.isPending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Check className="size-4" />}
+                        {changeUsername.isPending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
                         {changeUsername.isPending ? t('account.saving') : t('account.save')}
-                    </button>
+                    </Button>
                 </div>
             </form>
         </MorphingDialogOverlayLayer>
@@ -119,6 +149,8 @@ function UsernameForm({ onClose }: { onClose: () => void }) {
 /** 修改密码的弹出表单，成功后延迟登出 */
 function PasswordForm({ onClose }: { onClose: () => void }) {
     const t = useTranslations('setting');
+    const tCommon = useTranslations('common');
+    const titleId = useId();
     const { logout } = useAuth();
     const changePassword = useChangePassword();
     const [oldPassword, setOldPassword] = useState('');
@@ -161,10 +193,25 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
         <MorphingDialogOverlayLayer
             layoutId="account-password"
             transition={SPRING.morph}
+            ariaLabelledBy={titleId}
             onClose={() => { if (!changePassword.isPending) onClose(); }}
             panelClassName="w-[min(420px,calc(100vw-2rem))] p-5"
         >
-            <form onSubmit={handleSubmit} className="grid gap-2">
+            <div className="mb-4 flex items-center justify-between gap-2">
+                <h3 id={titleId} className="text-base font-semibold text-card-foreground">
+                    {t('account.password.label')}
+                </h3>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    disabled={changePassword.isPending}
+                    aria-label={tCommon('close')}
+                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                    <X className="size-4" aria-hidden="true" />
+                </button>
+            </div>
+            <form onSubmit={handleSubmit} className="grid gap-3">
                 <PasswordInput
                     value={oldPassword}
                     onChange={setOldPassword}
@@ -185,23 +232,24 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
                 />
 
                 <div className="flex gap-2 pt-1">
-                    <button
+                    <Button
                         type="button"
+                        variant="secondary"
                         onClick={onClose}
                         disabled={changePassword.isPending}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-9 flex items-center justify-center gap-1.5 rounded-xl bg-muted text-muted-foreground text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-muted/80 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50"
+                        className="flex-1"
                     >
-                        <X className="size-4" />
+                        <X className="size-4" aria-hidden="true" />
                         {t('account.cancel')}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                         type="submit"
                         disabled={changePassword.isPending || !oldPassword || !newPassword || !confirmPassword}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-9 flex items-center justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-primary/90 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50"
+                        className="flex-1"
                     >
-                        {changePassword.isPending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Check className="size-4" />}
+                        {changePassword.isPending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
                         {changePassword.isPending ? t('account.saving') : t('account.password.change')}
-                    </button>
+                    </Button>
                 </div>
             </form>
         </MorphingDialogOverlayLayer>
@@ -210,7 +258,8 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
 
 export function SettingAccount() {
     const t = useTranslations('setting');
-    // 当前展开的表单, 为空时仅显示两行入口
+    const { logout } = useAuth();
+    // 当前展开的表单, 为空时仅显示三行入口
     const [editing, setEditing] = useState<'username' | 'password' | null>(null);
 
     return (
@@ -262,6 +311,33 @@ export function SettingAccount() {
                 >
                     <Pencil className="size-4" />
                 </motion.button>
+            </div>
+
+            {/* 退出登录 */}
+            <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-4">
+                <div className="flex items-center gap-3">
+                    <LogOut className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                    <span className="text-sm font-medium">{t('account.logout.label')}</span>
+                </div>
+                <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                        <Button variant="outline" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
+                            {t('account.logout.button')}
+                        </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>{t('account.logout.confirmTitle')}</AlertDialogTitle>
+                            <AlertDialogDescription>{t('account.logout.confirmDescription')}</AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>{t('account.cancel')}</AlertDialogCancel>
+                            <AlertDialogAction variant="destructive" onClick={logout}>
+                                {t('account.logout.confirm')}
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
             </div>
         </div>
     );

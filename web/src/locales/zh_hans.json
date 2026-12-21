@@ -616,6 +616,13 @@
                 "change": "修改密码",
                 "success": "密码修改成功",
                 "failed": "密码修改失败"
+            },
+            "logout": {
+                "label": "退出当前账户",
+                "button": "退出登录",
+                "confirmTitle": "确认退出登录",
+                "confirmDescription": "退出后需要重新输入账号密码或 API 密钥才能继续访问控制台。",
+                "confirm": "退出"
             }
         },
         "info": {
