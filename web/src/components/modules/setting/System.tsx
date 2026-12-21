@@ -258,7 +258,7 @@ export function SettingSystem() {
                             type="button"
                             disabled={controlsDisabled}
                             aria-label={t('corsAllowOrigins.label')}
-                            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full sm:w-48 min-h-9 rounded-xl border bg-transparent dark:bg-background/50 px-3 py-2 text-left text-sm shadow-xs transition-[color,box-shadow] motion-reduce:transition-none outline-hidden focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
+                            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full sm:w-48 h-9 rounded-xl border bg-transparent dark:bg-background/50 px-3 py-1 text-left text-sm shadow-xs transition-[color,box-shadow] motion-reduce:transition-none outline-hidden focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
                             title={corsAllowOriginsDisplay}
                         >
                             <span className={`block overflow-hidden text-ellipsis whitespace-nowrap ${corsAllowOriginsList.length === 0 ? 'text-muted-foreground' : ''}`}>
@@ -266,7 +266,7 @@ export function SettingSystem() {
                             </span>
                         </button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-72 space-y-2 p-3 shadow-xl">
+                    <PopoverContent className="w-72 space-y-2 p-2.5 shadow-xl">
                         <div className="flex gap-1.5">
                             <Input
                                 value={corsInputValue}
@@ -279,13 +279,13 @@ export function SettingSystem() {
                                 }}
                                 placeholder={t('corsAllowOrigins.example')}
                                 aria-label={t('corsAllowOrigins.label')}
-                                className="h-9 flex-1 text-base sm:text-sm rounded-xl"
+                                className="h-9 flex-1 rounded-lg text-base sm:text-sm"
                                 autoFocus
                             />
                             <Button
                                 type="button"
                                 size="sm"
-                                className="h-9 shrink-0 rounded-xl"
+                                className="h-9 shrink-0 rounded-lg"
                                 onClick={handleAddCorsOrigin}
                                 disabled={!corsInputValue.trim()}
                             >
@@ -295,7 +295,7 @@ export function SettingSystem() {
                         <div className="scrollbar max-h-48 space-y-1 overflow-y-auto">
                             {corsAllowOriginsList.length > 0 && (
                                 corsAllowOriginsList.map((origin) => (
-                                    <div key={origin} className="flex items-center justify-between gap-2 rounded-xl border border-border/60 px-2 py-1">
+                                    <div key={origin} className="flex items-center justify-between gap-2 rounded-lg border border-border/60 px-2 py-1">
                                         <span className="break-all text-xs leading-5">{origin}</span>
                                         <button
                                             type="button"

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
     MorphingDialogClose,
     MorphingDialogTitle,
@@ -36,11 +36,14 @@ export function CreateDialogContent() {
         proxy: false,
         match_regex: '',
     });
+    const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+    const createFormId = useId();
     const t = useTranslations('channel.create');
 
     // 只填充当前草稿: 不改名称(留空时用当前语言的模板名)、不动密钥等其他字段,
     // 且仅当模板提供地址时整组替换地址列表, 空地址保留用户已填的多地址与延迟。
     const applyPreset = (preset: ChannelPreset) => {
+        setSelectedPresetId(preset.id);
         setFormData((current) => ({
             ...current,
             name: current.name.trim() ? current.name : t(`presets.${preset.id}.label`),
@@ -106,6 +109,7 @@ export function CreateDialogContent() {
                         proxy: false,
                         match_regex: '',
                     });
+                    setSelectedPresetId(null);
                     setIsOpen(false);
                 },
                 onError: (error) => {
@@ -130,7 +134,7 @@ export function CreateDialogContent() {
                     />
                 </header>
             </MorphingDialogTitle>
-            <MorphingDialogDescription disableLayoutAnimation className="scrollbar flex-1 min-h-0 overflow-auto">
+            <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
                 <Accordion type="single" collapsible className="mb-4 w-full border rounded-xl bg-card">
                     <AccordionItem value="presets" className="border-none">
                         <AccordionTrigger className="text-sm font-medium text-card-foreground py-3 px-4 hover:no-underline hover:bg-muted/30 rounded-xl transition-colors">
@@ -139,27 +143,39 @@ export function CreateDialogContent() {
                         <AccordionContent className="pt-4 px-4 pb-4 space-y-3 border-t">
                             <p className="text-xs text-muted-foreground">{t('presetHint')}</p>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                {CHANNEL_PRESETS.map((preset) => (
-                                    <Button
-                                        key={preset.id}
-                                        type="button"
-                                        variant="outline"
-                                        disabled={createChannel.isPending}
-                                        onClick={() => applyPreset(preset)}
-                                        className="h-auto w-full justify-start gap-3 px-3 py-2 text-left whitespace-normal"
-                                    >
-                                        <preset.Icon aria-hidden className={cn('size-5 shrink-0', preset.iconClassName)} />
-                                        <span className="min-w-0">
-                                            <span className="block text-sm font-medium">{t(`presets.${preset.id}.label`)}</span>
-                                            <span className="block text-xs font-normal text-muted-foreground">{t(`presets.${preset.id}.description`)}</span>
-                                        </span>
-                                    </Button>
-                                ))}
+                                {CHANNEL_PRESETS.map((preset) => {
+                                    const selected = selectedPresetId === preset.id;
+                                    return (
+                                        <button
+                                            key={preset.id}
+                                            type="button"
+                                            aria-pressed={selected}
+                                            disabled={createChannel.isPending}
+                                            onClick={() => applyPreset(preset)}
+                                            className={cn(
+                                                'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
+                                                selected
+                                                    ? 'border-primary bg-primary/10 ring-1 ring-primary/20'
+                                                    : 'border-border/80 bg-muted/30 hover:border-primary/40 hover:bg-muted/65',
+                                            )}
+                                        >
+                                            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-card">
+                                                <preset.Icon aria-hidden className={cn('size-4.5', preset.iconClassName)} />
+                                            </span>
+                                            <span className="min-w-0">
+                                                <span className="block text-sm font-medium text-card-foreground">{t(`presets.${preset.id}.label`)}</span>
+                                                <span className="block text-xs font-normal leading-snug text-muted-foreground">{t(`presets.${preset.id}.description`)}</span>
+                                            </span>
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </AccordionContent>
                     </AccordionItem>
                 </Accordion>
                 <ChannelForm
+                    formId={createFormId}
+                    hideFooter
                     formData={formData}
                     onFormDataChange={setFormData}
                     onSubmit={handleSubmit}
@@ -171,6 +187,24 @@ export function CreateDialogContent() {
                     idPrefix="new-channel"
                 />
             </MorphingDialogDescription>
+            <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
+                <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setIsOpen(false)}
+                    className="h-11 flex-1 rounded-xl"
+                >
+                    {t('cancel')}
+                </Button>
+                <Button
+                    type="submit"
+                    form={createFormId}
+                    disabled={createChannel.isPending}
+                    className="h-11 flex-1 rounded-xl"
+                >
+                    {createChannel.isPending ? t('submitting') : t('submit')}
+                </Button>
+            </div>
         </div>
     );
 }

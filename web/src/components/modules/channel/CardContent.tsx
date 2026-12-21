@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
     Trash2,
     CheckCircle2,
@@ -69,6 +69,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
     const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
     const [hasDeleteError, setHasDeleteError] = useState(false);
     const [formData, setFormData] = useState<ChannelFormData>(() => buildInitialFormData(channel));
+    const editFormId = useId();
     const t = useTranslations('channel.detail');
 
     const currentView = isEditing ? 'editing' : 'viewing';
@@ -194,7 +195,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
 
     return (
         <>
-            <MorphingDialogTitle>
+            <MorphingDialogTitle className="shrink-0">
                 <header className="mb-4 flex items-center justify-between">
                     <h2 className="text-2xl font-bold text-card-foreground">
                         {isEditing ? t('title.edit') : t('title.view')}
@@ -210,13 +211,13 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                 </header>
             </MorphingDialogTitle>
 
-            <MorphingDialogDescription>
+            <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
                 <Tabs value={currentView}>
                     <TabsContents>
                         <TabsContent value="viewing" >
-                            <div className="scrollbar max-h-[60dvh] space-y-4 overflow-y-auto sm:space-y-5">
+                            <div className="space-y-4 sm:space-y-5">
                                 <dl className="grid gap-3 grid-cols-1 sm:grid-cols-3">
-                                    <div className="rounded-2xl border bg-linear-to-br from-chart-1/10 to-chart-1/5 p-3 sm:p-4">
+                                    <div className="rounded-2xl border bg-chart-1/10 p-3 sm:p-4">
                                         <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
                                             <Activity className="size-4 text-chart-1" />
                                             {t('metrics.totalRequests')}
@@ -227,7 +228,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                         </dd>
                                     </div>
 
-                                    <div className="rounded-2xl border bg-linear-to-br from-chart-3/10 to-chart-3/5 p-3 sm:p-4">
+                                    <div className="rounded-2xl border bg-chart-3/10 p-3 sm:p-4">
                                         <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
                                             <FileText className="size-4 text-chart-3" />
                                             {t('metrics.totalToken')}
@@ -238,7 +239,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                         </dd>
                                     </div>
 
-                                    <div className="rounded-2xl border bg-linear-to-br from-chart-5/10 to-chart-5/5 p-3 sm:p-4">
+                                    <div className="rounded-2xl border bg-chart-5/10 p-3 sm:p-4">
                                         <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
                                             <DollarSign className="size-4 text-chart-5" />
                                             {t('metrics.totalCost')}
@@ -473,46 +474,12 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                     </dd>
                                 </dl>
                             </div>
-
-                            {/* 操作按钮 */}
-                            <div className="grid gap-3 sm:grid-cols-2 pt-4">
-                                <Button
-                                    onClick={() => {
-                                        if (isConfirmingDelete) {
-                                            setIsConfirmingDelete(false);
-                                            setHasDeleteError(false);
-                                        } else {
-                                            setFormData(buildInitialFormData(channel));
-                                            setIsConfirmingDelete(false);
-                                            setHasDeleteError(false);
-                                            setIsEditing(true);
-                                        }
-                                    }}
-                                    variant={isConfirmingDelete ? 'secondary' : 'default'}
-                                    className="w-full rounded-xl h-11"
-                                >
-                                    {isConfirmingDelete ? t('actions.cancel') : t('actions.edit')}
-                                </Button>
-                                <Button
-                                    onClick={handleDeleteClick}
-                                    disabled={deleteChannel.isPending}
-                                    variant="destructive"
-                                    className="w-full rounded-xl h-11"
-                                >
-                                    <Trash2 className={`size-4 transition-transform motion-reduce:transition-none ${isConfirmingDelete ? 'scale-110 motion-reduce:scale-100' : ''}`} />
-                                    {deleteChannel.isPending
-                                        ? t('actions.deleting')
-                                        : isConfirmingDelete
-                                            ? hasDeleteError
-                                                ? t('actions.retryDelete')
-                                                : t('actions.confirmDelete')
-                                            : t('actions.delete')}
-                                </Button>
-                            </div>
                         </TabsContent>
 
                         <TabsContent value="editing">
                             <ChannelForm
+                                formId={editFormId}
+                                hideFooter
                                 formData={formData}
                                 onFormDataChange={setFormData}
                                 onSubmit={handleUpdate}
@@ -531,6 +498,69 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                     </TabsContents>
                 </Tabs>
             </MorphingDialogDescription>
+
+            <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
+                {isEditing ? (
+                    <>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => {
+                                setFormData(buildInitialFormData(channel));
+                                setIsEditing(false);
+                            }}
+                            className="h-11 flex-1 rounded-xl"
+                        >
+                            {t('actions.cancel')}
+                        </Button>
+                        <Button
+                            type="submit"
+                            form={editFormId}
+                            disabled={updateChannel.isPending}
+                            className="h-11 flex-1 rounded-xl"
+                        >
+                            {updateChannel.isPending ? t('actions.saving') : t('actions.save')}
+                        </Button>
+                    </>
+                ) : (
+                    <>
+                        <Button
+                            type="button"
+                            onClick={() => {
+                                if (isConfirmingDelete) {
+                                    setIsConfirmingDelete(false);
+                                    setHasDeleteError(false);
+                                } else {
+                                    setFormData(buildInitialFormData(channel));
+                                    setIsConfirmingDelete(false);
+                                    setHasDeleteError(false);
+                                    setIsEditing(true);
+                                }
+                            }}
+                            variant={isConfirmingDelete ? 'secondary' : 'default'}
+                            className="h-11 flex-1 rounded-xl"
+                        >
+                            {isConfirmingDelete ? t('actions.cancel') : t('actions.edit')}
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={handleDeleteClick}
+                            disabled={deleteChannel.isPending}
+                            variant="destructive"
+                            className="h-11 flex-1 rounded-xl"
+                        >
+                            <Trash2 className={`size-4 transition-transform motion-reduce:transition-none ${isConfirmingDelete ? 'scale-110 motion-reduce:scale-100' : ''}`} />
+                            {deleteChannel.isPending
+                                ? t('actions.deleting')
+                                : isConfirmingDelete
+                                    ? hasDeleteError
+                                        ? t('actions.retryDelete')
+                                        : t('actions.confirmDelete')
+                                    : t('actions.delete')}
+                        </Button>
+                    </>
+                )}
+            </div>
         </>
     );
 }

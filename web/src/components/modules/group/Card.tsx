@@ -262,7 +262,7 @@ export function GroupCard({ group }: { group: Group }) {
     }, [group.first_token_time_out, group.session_keep_time, group.id, group.items, group.match_regex, group.mode, group.name, onSuccess, onError, updateGroup]);
 
     return (
-        <article className="flex flex-col rounded-3xl border border-border bg-card text-card-foreground p-4">
+        <article className="flex h-full flex-col rounded-3xl border border-border bg-card text-card-foreground p-4">
             <header className="flex items-start justify-between mb-3 relative overflow-visible rounded-xl -mx-1 px-1 -my-1 py-1">
                 <div className="relative flex-1 mr-2 min-w-0 group/title">
                     <Tooltip side="top" sideOffset={10} align="center">
@@ -356,7 +356,7 @@ export function GroupCard({ group }: { group: Group }) {
             </header>
 
             {/* Mode: quick switch (no need to enter Edit) */}
-            <div className="flex flex-wrap gap-1 mb-3">
+            <div className="grid grid-cols-5 gap-1 mb-3">
                 {([GroupMode.RoundRobin, GroupMode.Random, GroupMode.Failover, GroupMode.Weighted, GroupMode.RatePriority] as const).map((m) => (
                     <button
                         key={m}
@@ -368,7 +368,7 @@ export function GroupCard({ group }: { group: Group }) {
                             if (m === group.mode) return;
                             updateGroup.mutate({ id: group.id!, mode: m }, { onSuccess, onError });
                         }}
-                        className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex-1 min-w-14 px-1.5 py-1 text-xs whitespace-nowrap rounded-lg transition-colors motion-reduce:transition-none',
+                        className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'min-w-0 truncate px-1 py-1 text-center text-[11px] sm:text-xs whitespace-nowrap rounded-lg transition-colors motion-reduce:transition-none',
                             group.mode === m ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80',
                             // Keep visuals stable (no opacity/disabled flicker) while still preventing double-submit via onClick guard.
                             (!group.id) && 'cursor-not-allowed opacity-50'
@@ -379,7 +379,7 @@ export function GroupCard({ group }: { group: Group }) {
                 ))}
             </div>
 
-            <section className={cn('rounded-xl border border-border/50 bg-muted/30 overflow-hidden relative', members.length === 0 ? 'min-h-28' : 'min-h-20 max-h-101 flex flex-col')}>
+            <section className="relative flex min-h-36 max-h-101 flex-1 flex-col overflow-hidden rounded-xl border border-border/50 bg-muted/30">
                 <MemberList
                     members={members}
                     onReorder={setMembers}

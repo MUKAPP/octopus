@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { ArrowDownZA, ArrowUpAZ, Clock3, LayoutGrid, List, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
@@ -80,9 +79,10 @@ export function Toolbar() {
     const setChannelFilter = useToolbarViewOptionsStore((s) => s.setChannelFilter);
     const setGroupFilter = useToolbarViewOptionsStore((s) => s.setGroupFilter);
     const setModelFilter = useToolbarViewOptionsStore((s) => s.setModelFilter);
-    const [expandedSearchItem, setExpandedSearchItem] = useState<ToolbarPage | null>(null);
+    const expandedPage = useSearchStore((s) => s.expandedPage);
+    const setExpandedPage = useSearchStore((s) => s.setExpandedPage);
     const shouldReduceMotion = useReducedMotion() ?? false;
-    const searchExpanded = expandedSearchItem === toolbarItem;
+    const searchExpanded = expandedPage === toolbarItem;
 
     if (activeItem === 'home') return <HomeHeaderActions />;
     if (!toolbarItem) return null;
@@ -148,16 +148,16 @@ export function Toolbar() {
             initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
             animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1 }}
             transition={{ duration: DURATION.panel }}
-            className="flex items-center gap-2"
+            className={cn('flex items-center gap-2', searchExpanded && 'w-full sm:w-auto')}
         >
                 {/* 搜索按钮/展开框 */}
-                <div className="relative h-9 w-9">
+                <div className={cn('relative h-9', searchExpanded ? 'min-w-0 flex-1 sm:w-9 sm:flex-none' : 'w-9 shrink-0')}>
                     {!searchExpanded ? (
                         <motion.button
                             layoutId={shouldReduceMotion ? undefined : "search-box"}
                             type="button"
                             aria-label={t('search')}
-                            onClick={() => setExpandedSearchItem(toolbarItem)}
+                            onClick={() => setExpandedPage(toolbarItem)}
                             className={buttonVariants({ variant: "ghost", size: "icon", className: "absolute inset-0 rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground" })}
                         >
                             <motion.span layout={shouldReduceMotion ? false : "position"}><Search className="size-4 transition-colors duration-300 motion-reduce:transition-none" aria-hidden="true" /></motion.span>
@@ -165,7 +165,7 @@ export function Toolbar() {
                     ) : (
                         <motion.div
                             layoutId={shouldReduceMotion ? undefined : "search-box"}
-                            className="absolute right-0 top-0 z-10 flex items-center gap-1.5 h-9 px-3 rounded-xl border border-border bg-card shadow-sm focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]"
+                            className="flex h-9 w-full items-center gap-1.5 rounded-xl border border-border bg-card px-3 shadow-sm focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px] sm:absolute sm:right-0 sm:top-0 sm:z-10 sm:w-auto"
                             transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                         >
                             <motion.span layout={shouldReduceMotion ? false : "position"}><Search className="size-4 text-muted-foreground shrink-0" aria-hidden="true" /></motion.span>
@@ -179,22 +179,25 @@ export function Toolbar() {
                                     if (event.key !== 'Escape') return;
                                     event.preventDefault();
                                     setSearchTerm(toolbarItem, '');
-                                    setExpandedSearchItem(null);
+                                    setExpandedPage(null);
                                 }}
                                 autoFocus
-                                className="w-32 bg-transparent text-base sm:text-sm outline-hidden placeholder:text-muted-foreground sm:w-48"
+                                className="min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-muted-foreground sm:w-48 sm:flex-none sm:text-sm"
                             />
-                            <button
+                            <motion.button
                                 type="button"
+                                initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.85 }}
+                                animate={{ opacity: 1, scale: 1 }}
+                                transition={{ duration: 0.14 }}
                                 aria-label={t('closeSearch')}
                                 onClick={() => {
                                     setSearchTerm(toolbarItem, '');
-                                    setExpandedSearchItem(null);
+                                    setExpandedPage(null);
                                 }}
                                 className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring -mr-1 inline-flex size-7 items-center justify-center rounded-lg shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors motion-reduce:transition-none"
                             >
                                 <X className="size-3.5" aria-hidden="true" />
-                            </button>
+                            </motion.button>
                         </motion.div>
                     )}
                 </div>

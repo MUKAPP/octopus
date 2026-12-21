@@ -55,6 +55,8 @@ export interface ChannelFormProps {
     onCancel?: () => void;
     cancelText?: string;
     idPrefix?: string;
+    formId?: string;
+    hideFooter?: boolean;
     /** 编辑入口允许倍率为 0，默认（创建入口）仍要求大于 0。 */
     allowZeroRateMultiplier?: boolean;
 }
@@ -87,6 +89,8 @@ export function ChannelForm({
     onCancel,
     cancelText,
     idPrefix = 'channel',
+    formId,
+    hideFooter = false,
     allowZeroRateMultiplier = false,
 }: ChannelFormProps) {
     const t = useTranslations('channel.form');
@@ -278,7 +282,7 @@ export function ChannelForm({
     };
 
     return (
-        <form onSubmit={onSubmit} className="space-y-4 px-1">
+        <form id={formId} onSubmit={onSubmit} className="space-y-4 px-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-2">
                     <label htmlFor={`${idPrefix}-name`} className="text-sm font-medium text-card-foreground">
@@ -750,25 +754,27 @@ export function ChannelForm({
                 </div>
             </div>
 
-            <div className={`sticky bottom-0 -mx-1 mt-2 flex flex-col gap-3 border-t border-border/60 bg-card/95 px-1 py-3 backdrop-blur-xs ${onCancel ? 'sm:flex-row' : ''}`}>
-                {onCancel && cancelText && (
+            {!hideFooter && (
+                <div className="sticky bottom-0 -mx-1 mt-2 flex flex-row gap-2 border-t border-border/60 bg-card px-1 pt-3 pb-1">
+                    {onCancel && cancelText && (
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={onCancel}
+                            className="flex-1 rounded-xl h-11"
+                        >
+                            {cancelText}
+                        </Button>
+                    )}
                     <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={onCancel}
-                        className="w-full sm:flex-1 rounded-xl h-11"
+                        type="submit"
+                        disabled={isPending}
+                        className="flex-1 rounded-xl h-11"
                     >
-                        {cancelText}
+                        {isPending ? pendingText : submitText}
                     </Button>
-                )}
-                <Button
-                    type="submit"
-                    disabled={isPending}
-                    className="w-full sm:flex-1 rounded-xl h-11"
-                >
-                    {isPending ? pendingText : submitText}
-                </Button>
-            </div>
+                </div>
+            )}
         </form>
     );
 }

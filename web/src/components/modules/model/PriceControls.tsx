@@ -23,7 +23,7 @@ export function PriceSelect({ label, value, options, onChange, className }: {
             <SelectValue placeholder={label} />
         </SelectTrigger>
         <SelectContent align="start" collisionPadding={8} className="z-[70] max-w-[calc(100vw-1rem)] rounded-2xl">
-            {options.map(item => <SelectItem key={item.value} value={item.value} className="rounded-lg break-all">{item.label}</SelectItem>)}
+            {options.map(item => <SelectItem key={item.value} value={item.value} className="break-all">{item.label}</SelectItem>)}
         </SelectContent>
     </Select>;
 }

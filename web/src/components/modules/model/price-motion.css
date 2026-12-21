@@ -6,6 +6,7 @@
       height: 0;
       opacity: 0;
       overflow: clip;
+      overflow-clip-margin: 4px;
       transition:
         height var(--duration-panel) var(--ease-out-emphasized),
         opacity var(--duration-overlay) var(--ease-out-emphasized),

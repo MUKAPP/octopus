@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { User, KeyRound, Lock, LogOut, Eye, EyeOff, Pencil, Check, X, Loader2 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -63,6 +63,7 @@ function PasswordInput({
 function UsernameForm({ onClose }: { onClose: () => void }) {
     const t = useTranslations('setting');
     const tCommon = useTranslations('common');
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const titleId = useId();
     const { logout } = useAuth();
     const changeUsername = useChangeUsername();
@@ -90,7 +91,7 @@ function UsernameForm({ onClose }: { onClose: () => void }) {
 
     return (
         <MorphingDialogOverlayLayer
-            layoutId="account-username"
+            layoutId={shouldReduceMotion ? undefined : 'account-username'}
             transition={SPRING.morph}
             ariaLabelledBy={titleId}
             onClose={() => { if (!changeUsername.isPending) onClose(); }}
@@ -150,6 +151,7 @@ function UsernameForm({ onClose }: { onClose: () => void }) {
 function PasswordForm({ onClose }: { onClose: () => void }) {
     const t = useTranslations('setting');
     const tCommon = useTranslations('common');
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const titleId = useId();
     const { logout } = useAuth();
     const changePassword = useChangePassword();
@@ -191,7 +193,7 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
 
     return (
         <MorphingDialogOverlayLayer
-            layoutId="account-password"
+            layoutId={shouldReduceMotion ? undefined : 'account-password'}
             transition={SPRING.morph}
             ariaLabelledBy={titleId}
             onClose={() => { if (!changePassword.isPending) onClose(); }}
@@ -259,6 +261,7 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
 export function SettingAccount() {
     const t = useTranslations('setting');
     const { logout } = useAuth();
+    const shouldReduceMotion = useReducedMotion() ?? false;
     // 当前展开的表单, 为空时仅显示三行入口
     const [editing, setEditing] = useState<'username' | 'password' | null>(null);
 
@@ -283,16 +286,21 @@ export function SettingAccount() {
                     <KeyRound className="h-5 w-5 text-muted-foreground" />
                     <span className="text-sm font-medium">{t('account.username.label')}</span>
                 </div>
-                <motion.button
-                    type="button"
-                    layoutId="account-username"
-                    onClick={() => setEditing('username')}
-                    disabled={editing !== null}
-                    aria-label={t('account.username.label')}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-muted hover:text-foreground active:scale-95 motion-reduce:transform-none disabled:opacity-50"
-                >
-                    <Pencil className="size-4" />
-                </motion.button>
+                {editing === 'username' ? (
+                    <div aria-hidden="true" className="size-8 shrink-0 invisible pointer-events-none" />
+                ) : (
+                    <motion.button
+                        type="button"
+                        layoutId={shouldReduceMotion ? undefined : 'account-username'}
+                        transition={SPRING.morph}
+                        onClick={() => setEditing('username')}
+                        disabled={editing !== null}
+                        aria-label={t('account.username.label')}
+                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    >
+                        <Pencil className="size-4" />
+                    </motion.button>
+                )}
             </div>
 
             {/* 修改密码 */}
@@ -301,16 +309,21 @@ export function SettingAccount() {
                     <Lock className="h-5 w-5 text-muted-foreground" />
                     <span className="text-sm font-medium">{t('account.password.label')}</span>
                 </div>
-                <motion.button
-                    type="button"
-                    layoutId="account-password"
-                    onClick={() => setEditing('password')}
-                    disabled={editing !== null}
-                    aria-label={t('account.password.label')}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-muted hover:text-foreground active:scale-95 motion-reduce:transform-none disabled:opacity-50"
-                >
-                    <Pencil className="size-4" />
-                </motion.button>
+                {editing === 'password' ? (
+                    <div aria-hidden="true" className="size-8 shrink-0 invisible pointer-events-none" />
+                ) : (
+                    <motion.button
+                        type="button"
+                        layoutId={shouldReduceMotion ? undefined : 'account-password'}
+                        transition={SPRING.morph}
+                        onClick={() => setEditing('password')}
+                        disabled={editing !== null}
+                        aria-label={t('account.password.label')}
+                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    >
+                        <Pencil className="size-4" />
+                    </motion.button>
+                )}
             </div>
 
             {/* 退出登录 */}

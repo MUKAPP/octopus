@@ -151,7 +151,7 @@ export function ModelEditDialogContent({ model, models }: { model: LLMInfo; mode
             {copying ? <CopyPrices models={models} target={model.name} rate={rules.exchange?.per_usd ?? 1}
                 cancel={() => setCopying(false)} apply={copyPrices} /> :
             <form onSubmit={handleSubmit} className="price-reveal flex min-h-0 min-w-0 flex-1 flex-col">
-                <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 py-1">
+                <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
                     <FieldGroup className="gap-3">
                         <fieldset className="min-w-0">
                             <legend className="sr-only">{pricing('source')}</legend>
@@ -234,7 +234,7 @@ export function ModelEditDialogContent({ model, models }: { model: LLMInfo; mode
                         <Estimate model={payload} />
                     </FieldGroup>
                 </MorphingDialogDescription>
-                <div className="mt-3 flex shrink-0 gap-2 border-t border-border/50 pt-4">
+                <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
                     <Button
                         type="button"
                         variant="secondary"

@@ -1,4 +1,4 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiRequest } from '../client';
 import { formatCount, formatMoney, formatTime } from '@/lib/utils';
 
@@ -292,6 +292,7 @@ export function useAnalytics(filters: AnalyticsFilters, enabled = true): UseQuer
             return apiRequest<AnalyticsResponse>('/api/v1/stats/analytics', { params: params ?? undefined });
         },
         enabled: enabled && params !== null,
+        placeholderData: keepPreviousData,
         select: (data): AnalyticsResponseFormatted => ({
             available_from: data.available_from,
             resolved_start_date: data.resolved_start_date,

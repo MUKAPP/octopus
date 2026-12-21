@@ -4,8 +4,13 @@ import {
     DragDropContext,
     Draggable,
     Droppable,
+    useKeyboardSensor,
+    useMouseSensor,
     type DraggableProvided,
     type DropResult,
+    type FluidDragActions,
+    type PreDragActions,
+    type SensorAPI,
 } from '@hello-pangea/dnd';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -29,6 +34,159 @@ function reorderList<T>(list: T[], startIndex: number, endIndex: number): T[] {
     result.splice(endIndex, 0, removed);
     return result;
 }
+
+const TOUCH_DRAG_THRESHOLD_PX = 3;
+const TOUCH_LONG_PRESS_MS = 120;
+
+/**
+ * 面向独立拖拽手柄（touch-none）的触控 Sensor：
+ * 1. @hello-pangea/dnd 内置 useTouchSensor 在 120ms 长按期内移动即取消，且把 touchmove/touchend
+ *    绑在 window 上；配合 Droppable 的 renderClone 使用时，起拖瞬间原 Draggable 会被卸载，
+ *    后续发往原 touchstart target 的 touchmove/touchend 无法再冒泡到 window，导致浮层僵住、页面滚动。
+ * 2. 这里在命中拖拽柄时把 touchmove/touchend/touchcancel 直接绑定到原始 event.target（离屏节点仍可
+ *    接收同一次触摸的后续事件），并在命中拖拽柄时阻止默认滚动。
+ */
+function useHandleTouchSensor(api: SensorAPI) {
+    useEffect(() => {
+        type Phase =
+            | { type: 'IDLE' }
+            | {
+                type: 'PENDING';
+                actions: PreDragActions;
+                point: { x: number; y: number };
+                timerId: number;
+            }
+            | { type: 'DRAGGING'; actions: FluidDragActions };
+
+        let phase: Phase = { type: 'IDLE' };
+        let unbindActive: (() => void) | null = null;
+
+        const reset = () => {
+            if (phase.type === 'PENDING') {
+                window.clearTimeout(phase.timerId);
+            }
+            phase = { type: 'IDLE' };
+            if (unbindActive) {
+                unbindActive();
+                unbindActive = null;
+            }
+        };
+
+        const cancel = () => {
+            const current = phase;
+            reset();
+            if (current.type === 'DRAGGING') {
+                current.actions.cancel();
+            } else if (current.type === 'PENDING') {
+                current.actions.abort();
+            }
+        };
+
+        const lift = (targetPoint?: { x: number; y: number }) => {
+            if (phase.type !== 'PENDING') return;
+            window.clearTimeout(phase.timerId);
+            const { actions, point } = phase;
+            const fluid = actions.fluidLift(point);
+            phase = { type: 'DRAGGING', actions: fluid };
+            if (targetPoint) {
+                fluid.move(targetPoint);
+            }
+        };
+
+        const onTouchMove = (event: Event) => {
+            const touchEvent = event as TouchEvent;
+            const touch = touchEvent.touches[0];
+            if (!touch) {
+                cancel();
+                return;
+            }
+            if (touchEvent.cancelable) {
+                touchEvent.preventDefault();
+            }
+            const nextPoint = { x: touch.clientX, y: touch.clientY };
+            if (phase.type === 'PENDING') {
+                const dx = nextPoint.x - phase.point.x;
+                const dy = nextPoint.y - phase.point.y;
+                if (Math.hypot(dx, dy) >= TOUCH_DRAG_THRESHOLD_PX) {
+                    lift(nextPoint);
+                }
+                return;
+            }
+            if (phase.type === 'DRAGGING') {
+                phase.actions.move(nextPoint);
+            }
+        };
+
+        const onTouchEnd = (event: Event) => {
+            const touchEvent = event as TouchEvent;
+            if (phase.type === 'DRAGGING') {
+                if (touchEvent.cancelable) {
+                    touchEvent.preventDefault();
+                }
+                const { actions } = phase;
+                reset();
+                actions.drop();
+                return;
+            }
+            if (phase.type === 'PENDING') {
+                cancel();
+            }
+        };
+
+        const onTouchCancel = () => cancel();
+        const onContextMenu = (event: Event) => {
+            if (phase.type !== 'IDLE') event.preventDefault();
+        };
+
+        const onTouchStart = (event: TouchEvent) => {
+            if (event.defaultPrevented || event.touches.length !== 1 || phase.type !== 'IDLE') return;
+            const target = event.target;
+            if (!(target instanceof EventTarget)) return;
+            const draggableId = api.findClosestDraggableId(event);
+            if (!draggableId) return;
+
+            const actions = api.tryGetLock(draggableId, reset, { sourceEvent: event });
+            if (!actions) return;
+
+            // 命中独立拖拽柄时立刻阻止原生滚动手势与合成鼠标事件。
+            if (event.cancelable) {
+                event.preventDefault();
+            }
+
+            const touch = event.touches[0];
+            const point = { x: touch.clientX, y: touch.clientY };
+            const timerId = window.setTimeout(() => lift(), TOUCH_LONG_PRESS_MS);
+            phase = { type: 'PENDING', actions, point, timerId };
+
+            const targetOptions: AddEventListenerOptions = { passive: false };
+            target.addEventListener('touchmove', onTouchMove, targetOptions);
+            target.addEventListener('touchend', onTouchEnd, targetOptions);
+            target.addEventListener('touchcancel', onTouchCancel, targetOptions);
+            window.addEventListener('contextmenu', onContextMenu, { capture: true, passive: false });
+            window.addEventListener('orientationchange', onTouchCancel);
+            window.addEventListener('resize', onTouchCancel);
+
+            unbindActive = () => {
+                target.removeEventListener('touchmove', onTouchMove, targetOptions);
+                target.removeEventListener('touchend', onTouchEnd, targetOptions);
+                target.removeEventListener('touchcancel', onTouchCancel, targetOptions);
+                window.removeEventListener('contextmenu', onContextMenu, { capture: true });
+                window.removeEventListener('orientationchange', onTouchCancel);
+                window.removeEventListener('resize', onTouchCancel);
+            };
+        };
+
+        const captureOptions: AddEventListenerOptions = { capture: true, passive: false };
+        window.addEventListener('touchstart', onTouchStart, captureOptions);
+
+        return () => {
+            window.removeEventListener('touchstart', onTouchStart, captureOptions);
+            cancel();
+        };
+    }, [api]);
+}
+
+const MEMBER_DND_SENSORS = [useMouseSensor, useKeyboardSensor, useHandleTouchSensor];
 
 type MemberItemDnd = {
     innerRef: DraggableProvided['innerRef'];
@@ -91,10 +249,10 @@ function MemberItem({
             style={{
                 /* eslint-disable-next-line react-hooks/refs */
                 ...(dnd.draggableProps?.style ?? {}),
-                ...(isDragging ? { zIndex: 50, boxShadow: '0 8px 32px rgba(0,0,0,0.15)' } : null),
+                ...(isDragging ? { zIndex: 70, boxShadow: '0 8px 32px rgba(0,0,0,0.15)' } : null),
             }}
         >
-            <div className={cn('flex flex-wrap items-center gap-2 rounded-lg bg-background border border-border/50 px-2.5 py-2 select-none transition-opacity duration-200 motion-reduce:transition-none relative overflow-hidden sm:flex-nowrap',
+            <div className={cn('flex items-center gap-1.5 sm:gap-2 rounded-lg bg-background border border-border/50 px-2 sm:px-2.5 py-2 select-none transition-opacity duration-200 motion-reduce:transition-none relative overflow-hidden',
                 isRemoving && 'opacity-0',
                 isDisabled && 'opacity-60 grayscale'
             )}>
@@ -105,7 +263,7 @@ function MemberItem({
                 </span>
 
                 <div
-                    className={cn( 'p-0.5 rounded touch-none transition-colors',
+                    className={cn( 'flex size-8 -my-1 -ml-1 sm:size-6 sm:my-0 sm:ml-0 shrink-0 items-center justify-center rounded-md touch-none select-none transition-colors',
                         isDisabled
                             ? 'cursor-grab active:cursor-grabbing hover:bg-muted/60'
                             : 'cursor-grab active:cursor-grabbing hover:bg-muted'
@@ -113,14 +271,14 @@ function MemberItem({
                     // eslint-disable-next-line react-hooks/refs
                     {...dnd.dragHandleProps}
                 >
-                    <GripVertical className="size-3.5 text-muted-foreground" />
+                    <GripVertical className="size-4 sm:size-3.5 text-muted-foreground" />
                 </div>
 
                 <span className={cn(isDisabled && 'opacity-70')}>
                     <ModelIcon aria-hidden="true" className={iconClassName} width={18} height={18} />
                 </span>
 
-                <div className="flex flex-col min-w-0 flex-1 basis-[calc(100%-5.5rem)] sm:basis-auto">
+                <div className="flex flex-col min-w-0 flex-1">
                     <Tooltip side="top" sideOffset={10} align="start">
                         <TooltipTrigger className={cn( 'text-sm font-medium truncate leading-tight',
                             isDisabled && 'text-muted-foreground'
@@ -174,7 +332,7 @@ function MemberItem({
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            className="size-11 shrink-0 text-muted-foreground sm:size-7"
+                            className="size-8 shrink-0 text-muted-foreground sm:size-7"
                             onClick={onMoveToTop}
                             disabled={isFirst || isRemoving || isDragging}
                             title={t('form.moveToTop')}
@@ -186,7 +344,7 @@ function MemberItem({
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            className="size-11 shrink-0 text-muted-foreground sm:size-7"
+                            className="size-8 shrink-0 text-muted-foreground sm:size-7"
                             onClick={onMoveToBottom}
                             disabled={isLast || isRemoving || isDragging}
                             title={t('form.moveToBottom')}
@@ -203,7 +361,7 @@ function MemberItem({
                         type="button"
                         aria-label={t('detail.actions.delete')}
                         onClick={() => showConfirmDelete ? setConfirmDelete(true) : onRemove(member.id)}
-                        className="ml-auto inline-flex size-9 sm:ml-0 sm:size-6 shrink-0 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="inline-flex size-7 sm:size-6 shrink-0 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         initial={false}
                         animate={{ opacity: 1, x: 0 }}
                         transition={shouldReduceMotion ? { duration: 0.12 } : { duration: 0.15 }}
@@ -354,7 +512,7 @@ export function MemberList({
             <div
                 className={cn(
                     'flex flex-col items-center justify-center gap-2 py-6 text-muted-foreground transition-opacity duration-200 ease-out motion-reduce:transition-none',
-                    isEmpty ? 'min-h-28 opacity-100' : 'pointer-events-none hidden opacity-0'
+                    isEmpty ? 'h-full min-h-36 opacity-100' : 'pointer-events-none hidden opacity-0'
                 )}
             >
                 <Layers className="size-10 opacity-40" aria-hidden="true" />
@@ -369,6 +527,8 @@ export function MemberList({
                 ref={scrollContainerRef}
             >
                 <DragDropContext
+                    enableDefaultSensors={false}
+                    sensors={MEMBER_DND_SENSORS}
                     onDragStart={() => onDragStart?.()}
                     onDragEnd={handleDragEnd}
                 >

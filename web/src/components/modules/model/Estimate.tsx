@@ -34,7 +34,7 @@ export function Estimate({ model }: { model: LLMInfo }) {
             <Calculator className="size-4 text-muted-foreground" />{t('estimate')}
             <ChevronDown className="ml-auto size-4 transition-transform duration-200 ease-emphasized motion-reduce:transition-none group-open/estimate:rotate-180" />
         </summary>
-        <div className="mt-3 grid gap-2">
+        <div className="mt-3 -mx-1 grid gap-2 px-1 pb-1">
             <div className="grid gap-1">
                 <span>{t('when')}</span>
                 <div className="grid min-w-0 grid-cols-[minmax(8.25rem,1fr)_minmax(0,1fr)] gap-2">

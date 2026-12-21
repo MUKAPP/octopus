@@ -85,7 +85,7 @@ export function CreateDialogContent() {
                 </header>
             </MorphingDialogTitle>
             <form onSubmit={handleSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 py-1">
+                <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
                     <FieldGroup className="gap-4">
                         <Field>
                             <FieldLabel htmlFor="model-name">{t('name')}</FieldLabel>
@@ -161,7 +161,7 @@ export function CreateDialogContent() {
                         <Estimate model={payload} />
                     </FieldGroup>
                 </MorphingDialogDescription>
-                <div className="mt-3 flex shrink-0 gap-2 border-t border-border/50 pt-4">
+                <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
                     <Button
                         type="button"
                         variant="secondary"

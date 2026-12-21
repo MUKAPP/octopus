@@ -75,13 +75,22 @@ export function Model() {
                         <button key={key} type="button" aria-pressed={filter === key}
                             onClick={() => setFilter(key === filter ? 'all' : key)}
                             className={cn('inline-flex min-h-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1.5 text-xs sm:px-2 sm:text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                                filter === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                filter === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-muted',
                                 key === 'missing' && groups.missing.length > 0 && filter !== key && 'text-amber-700 dark:text-amber-400')}>
                             {filters(key)}<span className="rounded-md bg-foreground/10 px-1.5 text-xs tabular-nums">{groups[key].length}</span>
                         </button>
                     ))}
                 </div>
-                <Button variant={selection ? 'secondary' : 'outline'} className="shrink-0 max-sm:gap-1 max-sm:px-2 max-sm:text-xs" onClick={() => setSelection(selection ? null : [])}>
+                <Button
+                    variant="outline"
+                    className={cn(
+                        'shrink-0 bg-card text-foreground shadow-xs hover:text-foreground max-sm:gap-1 max-sm:px-2 max-sm:text-xs',
+                        selection
+                            ? 'border-border hover:bg-foreground/[0.06] dark:bg-muted/80 dark:hover:bg-muted'
+                            : 'hover:bg-foreground/[0.05] dark:hover:bg-muted',
+                    )}
+                    onClick={() => setSelection(selection ? null : [])}
+                >
                     {selection ? <X /> : <ListChecks />}{selection ? t('overlay.cancel') : t('batch')}
                 </Button>
             </div>

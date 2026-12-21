@@ -340,13 +340,6 @@ html.dark,
   );
 }
 
-@media (min-width: 768px) {
-  .progressive-blur-top {
-    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
-    mask-image: linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
-  }
-}
-
 .progressive-blur-top > span {
   position: absolute;
   inset: 0;
@@ -378,6 +371,49 @@ html.dark,
   backdrop-filter: blur(12px);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%);
+}
+
+@media (min-width: 768px) {
+  .progressive-blur-top > span {
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+
+  .progressive-blur-top > span:nth-child(1) {
+    -webkit-mask-image:
+      linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%),
+      linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+    mask-image:
+      linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%),
+      linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+  }
+
+  .progressive-blur-top > span:nth-child(2) {
+    -webkit-mask-image:
+      linear-gradient(to bottom, #000 0%, #000 64%, transparent 90%),
+      linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+    mask-image:
+      linear-gradient(to bottom, #000 0%, #000 64%, transparent 90%),
+      linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+  }
+
+  .progressive-blur-top > span:nth-child(3) {
+    -webkit-mask-image:
+      linear-gradient(to bottom, #000 0%, #000 48%, transparent 78%),
+      linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+    mask-image:
+      linear-gradient(to bottom, #000 0%, #000 48%, transparent 78%),
+      linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+  }
+
+  .progressive-blur-top > span:nth-child(4) {
+    -webkit-mask-image:
+      linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%),
+      linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+    mask-image:
+      linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%),
+      linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+  }
 }
 
 .mobile-bottom-fade {
@@ -441,6 +477,12 @@ html.dark,
   body {
     @apply bg-background text-foreground;
     isolation: isolate;
+  }
+
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
   }
 }
 

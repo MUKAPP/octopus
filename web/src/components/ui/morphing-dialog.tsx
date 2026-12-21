@@ -13,6 +13,7 @@ import {
   MotionConfig,
   Transition,
   Variant,
+  useReducedMotion,
 } from 'motion/react';
 import { createPortal } from 'react-dom';
 import { useTranslations } from 'use-intl';
@@ -397,8 +398,8 @@ function MorphingDialogContent({
 
 export type MorphingDialogOverlayLayerProps = {
   children: React.ReactNode;
-  /** 与触发元素共享的 layoutId，保持展开/折叠 morph 动画 */
-  layoutId: string;
+  /** 可选：与触发元素共享的 layoutId；不传时使用标准弹层缩放淡入动画 */
+  layoutId?: string;
   /** morph 动画参数，须与触发元素侧一致 */
   transition?: Transition;
   /** 最上层浮层按下 Escape 或点击遮罩时调用；表单调用方保留提交期间的关闭约束。 */
@@ -433,6 +434,7 @@ function MorphingDialogOverlayLayer({
   const host = useContext(NestedLayerContext);
   const panelRef = useRef<HTMLDivElement>(null!);
   const layerId = useId();
+  const shouldReduceMotion = useReducedMotion() ?? false;
   // 在首次渲染时捕获触发器；同一次提交可能会禁用该按钮并移走焦点。
   const [restoreFocusTarget] = useState(() =>
     document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -483,9 +485,9 @@ function MorphingDialogOverlayLayer({
     };
   }, [onClose, layerId]);
 
-  // 打开后把焦点移入浮层
+  // 打开后把焦点移入浮层，避免首帧触发同步滚动打断 layoutId 形变
   useEffect(() => {
-    collectFocusables(panelRef.current)[0]?.focus();
+    collectFocusables(panelRef.current)[0]?.focus({ preventScroll: true });
   }, []);
 
   const handleBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -504,6 +506,7 @@ function MorphingDialogOverlayLayer({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
+        transition={{ duration: 0.16 }}
         onClick={handleBackdropClick}
       />
       <div
@@ -513,7 +516,28 @@ function MorphingDialogOverlayLayer({
         <motion.div
           ref={panelRef}
           layoutId={layoutId}
-          transition={transition}
+          initial={
+            layoutId
+              ? undefined
+              : shouldReduceMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.95, y: 8, filter: 'blur(4px)' }
+          }
+          animate={
+            layoutId
+              ? undefined
+              : shouldReduceMotion
+                ? { opacity: 1 }
+                : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
+          }
+          exit={
+            layoutId
+              ? undefined
+              : shouldReduceMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.96, y: 4, filter: 'blur(4px)' }
+          }
+          transition={shouldReduceMotion ? { duration: 0.12 } : transition}
           role='dialog'
           aria-modal='true'
           aria-labelledby={ariaLabelledBy}

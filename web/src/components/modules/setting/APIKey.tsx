@@ -220,7 +220,9 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
     }, [form, maxConcurrencyInput, onSubmit]);
 
     return (
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-2">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+            <div className="scrollbar -mx-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
+                <div className="grid grid-cols-1 gap-2">
             <label className="grid gap-1 text-xs text-muted-foreground">
                 {t('apiKey.form.name')}
                 <Input
@@ -448,14 +450,16 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                     aria-label={t('apiKey.form.enabled')}
                 />
             </div>
+                </div>
+            </div>
 
-            <div className="flex gap-2 pt-2 mt-3">
+            <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
                 <Button
                     type="button"
                     variant="secondary"
                     onClick={onClose}
                     disabled={isPending}
-                    className="flex-1"
+                    className="h-10 flex-1"
                 >
                     <X className="size-4" aria-hidden="true" />
                     {t('apiKey.form.cancel')}
@@ -463,7 +467,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                 <Button
                     type="submit"
                     disabled={isPending || !form.name.trim()}
-                    className="flex-1"
+                    className="h-10 flex-1"
                 >
                     {isPending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
                     {submitLabel}
@@ -482,7 +486,7 @@ function APIKeyFormOverlay({
     onSubmit,
     onClose,
 }: {
-    layoutId: string;
+    layoutId?: string;
     title: string;
     apiKey?: APIKey;
     isPending: boolean;
@@ -500,9 +504,9 @@ function APIKeyFormOverlay({
             ariaLabelledBy={titleId}
             dismissOnClickOutside={!isPending}
             onClose={() => { if (!isPending) onClose(); }}
-            panelClassName="w-[min(420px,calc(100vw-2rem))] p-5"
+            panelClassName="flex w-[min(420px,calc(100vw-2rem))] max-h-full flex-col overflow-hidden p-5"
         >
-            <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
                 <h3 id={titleId} className="text-base font-semibold text-card-foreground">
                     {title}
                 </h3>
@@ -532,7 +536,7 @@ function APIKeyStatsCard({
     apiKey,
     onClose,
 }: {
-    layoutId: string;
+    layoutId?: string;
     apiKey: APIKey;
     onClose: () => void;
 }) {
@@ -548,9 +552,9 @@ function APIKeyStatsCard({
             transition={SPRING.morph}
             ariaLabelledBy={titleId}
             onClose={onClose}
-            panelClassName="flex w-[min(320px,calc(100vw-2rem))] flex-col p-5"
+            panelClassName="flex w-[min(320px,calc(100vw-2rem))] max-h-full flex-col overflow-hidden p-5"
         >
-            <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
                 <h3 id={titleId} className="text-sm font-semibold text-card-foreground line-clamp-1">
                     {apiKey.name}
                 </h3>
@@ -564,56 +568,58 @@ function APIKeyStatsCard({
                 </button>
             </div>
 
-            {isLoading && statsList.length === 0 ? (
-                <div className="flex justify-center py-2">
-                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" role="status" aria-label={t('loading')} />
-                </div>
-            ) : !stats ? (
-                <div className="text-sm text-muted-foreground">{t('apiKey.stats.noData')}</div>
-            ) : (
-                <div className="grid grid-cols-2 gap-3 text-sm">
-                    <div className="rounded-lg bg-muted/40 p-3">
-                        <div className="text-xs text-muted-foreground">{t('apiKey.stats.inputToken')}</div>
-                        <div className="font-medium tabular-nums">
-                            {stats.input_token.formatted.value}
-                            {stats.input_token.formatted.unit}
+            <div className="scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                {isLoading && statsList.length === 0 ? (
+                    <div className="flex justify-center py-2">
+                        <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" role="status" aria-label={t('loading')} />
+                    </div>
+                ) : !stats ? (
+                    <div className="text-sm text-muted-foreground">{t('apiKey.stats.noData')}</div>
+                ) : (
+                    <div className="grid grid-cols-2 gap-3 text-sm">
+                        <div className="rounded-lg bg-muted/40 p-3">
+                            <div className="text-xs text-muted-foreground">{t('apiKey.stats.inputToken')}</div>
+                            <div className="font-medium tabular-nums">
+                                {stats.input_token.formatted.value}
+                                {stats.input_token.formatted.unit}
+                            </div>
+                        </div>
+                        <div className="rounded-lg bg-muted/40 p-3">
+                            <div className="text-xs text-muted-foreground">{t('apiKey.stats.outputToken')}</div>
+                            <div className="font-medium tabular-nums">
+                                {stats.output_token.formatted.value}
+                                {stats.output_token.formatted.unit}
+                            </div>
+                        </div>
+                        <div className="rounded-lg bg-muted/40 p-3">
+                            <div className="text-xs text-muted-foreground">{t('apiKey.stats.inputCost')}</div>
+                            <div className="font-medium tabular-nums">
+                                {formatMoneyText(stats.input_cost)}
+                            </div>
+                        </div>
+                        <div className="rounded-lg bg-muted/40 p-3">
+                            <div className="text-xs text-muted-foreground">{t('apiKey.stats.outputCost')}</div>
+                            <div className="font-medium tabular-nums">
+                                {formatMoneyText(stats.output_cost)}
+                            </div>
+                        </div>
+                        <div className="rounded-lg bg-muted/40 p-3">
+                            <div className="text-xs text-muted-foreground">{t('apiKey.stats.requestSuccess')}</div>
+                            <div className="font-medium tabular-nums">
+                                {stats.request_success.formatted.value}
+                                {stats.request_success.formatted.unit}
+                            </div>
+                        </div>
+                        <div className="rounded-lg bg-muted/40 p-3">
+                            <div className="text-xs text-muted-foreground">{t('apiKey.stats.requestFailed')}</div>
+                            <div className="font-medium tabular-nums">
+                                {stats.request_failed.formatted.value}
+                                {stats.request_failed.formatted.unit}
+                            </div>
                         </div>
                     </div>
-                    <div className="rounded-lg bg-muted/40 p-3">
-                        <div className="text-xs text-muted-foreground">{t('apiKey.stats.outputToken')}</div>
-                        <div className="font-medium tabular-nums">
-                            {stats.output_token.formatted.value}
-                            {stats.output_token.formatted.unit}
-                        </div>
-                    </div>
-                    <div className="rounded-lg bg-muted/40 p-3">
-                        <div className="text-xs text-muted-foreground">{t('apiKey.stats.inputCost')}</div>
-                        <div className="font-medium tabular-nums">
-                            {formatMoneyText(stats.input_cost)}
-                        </div>
-                    </div>
-                    <div className="rounded-lg bg-muted/40 p-3">
-                        <div className="text-xs text-muted-foreground">{t('apiKey.stats.outputCost')}</div>
-                        <div className="font-medium tabular-nums">
-                            {formatMoneyText(stats.output_cost)}
-                        </div>
-                    </div>
-                    <div className="rounded-lg bg-muted/40 p-3">
-                        <div className="text-xs text-muted-foreground">{t('apiKey.stats.requestSuccess')}</div>
-                        <div className="font-medium tabular-nums">
-                            {stats.request_success.formatted.value}
-                            {stats.request_success.formatted.unit}
-                        </div>
-                    </div>
-                    <div className="rounded-lg bg-muted/40 p-3">
-                        <div className="text-xs text-muted-foreground">{t('apiKey.stats.requestFailed')}</div>
-                        <div className="font-medium tabular-nums">
-                            {stats.request_failed.formatted.value}
-                            {stats.request_failed.formatted.unit}
-                        </div>
-                    </div>
-                </div>
-            )}
+                )}
+            </div>
         </MorphingDialogOverlayLayer>
     );
 }
@@ -623,6 +629,8 @@ function APIKeyKeyItem({
     statsLayoutId,
     editLayoutId,
     deleteLayoutId,
+    isViewingStats,
+    isEditing,
     onViewStats,
     onEdit,
     onDelete,
@@ -632,6 +640,8 @@ function APIKeyKeyItem({
     statsLayoutId: string;
     editLayoutId: string;
     deleteLayoutId: string;
+    isViewingStats: boolean;
+    isEditing: boolean;
     onViewStats: () => void;
     onEdit: () => void;
     onDelete: () => void;
@@ -654,26 +664,36 @@ function APIKeyKeyItem({
             <span className="text-sm font-medium truncate">{apiKey.name}</span>
 
             <div className="flex items-center gap-1.5">
-                <motion.button
-                    type="button"
-                    layoutId={statsLayoutId}
-                    onClick={onViewStats}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-muted hover:text-foreground active:scale-95 motion-reduce:transform-none"
-                    aria-label={tCommon('stats')}
-                    title={tCommon('stats')}
-                >
-                    <Info className="size-4" />
-                </motion.button>
-                <motion.button
-                    type="button"
-                    layoutId={editLayoutId}
-                    onClick={onEdit}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-muted hover:text-foreground active:scale-95 motion-reduce:transform-none"
-                    aria-label={tCommon('edit')}
-                    title={tCommon('edit')}
-                >
-                    <Pencil className="size-4" />
-                </motion.button>
+                {isViewingStats ? (
+                    <div aria-hidden="true" className="size-8 shrink-0 invisible pointer-events-none" />
+                ) : (
+                    <motion.button
+                        type="button"
+                        layoutId={shouldReduceMotion ? undefined : statsLayoutId}
+                        transition={SPRING.morph}
+                        onClick={onViewStats}
+                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                        aria-label={tCommon('stats')}
+                        title={tCommon('stats')}
+                    >
+                        <Info className="size-4" />
+                    </motion.button>
+                )}
+                {isEditing ? (
+                    <div aria-hidden="true" className="size-8 shrink-0 invisible pointer-events-none" />
+                ) : (
+                    <motion.button
+                        type="button"
+                        layoutId={shouldReduceMotion ? undefined : editLayoutId}
+                        transition={SPRING.morph}
+                        onClick={onEdit}
+                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                        aria-label={tCommon('edit')}
+                        title={tCommon('edit')}
+                    >
+                        <Pencil className="size-4" />
+                    </motion.button>
+                )}
                 <CopyIconButton
                     text={apiKey.api_key}
                     className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-primary hover:text-primary-foreground active:scale-95 motion-reduce:transform-none"
@@ -742,7 +762,11 @@ function APIKeyPanelBase({
 }) {
     const t = useTranslations('setting');
     const tCommon = useTranslations('common');
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const { data: apiKeys, isLoading: apiKeysLoading, isFetching: apiKeysFetching, error: apiKeysError, refetch: refetchApiKeys } = useAPIKeyList();
+    // 预热统计与分组查询缓存，避免打开统计/编辑弹层后数据到达引起高度中途跳变。
+    useStatsAPIKey();
+    useGroupList();
     const createAPIKey = useCreateAPIKey();
     const updateAPIKey = useUpdateAPIKey();
     const deleteAPIKey = useDeleteAPIKey();
@@ -751,7 +775,7 @@ function APIKeyPanelBase({
     const addLayoutId = `add-btn-${idPrefix}-${instanceId}`;
     const statsPrefix = `${idPrefix}-stats-${instanceId}`;
     const editPrefix = `${idPrefix}-edit-${instanceId}`;
-    const deletePrefix = `${idPrefix}-delete-`;
+    const deletePrefix = `${idPrefix}-delete-${instanceId}-`;
 
     const [isAdding, setIsAdding] = useState(false);
     const [viewingStats, setViewingStats] = useState<{ apiKey: APIKey; layoutId: string } | null>(null);
@@ -819,17 +843,22 @@ function APIKeyPanelBase({
                     {t('apiKey.title')}
                 </h2>
                 <div className="flex items-center gap-2">
-                    <motion.button
-                        layoutId={addLayoutId}
-                        type="button"
-                        onClick={() => setIsAdding(true)}
-                        disabled={disabledHeaderActions}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted disabled:opacity-50"
-                        aria-label={t('apiKey.add')}
-                        title={t('apiKey.add')}
-                    >
-                        <Plus className="size-4" />
-                    </motion.button>
+                    {isAdding ? (
+                        <div aria-hidden="true" className="h-9 w-9 shrink-0 invisible pointer-events-none" />
+                    ) : (
+                        <motion.button
+                            layoutId={shouldReduceMotion ? undefined : addLayoutId}
+                            transition={SPRING.morph}
+                            type="button"
+                            onClick={() => setIsAdding(true)}
+                            disabled={disabledHeaderActions}
+                            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted disabled:opacity-50"
+                            aria-label={t('apiKey.add')}
+                            title={t('apiKey.add')}
+                        >
+                            <Plus className="size-4" />
+                        </motion.button>
+                    )}
                     {renderHeaderExtra?.({ disabled: disabledHeaderActions, onCloseAllOverlays: closeAllOverlays })}
                 </div>
             </div>
@@ -837,7 +866,7 @@ function APIKeyPanelBase({
             <AnimatePresence>
                 {isAdding && (
                     <APIKeyFormOverlay
-                        layoutId={addLayoutId}
+                        layoutId={shouldReduceMotion ? undefined : addLayoutId}
                         title={t('apiKey.add')}
                         isPending={createAPIKey.isPending}
                         submitLabel={t('apiKey.form.create')}
@@ -850,7 +879,7 @@ function APIKeyPanelBase({
             <AnimatePresence>
                 {viewingStats && (
                     <APIKeyStatsCard
-                        layoutId={viewingStats.layoutId}
+                        layoutId={shouldReduceMotion ? undefined : viewingStats.layoutId}
                         apiKey={viewingStats.apiKey}
                         onClose={() => setViewingStats(null)}
                     />
@@ -860,7 +889,7 @@ function APIKeyPanelBase({
             <AnimatePresence>
                 {editingKey && (
                     <APIKeyFormOverlay
-                        layoutId={editingKey.layoutId}
+                        layoutId={shouldReduceMotion ? undefined : editingKey.layoutId}
                         title={tCommon('edit')}
                         apiKey={editingKey.apiKey}
                         isPending={updateAPIKey.isPending}
@@ -902,6 +931,8 @@ function APIKeyPanelBase({
                                     statsLayoutId={statsLayoutId}
                                     editLayoutId={editLayoutId}
                                     deleteLayoutId={deleteLayoutId}
+                                    isViewingStats={viewingStats?.apiKey.id === apiKey.id}
+                                    isEditing={editingKey?.apiKey.id === apiKey.id}
                                     onViewStats={() => {
                                         closeAllOverlays();
                                         setViewingStats({ apiKey, layoutId: statsLayoutId });
@@ -928,7 +959,7 @@ function APIKeyDialogPanel() {
     return (
         <APIKeyPanelBase
             idPrefix="apikey-dialog"
-            containerClassName="rounded-3xl border border-border bg-card p-6 space-y-5 relative w-screen max-w-full md:max-w-xl"
+            containerClassName="relative space-y-5"
             listClassName="max-h-[max(0px,calc(var(--overlay-height)-8rem))] space-y-2 overflow-y-auto scrollbar"
             renderHeaderExtra={() => (
                 <button
@@ -962,7 +993,7 @@ export function SettingAPIKey() {
                         <Maximize2 className="size-4" />
                     </MorphingDialogTrigger>
                     <MorphingDialogContainer>
-                        <MorphingDialogContent className="relative max-h-full">
+                        <MorphingDialogContent className="relative max-h-full w-screen max-w-full rounded-3xl bg-card p-6 text-card-foreground md:max-w-xl">
                             <APIKeyDialogPanel />
                         </MorphingDialogContent>
                     </MorphingDialogContainer>
