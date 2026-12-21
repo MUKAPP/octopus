@@ -700,6 +700,7 @@
             "firstTokenTimeOutHint": "Unit: seconds, only effective for streaming response, 0 = no limit",
             "sessionKeepTime": "Session Keep Time",
             "sessionKeepTimeHint": "Unit: seconds, keeps using the same channel within a session, 0 = disabled",
+            "advanced": "Advanced",
             "items": "Selected Models",
             "search": "Search channel or model",
             "noMatchingModels": "No matching channels or models",

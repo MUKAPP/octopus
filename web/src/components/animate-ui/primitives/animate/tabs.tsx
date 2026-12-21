@@ -269,10 +269,13 @@ function TabsTrigger({
 type TabsContentsProps = HTMLMotionProps<'div'> & {
   children: React.ReactNode;
   transition?: Transition;
+  /** Fill the available height when panels manage their own scrolling. */
+  fill?: boolean;
 };
 
 function TabsContents({
   children,
+  fill = false,
   transition = {
     type: 'spring',
     stiffness: 300,
@@ -298,12 +301,14 @@ function TabsContents({
   const roRef = React.useRef<ResizeObserver | null>(null);
   const shouldReduceMotion = useReducedMotion() ?? false;
 
-  const measure = React.useCallback((index: number) => {
+  const measure = React.useCallback((index: number, observedBlockSize?: number) => {
     const pane = itemRefs.current[index];
     const container = containerRef.current;
     if (!pane || !container) return 0;
 
-    const base = pane.getBoundingClientRect().height || 0;
+    // 读取不受祖先 transform/scale 影响的布局高度，避免 PageWrapper layout 动画期间测出 0。
+    const base = observedBlockSize ?? pane.offsetHeight;
+    if (base <= 0) return 0;
 
     const cs = getComputedStyle(container);
     const isBorderBox = cs.boxSizing === 'border-box';
@@ -324,6 +329,7 @@ function TabsContents({
   }, []);
 
   React.useEffect(() => {
+    if (fill) return;
     if (roRef.current) {
       roRef.current.disconnect();
       roRef.current = null;
@@ -333,13 +339,21 @@ function TabsContents({
     const container = containerRef.current;
     if (!pane || !container) return;
 
-    let rafId = requestAnimationFrame(() => setHeight(measure(activeIndex)));
+    let rafId = requestAnimationFrame(() => {
+      const nextHeight = measure(activeIndex);
+      if (nextHeight > 0) {
+        setHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+      }
+    });
 
-    const ro = new ResizeObserver(() => {
+    const ro = new ResizeObserver((entries) => {
+      const blockSize = entries[0]?.borderBoxSize?.[0]?.blockSize;
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        const nextHeight = measure(activeIndex);
-        setHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+        const nextHeight = measure(activeIndex, blockSize);
+        if (nextHeight > 0) {
+          setHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+        }
       });
     });
 
@@ -351,7 +365,7 @@ function TabsContents({
       ro.disconnect();
       roRef.current = null;
     };
-  }, [activeIndex, childrenArray.length, measure]);
+  }, [activeIndex, childrenArray.length, measure, fill]);
 
   const effectiveTransition = shouldReduceMotion ? { duration: 0.12 } : transition;
 
@@ -360,12 +374,12 @@ function TabsContents({
       ref={containerRef}
       data-slot="tabs-contents"
       style={{ overflow: 'clip' }}
-      animate={height !== undefined ? { height } : undefined}
+      animate={!fill && height !== undefined ? { height } : undefined}
       transition={effectiveTransition}
       {...props}
     >
       <motion.div
-        className="flex -mx-2"
+        className={fill ? 'flex h-full -mx-2' : 'flex items-start -mx-2'}
         animate={{ x: activeIndex * -100 + '%' }}
         transition={effectiveTransition}
       >
@@ -375,7 +389,7 @@ function TabsContents({
             ref={(el) => {
               itemRefs.current[index] = el;
             }}
-            className="w-full shrink-0 px-2 h-full"
+            className="w-full shrink-0 px-2"
           >
             {child}
           </div>

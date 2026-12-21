@@ -700,6 +700,7 @@
             "firstTokenTimeOutHint": "单位秒，仅流式响应生效，0 表示不限制",
             "sessionKeepTime": "会话保持",
             "sessionKeepTimeHint": "单位秒，会话期间保持使用同一渠道，0 表示禁用",
+            "advanced": "高级配置",
             "items": "已选模型",
             "search": "搜索渠道或模型",
             "noMatchingModels": "未找到匹配的渠道或模型",
