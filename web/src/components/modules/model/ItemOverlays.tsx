@@ -133,13 +133,21 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
             </MorphingDialogTitle>
             <form onSubmit={handleSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 py-1">
-                    <FieldGroup className="gap-4">
-                        <label className="flex items-center justify-between text-sm">{pricing('source')}
-                            <select className="h-9 rounded-xl border bg-card px-3" value={source} onChange={e => setSource(e.target.value as typeof source)}>
-                                {(['manual', 'auto', 'free'] as const).map(mode => <option key={mode} value={mode}>{pricing(mode)}</option>)}
-                            </select>
-                        </label>
-                        {source === 'free' && <p className="text-sm text-muted-foreground">{pricing('freeHint')}</p>}
+                    <FieldGroup className="gap-3">
+                        <fieldset className="min-w-0">
+                            <legend className="sr-only">{pricing('source')}</legend>
+                            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1">
+                                {(['manual', 'auto', 'free'] as const).map(mode => (
+                                    <label key={mode} className="flex cursor-pointer">
+                                        <input type="radio" name={`${baseId}-source`} className="peer sr-only" checked={source === mode} onChange={() => setSource(mode)} />
+                                        <span className="flex min-h-10 w-full items-center justify-center rounded-xl px-1 text-center text-sm font-medium text-muted-foreground hover:text-foreground peer-checked:bg-card peer-checked:text-primary peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                                            {pricing(mode)}
+                                        </span>
+                                    </label>
+                                ))}
+                            </div>
+                        </fieldset>
+                        {source === 'free' && <p className="rounded-xl bg-muted/50 p-3 text-sm leading-relaxed">{pricing('freeHint')}</p>}
                         {source === 'auto' && !model.preset && <p className="text-xs text-muted-foreground">{pricing('noPreset')}</p>}
                         {source !== 'free' && <Currency rules={rules} change={setRules} usd={source === 'auto' ? model.preset : payload} />}
                         <fieldset disabled={source !== 'manual'} className={source === 'free' ? 'hidden' : 'grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4'}>

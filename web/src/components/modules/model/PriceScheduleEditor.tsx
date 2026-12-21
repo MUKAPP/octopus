@@ -299,8 +299,8 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                     <Plus className="size-3.5" />{t('add')}
                 </Button>
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">{t('hint')}</p>
             {value && <>
+                <p className="text-xs leading-relaxed text-muted-foreground">{t('hint')}</p>
                 <datalist id={id + '-zones'}>{zones.map(zone => <option key={zone} value={zone} />)}</datalist>
                 <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="grid min-w-0 gap-1">

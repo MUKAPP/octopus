@@ -11,8 +11,8 @@ export function Currency({ rules, change, usd }: { rules: PriceRules; change: (r
     const code = fx?.code ?? 'USD';
     return <div className="space-y-2 text-sm">
         <div className="grid grid-cols-2 items-end gap-3">
-            <label>{t('currency')}
-                <select className="block h-9 w-full rounded-xl border bg-card px-2" value={code} onChange={e => change({
+            <label className={fx ? undefined : 'col-span-2 grid grid-cols-2 items-center gap-3 font-medium'}>{t('currency')}
+                <select className="block h-9 w-full rounded-xl border bg-card px-2 font-normal" value={code} onChange={e => change({
                     ...rules, exchange: e.target.value === 'USD' ? undefined : { code: e.target.value, per_usd: 0 },
                 })}>
                     {codes.map(c => <option key={c}>{c}</option>)}

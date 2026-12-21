@@ -300,7 +300,7 @@
                     "priced": "僅收費",
                     "auto": "自動同步",
                     "manual": "手動定價",
-                    "free": "明確免費",
+                    "free": "免費",
                     "missing": "未定價",
                     "scheduled": "分時定價"
                 }
@@ -723,7 +723,7 @@
         "empty": "暫無模型價格，點擊上方建立按鈕新增",
         "auto": "自動同步",
         "manual": "手動定價",
-        "free": "明確免費",
+        "free": "免費",
         "missing": "未定價",
         "scheduled": "分時定價",
         "source": "基礎價來源",

@@ -1,9 +1,25 @@
+import type { ReactNode } from 'react';
+import { ChevronDown, Clock3, Layers, Network, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { useModelChannelList, rateKeys, type Rates, type PriceRules } from '@/api/model';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 
 const labels = ['input', 'output', 'cacheRead', 'cacheWrite'];
+
+function RuleSection({ title, icon: Icon, count, children }: {
+    title: string; icon: LucideIcon; count: number; children: ReactNode;
+}) {
+    return <details className="group/rule min-w-0" onInvalidCapture={event => { event.currentTarget.open = true; }}>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 font-medium hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            {title}
+            {count > 0 && <span className="rounded-full bg-primary/10 px-2 text-xs leading-5 tabular-nums text-primary">{count}</span>}
+            <ChevronDown aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground group-open/rule:rotate-180" />
+        </summary>
+        <div className="space-y-2 px-3 pb-3">{children}</div>
+    </details>;
+}
 
 function RateInputs({ value, change }: { value: Rates; change: (patch: Partial<Rates>) => void }) {
     const t = useTranslations('model.overlay');
@@ -24,25 +40,24 @@ export function Advanced({ value, change, base }: { value: PriceRules; change: (
     const tiers = value.tiers ?? [];
     const setTiers = (next: typeof tiers) => change({ ...value, tiers: next.length ? next : undefined });
     const seed = Object.fromEntries(rateKeys.map(key => [key, base[key]])) as Rates;
-    return <section className="space-y-3 border-t pt-3 text-sm">
-        <div className="flex items-center justify-between gap-2"><strong>{t('tiers')}</strong>
+    return <section className="min-w-0 divide-y rounded-2xl border text-sm">
+        <RuleSection title={t('tiers')} icon={Layers} count={tiers.length}>
+            <p className="text-xs text-muted-foreground">{t('tierHint')}</p>
+            {tiers.map((tier, i) => {
+                const update = (patch: Partial<typeof tier>) => setTiers(tiers.map((row, j) => i === j ? { ...row, ...patch } : row));
+                return <fieldset key={i} className="space-y-2 rounded-xl border p-3">
+                    <div className="flex items-end gap-2">
+                        <label className="flex-1 text-xs">{t('above')}
+                            <Input type="number" className="h-9 rounded-xl" required min={(tiers[i - 1]?.above || 0) + 1} max={Number.MAX_SAFE_INTEGER} step="1" value={tier.above || ''} onChange={e => update({ above: +e.target.value })} />
+                        </label>
+                        <Button variant="ghost" type="button" onClick={() => setTiers(tiers.filter((_, j) => i !== j))}>{t('card.delete')}</Button>
+                    </div>
+                    <RateInputs value={tier} change={update} />
+                </fieldset>;
+            })}
             <Button type="button" size="sm" variant="secondary" onClick={() => setTiers([...tiers, { ...seed, above: (tiers.at(-1)?.above ?? 0) + 200000 }])}>{t('addTier')}</Button>
-        </div>
-        {tiers.length > 0 && <p className="text-xs text-muted-foreground">{t('tierHint')}</p>}
-        {tiers.map((tier, i) => {
-            const update = (patch: Partial<typeof tier>) => setTiers(tiers.map((row, j) => i === j ? { ...row, ...patch } : row));
-            return <fieldset key={i} className="space-y-2 rounded-xl border p-3">
-                <div className="flex items-end gap-2">
-                    <label className="flex-1 text-xs">{t('above')}
-                        <Input type="number" className="h-9 rounded-xl" required min={(tiers[i - 1]?.above || 0) + 1} max={Number.MAX_SAFE_INTEGER} step="1" value={tier.above || ''} onChange={e => update({ above: +e.target.value })} />
-                    </label>
-                    <Button variant="ghost" type="button" onClick={() => setTiers(tiers.filter((_, j) => i !== j))}>{t('card.delete')}</Button>
-                </div>
-                <RateInputs value={tier} change={update} />
-            </fieldset>;
-        })}
-        <div className="space-y-2 border-t pt-3">
-            <strong>{t('channels')}</strong>
+        </RuleSection>
+        <RuleSection title={t('channels')} icon={Network} count={channels.length}>
             <p className="text-xs text-muted-foreground">{t('channelHint')}</p>
             <select className="h-9 w-full rounded-xl border bg-card px-2" aria-label={t('addChannel')} value="" onChange={e => setChannels([...channels, { ...seed, channel_id: +e.target.value }])}>
                 <option value="" disabled>{t('addChannel')}</option>
@@ -55,9 +70,8 @@ export function Advanced({ value, change, base }: { value: PriceRules; change: (
                 </div>
                 <RateInputs value={row} change={patch => setChannels(channels.map(c => c === row ? { ...c, ...patch } : c))} />
             </fieldset>)}
-        </div>
-        <div className="space-y-2 border-t pt-3">
-            <strong>{t('ttl')}</strong>
+        </RuleSection>
+        <RuleSection title={t('ttl')} icon={Clock3} count={[value.write_5m, value.write_1h].filter(rate => rate != null).length}>
             <p className="text-xs text-muted-foreground">{t('ttlHint')}</p>
             <div className="grid grid-cols-2 gap-2">
                 {(['write_5m', 'write_1h'] as const).map(key => <label className="text-xs" key={key}>{t(key)}
@@ -65,6 +79,6 @@ export function Advanced({ value, change, base }: { value: PriceRules; change: (
                         onChange={e => change({ ...value, [key]: e.target.value === '' ? undefined : e.target.valueAsNumber })} />
                 </label>)}
             </div>
-        </div>
+        </RuleSection>
     </section>;
 }
