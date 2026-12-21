@@ -84,7 +84,7 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                 <div role="alert" className="col-span-full flex min-h-32 flex-col items-center justify-center gap-3 rounded-3xl border border-destructive/30 bg-card p-4 text-center text-sm text-muted-foreground">
                     <p>{tHome('feedback.loadFailed')}</p>
-                    <InlineRetry onRetry={() => void todayQuery.refetch()} label={tHome('feedback.retry')} />
+                    <InlineRetry onRetry={() => void todayQuery.refetch()} isRetrying={todayQuery.isFetching} label={tHome('feedback.retry')} />
                 </div>
             </div>
         );
@@ -146,7 +146,7 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
             {todayQuery.isError && today && (
                 <div role="alert" className="col-span-full flex items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-muted-foreground">
                     <span>{tHome('feedback.loadFailed')}</span>
-                    <InlineRetry onRetry={() => void todayQuery.refetch()} label={tHome('feedback.retry')} className="shrink-0" />
+                    <InlineRetry onRetry={() => void todayQuery.refetch()} isRetrying={todayQuery.isFetching} label={tHome('feedback.retry')} className="shrink-0" />
                 </div>
             )}
 

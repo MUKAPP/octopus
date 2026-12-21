@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { Activity, ArrowRight, Loader2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import type { LogStreamStatus, RelayLog } from '@/api/endpoints/log';
@@ -6,6 +7,7 @@ import { formatDuration } from '@/components/modules/log/format';
 import { useLiveLogDuration } from '@/components/modules/log/use-live-duration';
 import { useNavStore } from '@/components/modules/navbar';
 import { Badge } from '@/components/ui/badge';
+import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 import { cn } from '@/lib/utils';
 import { formatHomeMoney } from './home-ops';
 
@@ -137,6 +139,7 @@ function RecentActivityRow({
 export function LiveActivityCard({ activeLogs, recentLogs, status }: LiveActivityCardProps) {
     const t = useTranslations('home.liveActivity');
     const { setActiveItem } = useNavStore();
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
     useEffect(() => {
@@ -188,19 +191,31 @@ export function LiveActivityCard({ activeLogs, recentLogs, status }: LiveActivit
             ) : (
                 <div className="scrollbar flex-1 max-h-[304px] min-h-[160px] space-y-1.5 overflow-y-auto">
                     {activeLogs.map((log) => (
-                        <ActiveActivityRow
+                        <motion.div
                             key={`active-${log.id}`}
-                            log={log}
-                            onOpenLogs={() => setActiveItem('log')}
-                        />
+                            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                            animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                            transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.2, ease: EASING.easeOutCubic }}
+                        >
+                            <ActiveActivityRow
+                                log={log}
+                                onOpenLogs={() => setActiveItem('log')}
+                            />
+                        </motion.div>
                     ))}
                     {visibleRecentLogs.map((log) => (
-                        <RecentActivityRow
+                        <motion.div
                             key={`recent-${log.id}`}
-                            log={log}
-                            nowSec={nowSec}
-                            onOpenLogs={() => setActiveItem('log')}
-                        />
+                            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                            animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                            transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.2, ease: EASING.easeOutCubic }}
+                        >
+                            <RecentActivityRow
+                                log={log}
+                                nowSec={nowSec}
+                                onOpenLogs={() => setActiveItem('log')}
+                            />
+                        </motion.div>
                     ))}
                 </div>
             )}

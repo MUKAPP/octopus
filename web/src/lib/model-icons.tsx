@@ -99,6 +99,25 @@ const MODEL_ICON_PATTERNS: ModelIconConfig[] = [
 
 const DEFAULT_CONFIG = { Icon: OpenAIIcon, className: 'brightness-0 dark:invert', color: '#10A37F' };
 
+const DARK_SAFE_BRAND_COLORS: Record<string, string> = {
+    '#000000': '#E5E7EB',
+    '#1A1A2E': '#A5B4FC',
+    '#1B1464': '#93C5FD',
+    '#39594D': '#8BD6A2',
+};
+
+const LIGHT_SAFE_BRAND_COLORS: Record<string, string> = {
+    '#FFFFFF': '#374151',
+    '#FFD21E': '#B45309',
+    '#F7D046': '#A16207',
+};
+
+/** 返回在当前主题下具备可读对比度的品牌前景色。 */
+export function getSafeBrandColor(color: string, theme: 'light' | 'dark'): string {
+    const key = color.toUpperCase();
+    return (theme === 'dark' ? DARK_SAFE_BRAND_COLORS[key] : LIGHT_SAFE_BRAND_COLORS[key]) ?? color;
+}
+
 export function getModelIcon(modelName: string): { Icon: IconComponent; className?: string; color: string } {
     const nameToMatch = modelName.includes('/') ? modelName.slice(modelName.indexOf('/') + 1) : modelName;
     const lowerName = nameToMatch.toLowerCase();

@@ -9,6 +9,7 @@ import Logo from '@/components/modules/logo';
 import { PageWrapper } from '@/components/common/PageWrapper';
 import { CopyIconButton } from '@/components/common/CopyButton';
 import { copyText } from '@/lib/clipboard';
+import { formatMoneyParts } from '@/lib/utils';
 import { useCallback } from 'react';
 import type { JSX } from 'react';
 import {
@@ -116,6 +117,10 @@ export function APIKeyDashboard() {
         else setLocale('zh_hans');
     };
 
+    const totalCostParts = formatMoneyParts(stats.total_cost);
+    const inputCostParts = formatMoneyParts(stats.input_cost);
+    const outputCostParts = formatMoneyParts(stats.output_cost);
+
     return (
         <div className="mx-auto max-w-6xl pt-(--safe-area-top) pb-(--safe-area-bottom) pl-[calc(0.75rem+var(--safe-area-left))] pr-[calc(0.75rem+var(--safe-area-right))] md:pl-[calc(1.5rem+var(--safe-area-left))] md:pr-[calc(1.5rem+var(--safe-area-right))]">
             {/* Header - Consistent with app.tsx */}
@@ -195,9 +200,10 @@ export function APIKeyDashboard() {
                             <div className="relative flex flex-col justify-center border-t bg-muted/30 p-6 md:border-l md:border-t-0 md:p-8">
                                 <Wallet aria-hidden="true" className="pointer-events-none absolute top-6 right-6 h-27 w-27 text-muted-foreground/10" />
                                 <div className="text-lg text-muted-foreground uppercase tracking-wider mb-2">{t('totalCost')}</div>
-                                <div className="text-6xl font-bold text-chart-1">
-                                    <AnimatedNumber value={stats.total_cost.formatted.value} />
-                                    <span className="text-lg font-normal text-muted-foreground ml-1">{stats.total_cost.formatted.unit}</span>
+                                <div className="text-4xl sm:text-6xl font-bold text-chart-1 tabular-nums">
+                                    {totalCostParts.prefix && <span className="text-2xl sm:text-3xl font-normal text-muted-foreground mr-0.5">{totalCostParts.prefix}</span>}
+                                    <AnimatedNumber value={totalCostParts.value} />
+                                    {totalCostParts.suffix && <span className="text-lg font-normal text-muted-foreground ml-1">{totalCostParts.suffix}</span>}
                                 </div>
                                 {maxCost > 0 && (
                                     <div className="mt-4">
@@ -284,16 +290,28 @@ export function APIKeyDashboard() {
                             <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
                                 <DollarSign className="w-5 h-5 text-chart-1" />
                                 <span className="font-semibold">{t('totalCost')}</span>
-                                <span className="text-2xl font-bold sm:ml-auto"><AnimatedNumber value={stats.total_cost.formatted.value} /><span className="ml-1 text-sm font-normal text-muted-foreground">{stats.total_cost.formatted.unit}</span></span>
+                                <span className="text-2xl font-bold tabular-nums sm:ml-auto">
+                                    {totalCostParts.prefix && <span className="mr-0.5 text-sm font-normal text-muted-foreground">{totalCostParts.prefix}</span>}
+                                    <AnimatedNumber value={totalCostParts.value} />
+                                    {totalCostParts.suffix && <span className="ml-1 text-sm font-normal text-muted-foreground">{totalCostParts.suffix}</span>}
+                                </span>
                             </div>
                             <div className="grid grid-cols-1 gap-4 border-t border-border/50 pt-4 sm:grid-cols-2">
                                 <div>
                                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1"><ArrowDownToLine className="w-3.5 h-3.5" />{t('inputCost')}</div>
-                                    <div className="text-lg font-semibold"><AnimatedNumber value={stats.input_cost.formatted.value} /><span className="text-xs font-normal text-muted-foreground ml-1">{stats.input_cost.formatted.unit}</span></div>
+                                    <div className="text-lg font-semibold tabular-nums">
+                                        {inputCostParts.prefix && <span className="mr-0.5 text-xs font-normal text-muted-foreground">{inputCostParts.prefix}</span>}
+                                        <AnimatedNumber value={inputCostParts.value} />
+                                        {inputCostParts.suffix && <span className="text-xs font-normal text-muted-foreground ml-1">{inputCostParts.suffix}</span>}
+                                    </div>
                                 </div>
                                 <div>
                                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1"><ArrowUpFromLine className="w-3.5 h-3.5" />{t('outputCost')}</div>
-                                    <div className="text-lg font-semibold"><AnimatedNumber value={stats.output_cost.formatted.value} /><span className="text-xs font-normal text-muted-foreground ml-1">{stats.output_cost.formatted.unit}</span></div>
+                                    <div className="text-lg font-semibold tabular-nums">
+                                        {outputCostParts.prefix && <span className="mr-0.5 text-xs font-normal text-muted-foreground">{outputCostParts.prefix}</span>}
+                                        <AnimatedNumber value={outputCostParts.value} />
+                                        {outputCostParts.suffix && <span className="text-xs font-normal text-muted-foreground ml-1">{outputCostParts.suffix}</span>}
+                                    </div>
                                 </div>
                             </div>
                         </div>

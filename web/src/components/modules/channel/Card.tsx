@@ -24,6 +24,7 @@ import {
 } from "@/components/animate-ui/components/animate/tooltip";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/common/Toast";
+import { formatMoneyParts } from "@/lib/utils";
 
 export function Card({
 	channel,
@@ -170,11 +171,17 @@ export function Card({
 									<DollarSign className="size-3.5 text-primary" />
 									{t("totalCost")}
 								</dt>
-								<dd className="text-sm font-semibold">
-									{stats.total_cost.formatted.value}
-									<span className="ml-1 text-xs text-muted-foreground">
-										{stats.total_cost.formatted.unit}
-									</span>
+								<dd className="text-sm font-semibold tabular-nums">
+									{(() => {
+										const parts = formatMoneyParts(stats.total_cost);
+										return (
+											<>
+												{parts.prefix && <span className="mr-0.5 text-xs text-muted-foreground">{parts.prefix}</span>}
+												{parts.value}
+												{parts.suffix && <span className="ml-0.5 text-xs text-muted-foreground">{parts.suffix}</span>}
+											</>
+										);
+									})()}
 								</dd>
 							</div>
 						</dl>
@@ -206,11 +213,17 @@ export function Card({
 										{t("totalCost")}
 									</dt>
 								</div>
-								<dd className="text-base">
-									{stats.total_cost.formatted.value}
-									<span className="ml-1 text-xs text-muted-foreground">
-										{stats.total_cost.formatted.unit}
-									</span>
+								<dd className="text-base tabular-nums">
+									{(() => {
+										const parts = formatMoneyParts(stats.total_cost);
+										return (
+											<>
+												{parts.prefix && <span className="mr-0.5 text-xs text-muted-foreground">{parts.prefix}</span>}
+												{parts.value}
+												{parts.suffix && <span className="ml-0.5 text-xs text-muted-foreground">{parts.suffix}</span>}
+											</>
+										);
+									})()}
 								</dd>
 							</div>
 						</dl>

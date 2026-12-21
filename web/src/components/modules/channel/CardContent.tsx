@@ -23,9 +23,8 @@ import { type StatsMetricsFormatted } from '@/api/stats';
 import { useLocale, useTranslations } from 'use-intl';
 import { Button } from '@/components/ui/button';
 import { ChannelForm, type ChannelFormData } from './Form';
-import { formatMoney } from '@/lib/utils';
+import { cn, formatMoney, formatMoneyParts, formatMoneyText } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
 
 import { toast } from '@/components/common/Toast';
 
@@ -244,9 +243,17 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                             <DollarSign className="size-4 text-chart-5" />
                                             {t('metrics.totalCost')}
                                         </dt>
-                                        <dd className="text-xl sm:text-2xl font-bold text-chart-5">
-                                            {stats.total_cost.formatted.value}
-                                            <span className="text-xs font-normal ml-1 text-muted-foreground">{stats.total_cost.formatted.unit}</span>
+                                        <dd className="text-xl sm:text-2xl font-bold tabular-nums text-chart-5">
+                                            {(() => {
+                                                const parts = formatMoneyParts(stats.total_cost);
+                                                return (
+                                                    <>
+                                                        {parts.prefix && <span className="mr-0.5 text-xs font-normal text-muted-foreground">{parts.prefix}</span>}
+                                                        {parts.value}
+                                                        {parts.suffix && <span className="ml-0.5 text-xs font-normal text-muted-foreground">{parts.suffix}</span>}
+                                                    </>
+                                                );
+                                            })()}
                                         </dd>
                                     </div>
                                 </dl>
@@ -325,9 +332,17 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                                 <div className="size-2 rounded-full bg-chart-2" />
                                                 {t('metrics.inputCost')}
                                             </dt>
-                                            <dd className="text-2xl font-bold text-card-foreground">
-                                                {stats.input_cost.formatted.value}
-                                                <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.input_cost.formatted.unit}</span>
+                                            <dd className="text-2xl font-bold tabular-nums text-card-foreground">
+                                                {(() => {
+                                                    const parts = formatMoneyParts(stats.input_cost);
+                                                    return (
+                                                        <>
+                                                            {parts.prefix && <span className="mr-0.5 text-sm font-normal text-muted-foreground">{parts.prefix}</span>}
+                                                            {parts.value}
+                                                            {parts.suffix && <span className="ml-0.5 text-sm font-normal text-muted-foreground">{parts.suffix}</span>}
+                                                        </>
+                                                    );
+                                                })()}
                                             </dd>
                                         </div>
 
@@ -336,9 +351,17 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                                 <div className="size-2 rounded-full bg-chart-5" />
                                                 {t('metrics.outputCost')}
                                             </dt>
-                                            <dd className="text-2xl font-bold text-card-foreground">
-                                                {stats.output_cost.formatted.value}
-                                                <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.output_cost.formatted.unit}</span>
+                                            <dd className="text-2xl font-bold tabular-nums text-card-foreground">
+                                                {(() => {
+                                                    const parts = formatMoneyParts(stats.output_cost);
+                                                    return (
+                                                        <>
+                                                            {parts.prefix && <span className="mr-0.5 text-sm font-normal text-muted-foreground">{parts.prefix}</span>}
+                                                            {parts.value}
+                                                            {parts.suffix && <span className="ml-0.5 text-sm font-normal text-muted-foreground">{parts.suffix}</span>}
+                                                        </>
+                                                    );
+                                                })()}
                                             </dd>
                                         </div>
                                     </dl>
@@ -426,9 +449,8 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                                         </Badge>
                                                     )}
 
-                                                    <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
-                                                        {formatMoney(key.total_cost).formatted.value}
-                                                        {formatMoney(key.total_cost).formatted.unit}
+                                                    <Badge variant="secondary" className="h-5 px-1.5 text-[10px] tabular-nums">
+                                                        {formatMoneyText(formatMoney(key.total_cost))}
                                                     </Badge>
                                                 </div>
                                             </div>

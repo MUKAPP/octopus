@@ -212,10 +212,10 @@ export function OpsInspectorCard() {
                                     <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
                                         <div
                                             className={cn(
-                                                'h-full rounded-full transition-all motion-reduce:transition-none',
+                                                'h-full w-full rounded-full transition-transform motion-reduce:transition-none',
                                                 item.severity === 'error' ? 'bg-destructive' : 'bg-amber-500',
                                             )}
-                                            style={{ width: `${barWidth}%` }}
+                                            style={{ transform: `translateX(-${100 - barWidth}%)` }}
                                         />
                                     </div>
                                     <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">

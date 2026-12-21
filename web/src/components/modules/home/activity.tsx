@@ -6,6 +6,7 @@ import { Fragment } from 'react';
 import { Loader2 } from 'lucide-react';
 import dayjs from 'dayjs';
 import { getOverlayScrollbarViewport } from '@/lib/overlay-scrollbars';
+import { formatMoneyText } from '@/lib/utils';
 import { InlineRetry } from '@/components/common/InlineRetry';
 
 interface StatsDailyData {
@@ -33,6 +34,7 @@ export function Activity() {
     const todayDate = todayQuery.data?.date;
     const hasData = statsDailyFormatted !== undefined && todayDate !== undefined;
     const isError = dailyQuery.isError || todayQuery.isError;
+    const isRetrying = dailyQuery.isFetching || todayQuery.isFetching;
     const isLoading = !isError && !hasData;
     const refetch = () => Promise.allSettled(
         [dailyQuery, todayQuery].filter((query) => query.isError).map((query) => query.refetch()),
@@ -160,7 +162,7 @@ export function Activity() {
             {isError && hasData && (
                 <div role="alert" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-muted-foreground">
                     <span>{tHome('feedback.loadFailed')}</span>
-                    <InlineRetry onRetry={() => void refetch()} label={tHome('feedback.retry')} className="shrink-0" />
+                    <InlineRetry onRetry={() => void refetch()} isRetrying={isRetrying} label={tHome('feedback.retry')} className="shrink-0" />
                 </div>
             )}
             <div
@@ -176,7 +178,7 @@ export function Activity() {
                 ) : isError && !hasData ? (
                     <div role="alert" className="flex h-[7.375rem] flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
                         <p>{tHome('feedback.loadFailed')}</p>
-                        <InlineRetry onRetry={() => void refetch()} label={tHome('feedback.retry')} />
+                        <InlineRetry onRetry={() => void refetch()} isRetrying={isRetrying} label={tHome('feedback.retry')} />
                     </div>
                 ) : (
                     <div className="ml-auto w-fit">
@@ -200,6 +202,7 @@ export function Activity() {
                                     aria-pressed={isPinned}
                                     className="activity-heatmap-cell group relative flex h-full w-full items-center justify-center rounded-sm p-0 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                     onMouseEnter={(event) => {
+                                        if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
                                         if (!pinnedDateStr) showTooltip(day, event.currentTarget);
                                     }}
                                     onMouseLeave={() => {
@@ -238,9 +241,14 @@ export function Activity() {
             </div>
             {tooltip && typeof document !== 'undefined' && createPortal(
                 (() => {
-                    const isLeft = tooltip.x < 200;
-                    const isRight = tooltip.x > window.innerWidth - 200;
+                    const viewportW = window.innerWidth;
+                    const isNarrow = viewportW < 400;
+                    const isLeft = !isNarrow && tooltip.x < 200;
+                    const isRight = !isNarrow && tooltip.x > viewportW - 200;
                     const isTop = tooltip.y < window.innerHeight / 2;
+                    const clampedX = isNarrow
+                        ? Math.min(Math.max(tooltip.x, 108), Math.max(108, viewportW - 108))
+                        : tooltip.x;
                     const tooltipDate = dayjs(tooltip.day.dateStr, 'YYYYMMDD');
                     const tooltipDateLabel = tooltipDate.isValid() ? tooltipDate.format('YYYY-MM-DD') : tooltip.day.dateStr;
 
@@ -259,26 +267,26 @@ export function Activity() {
 
                     return (
                         <div
-                            className={`fixed z-50 w-fit min-w-max text-sm bg-background text-foreground border rounded-3xl p-3 transition-opacity duration-200 motion-reduce:transition-none pointer-events-none ${tooltip.visible ? 'opacity-100' : 'opacity-0'}`}
+                            className={`fixed z-[80] w-fit min-w-max rounded-xl border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md transition-opacity duration-200 motion-reduce:transition-none pointer-events-none ${tooltip.visible ? 'opacity-100' : 'opacity-0'}`}
                             style={{
-                                left: tooltip.x,
+                                left: clampedX,
                                 top: tooltip.y,
                                 transform
                             }}
                         >
                             <div className="space-y-2">
-                                <p className="font-semibold text-foreground">{tooltipDateLabel}</p>
+                                <p className="font-semibold text-popover-foreground">{tooltipDateLabel}</p>
                                 {tooltip.day.formatted ? (
                                     <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 items-center text-muted-foreground">
                                         {[
-                                            { labelKey: 'requestCount', ...tooltip.day.formatted.request_count },
-                                            { labelKey: 'waitTime', ...tooltip.day.formatted.wait_time },
-                                            { labelKey: 'totalToken', ...tooltip.day.formatted.total_token },
-                                            { labelKey: 'totalCost', ...tooltip.day.formatted.total_cost },
+                                            { labelKey: 'requestCount', text: `${tooltip.day.formatted.request_count.formatted.value}${tooltip.day.formatted.request_count.formatted.unit}` },
+                                            { labelKey: 'waitTime', text: `${tooltip.day.formatted.wait_time.formatted.value}${tooltip.day.formatted.wait_time.formatted.unit}` },
+                                            { labelKey: 'totalToken', text: `${tooltip.day.formatted.total_token.formatted.value}${tooltip.day.formatted.total_token.formatted.unit}` },
+                                            { labelKey: 'totalCost', text: formatMoneyText(tooltip.day.formatted.total_cost) },
                                         ].map((item, index) => (
                                             <Fragment key={index}>
                                                 <span className="wrap-break-word">{t(item.labelKey)}</span>
-                                                <span className="text-foreground font-medium text-right">{item.formatted.value}{item.formatted.unit}</span>
+                                                <span className="text-popover-foreground font-medium text-right tabular-nums">{item.text}</span>
                                             </Fragment>
                                         ))}
                                     </div>

@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { AnimatedNumber } from '@/components/common/AnimatedNumber';
 import { DURATION, EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
+import { formatMoneyParts } from '@/lib/utils';
 import type { AnalyticsResponseFormatted } from '@/api/endpoints/analytics';
 import { InlineRetry } from '@/components/common/InlineRetry';
 
@@ -31,7 +32,7 @@ export function SummaryCards({ query }: SummaryCardsProps) {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
                 <div role="alert" className="col-span-full flex min-h-40 flex-col items-center justify-center gap-3 rounded-3xl border border-destructive/30 bg-card p-4 text-center text-sm text-muted-foreground">
                     <p>{tFeedback('loadFailed')}</p>
-                    <InlineRetry onRetry={() => void query.refetch()} label={tFeedback('retry')} />
+                    <InlineRetry onRetry={() => void query.refetch()} isRetrying={query.isFetching} label={tFeedback('retry')} />
                 </div>
             </div>
         );
@@ -39,12 +40,14 @@ export function SummaryCards({ query }: SummaryCardsProps) {
 
     const summary = query.data?.summary;
 
+    const costParts = summary ? formatMoneyParts(summary.total_cost) : null;
     const cards = [
         {
             title: t('requests'),
             icon: MessageSquare,
             color: 'text-primary',
             bgColor: 'bg-primary/10',
+            prefix: '',
             value: summary?.request_count.formatted.value,
             unit: summary?.request_count.formatted.unit,
         },
@@ -53,6 +56,7 @@ export function SummaryCards({ query }: SummaryCardsProps) {
             icon: Bot,
             color: 'text-primary',
             bgColor: 'bg-chart-1/10',
+            prefix: '',
             value: summary?.total_token.formatted.value,
             unit: summary?.total_token.formatted.unit,
         },
@@ -61,14 +65,16 @@ export function SummaryCards({ query }: SummaryCardsProps) {
             icon: DollarSign,
             color: 'text-primary',
             bgColor: 'bg-chart-2/10',
-            value: summary?.total_cost.formatted.value,
-            unit: summary?.total_cost.formatted.unit,
+            prefix: costParts?.prefix ?? '',
+            value: costParts?.value,
+            unit: costParts?.suffix,
         },
         {
             title: t('successRate'),
             icon: Gauge,
             color: 'text-primary',
             bgColor: 'bg-chart-3/10',
+            prefix: '',
             value: summary?.success_rate.formatted,
             unit: undefined,
         },
@@ -79,7 +85,7 @@ export function SummaryCards({ query }: SummaryCardsProps) {
             {query.isError && (
                 <div role="alert" className="col-span-full flex items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-muted-foreground">
                     <span>{tFeedback('loadFailed')}</span>
-                    <InlineRetry onRetry={() => void query.refetch()} label={tFeedback('retry')} className="shrink-0" />
+                    <InlineRetry onRetry={() => void query.refetch()} isRetrying={query.isFetching} label={tFeedback('retry')} className="shrink-0" />
                 </div>
             )}
             {cards.map((card, index) => (
@@ -101,6 +107,7 @@ export function SummaryCards({ query }: SummaryCardsProps) {
                         <span className="truncate text-xs text-muted-foreground">{card.title}</span>
                         <div className="flex flex-wrap items-baseline gap-x-1">
                             <span className="text-lg font-medium tabular-nums sm:text-xl">
+                                {card.prefix && <span className="mr-0.5 text-sm text-muted-foreground">{card.prefix}</span>}
                                 {card.value === undefined ? ( '—'
                                 ) : card.unit === undefined ? (
                                     card.value

@@ -10,8 +10,7 @@ import { Tabs, TabsContent, TabsContents, TabsList, TabsTrigger } from '@/compon
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
-import { formatCount, formatMoney, formatTime } from '@/lib/utils';
-import { cn } from '@/lib/utils';
+import { cn, formatCount, formatMoney, formatMoneyText, formatTime } from '@/lib/utils';
 
 interface Props { query: UseQueryResult<AnalyticsResponseFormatted> }
 type View = 'efficiency' | 'performance' | 'reliability' | 'traffic' | 'features';
@@ -25,9 +24,9 @@ const VIEW_ICONS: Record<View, typeof Gauge> = {
     traffic: Waves,
     features: Gauge,
 };
-const display = (value: FormattedValue) => value.formatted.value + value.formatted.unit;
+const display = (value: FormattedValue) => value.formatted.unit.includes('$') ? formatMoneyText(value) : value.formatted.value + value.formatted.unit;
 const count = (value: number | null) => value === null ? '—' : display(formatCount(value));
-const money = (value: number | null) => value === null ? '—' : value > 0 && value < 0.01 ? value.toPrecision(3) + '$' : display(formatMoney(value));
+const money = (value: number | null) => value === null ? '—' : value > 0 && value < 0.01 ? '$' + value.toPrecision(3) : formatMoneyText(formatMoney(value));
 const duration = (value: number | null) => value === null ? '—' : display(formatTime(value));
 const ratio = (part: number, total: number) => total > 0 ? (part / total * 100).toFixed(1) + '%' : '—';
 
@@ -131,14 +130,13 @@ export function AnalysisDetails({ query }: Props) {
                             })}
                         </TabsList>
                     </div>
-                    {(coverage.legacy_request_count > 0 || coverage.summary_source === 'request_metadata' || query.isError) && (
+                    {(coverage.legacy_request_count > 0 || coverage.summary_source === 'request_metadata') && (
                         <div role="note" className="space-y-1 rounded-2xl border border-border/70 bg-muted/20 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
                             {coverage.legacy_request_count > 0 && <p>{t('legacy', { count: coverage.legacy_request_count })}</p>}
                             {coverage.summary_source === 'request_metadata' && <p className="font-medium text-foreground">{t('metadataSource')}</p>}
                         </div>
                     )}
                 </div>
-                {query.isError && <p role="alert" className="text-sm text-destructive">{t('stale')}</p>}
 
                 <TabsContents>
                     <TabsContent value="efficiency">
@@ -193,20 +191,27 @@ export function AnalysisDetails({ query }: Props) {
                         <dl className="grid grid-cols-2 gap-2.5"><Metric label={t('peakRpm')} value={count(details.peaks.rpm)} hint={timeLabel(details.peaks.rpm_at)} /><Metric label={t('peakTpm')} value={count(details.peaks.tpm)} hint={timeLabel(details.peaks.tpm_at)} /></dl>
                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><h4 className="text-sm font-medium">{t('hourly')}</h4><Select value={trafficMetric} onValueChange={(value) => setTrafficMetric(value as typeof trafficMetric)}><SelectTrigger aria-label={t('trafficMetric')} size="sm" className="w-32"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="requests">{t('requests')}</SelectItem><SelectItem value="cost">{t('cost')}</SelectItem></SelectContent></Select></div>
                         {hourly.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{t('noSamples')}</p> : <div className="mt-3 rounded-2xl border border-border/70 bg-background/80 p-3"><ChartContainer config={{ value: { label: t(trafficMetric) } }} className="h-56 w-full">
-                            <BarChart accessibilityLayer data={hourly} margin={{ right: 12 }}><CartesianGrid vertical={false} strokeDasharray="3 3" /><XAxis dataKey="hour" tickLine={false} axisLine={false} minTickGap={36} tickFormatter={(value: string) => value.slice(5, 16).replace('T', ' ')} /><YAxis width={64} tickLine={false} axisLine={false} tickFormatter={(value: number) => trafficMetric === 'cost' ? money(value) : count(value)} /><ChartTooltip content={<ChartTooltipContent labelFormatter={(value) => timeLabel(String(value))} />} /><Bar dataKey="value" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={56} isAnimationActive={!shouldReduceMotion} animationDuration={DURATION.panel * 1000} animationEasing="ease-in-out" /></BarChart>
+                            <BarChart accessibilityLayer data={hourly} margin={{ right: 12 }}><CartesianGrid vertical={false} strokeDasharray="3 3" /><XAxis dataKey="hour" tickLine={false} axisLine={false} minTickGap={36} tickFormatter={(value: string) => value.slice(5, 16).replace('T', ' ')} /><YAxis width={64} tickLine={false} axisLine={false} tickFormatter={(value: number) => trafficMetric === 'cost' ? money(value) : count(value)} /><ChartTooltip content={<ChartTooltipContent labelFormatter={(value) => timeLabel(String(value))} formatter={(value) => <div className="flex w-full items-center justify-between gap-4"><span className="text-muted-foreground">{t(trafficMetric)}</span><span className="font-mono font-medium tabular-nums text-foreground">{trafficMetric === 'cost' ? money(Number(value)) : count(Number(value))}</span></div>} />} /><Bar dataKey="value" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={56} isAnimationActive={!shouldReduceMotion} animationDuration={DURATION.panel * 1000} animationEasing="ease-in-out" /></BarChart>
                         </ChartContainer></div>}
                         <h4 className="mt-4 text-sm font-medium">{t('hourHeatmap')}</h4>
-                        <div className="mt-2 grid grid-cols-6 gap-1.5 sm:grid-cols-8 lg:grid-cols-12">{hourLabels.map((point) => (
-                            <div
-                                key={point.hour}
-                                title={t('hourValue', { hour: point.hour, count: point.requests })}
-                                className="rounded-xl border border-border/60 bg-background/80 px-1.5 py-2 text-center text-[11px] tabular-nums"
-                                style={{ backgroundColor: peakHour > 0 && point.requests > 0 ? `color-mix(in oklch, var(--primary) ${Math.round(point.requests / peakHour * 60) + 8}%, var(--background))` : undefined }}
-                            >
-                                <span className="text-muted-foreground">{String(point.hour).padStart(2, '0')}</span>
-                                <span className="mt-0.5 block font-semibold">{coverage.sample_count > 0 ? point.requests : '—'}</span>
-                            </div>
-                        ))}</div>
+                        <div className="mt-2 grid grid-cols-6 gap-1.5 sm:grid-cols-8 lg:grid-cols-12">{hourLabels.map((point) => {
+                            const intensity = peakHour > 0 && point.requests > 0 ? point.requests / peakHour : 0;
+                            const highLoad = intensity >= 0.45;
+                            return (
+                                <div
+                                    key={point.hour}
+                                    title={t('hourValue', { hour: point.hour, count: point.requests })}
+                                    className={cn(
+                                        'rounded-xl border border-border/60 bg-background/80 px-1.5 py-2 text-center text-[11px] tabular-nums',
+                                        highLoad && 'border-primary/40 text-primary-foreground',
+                                    )}
+                                    style={{ backgroundColor: intensity > 0 ? `color-mix(in oklch, var(--primary) ${Math.round(intensity * 60) + 8}%, var(--background))` : undefined }}
+                                >
+                                    <span className={highLoad ? 'text-primary-foreground/80' : 'text-muted-foreground'}>{String(point.hour).padStart(2, '0')}</span>
+                                    <span className="mt-0.5 block font-semibold">{coverage.sample_count > 0 ? point.requests : '—'}</span>
+                                </div>
+                            );
+                        })}</div>
                         <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t('trafficNote')}</p>
                     </TabsContent>
 

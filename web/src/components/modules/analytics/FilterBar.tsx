@@ -194,14 +194,14 @@ export function FilterBar({ query }: FilterBarProps) {
         <div className="rounded-3xl border border-border bg-card p-3 text-card-foreground sm:p-4">
             {/* 主筛选：日期分段 + 关键维度 */}
             <div className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1 rounded-2xl bg-muted/40 p-1">
+                <div className="flex max-w-full flex-wrap items-center gap-2">
+                    <div className="scrollbar flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl bg-muted/40 p-1">
                         <Highlight
                             controlledItems
                             value={period}
                             click={false}
-                            transition={shouldReduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 200, damping: 25 }}
-                            className="absolute inset-0 z-0 rounded-xl bg-card shadow-sm"
+                            transition={shouldReduceMotion ? { duration: 0.12 } : { type: 'spring', stiffness: 200, damping: 25 }}
+                            className="absolute inset-0 z-0 rounded-xl bg-card shadow-sm dark:bg-accent"
                         >
                             {presetButtons.map((preset) => (
                                 <HighlightItem key={preset.value} value={preset.value}>
@@ -210,9 +210,9 @@ export function FilterBar({ query }: FilterBarProps) {
                                         onClick={() => selectPreset(preset.value)}
                                         aria-pressed={period === preset.value}
                                         className={cn(
-                                            'rounded-xl px-2.5 py-1.5 text-sm transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                            'rounded-xl px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                             period === preset.value
-                                                ? 'font-medium text-foreground'
+                                                ? 'font-medium text-foreground dark:text-accent-foreground'
                                                 : 'text-muted-foreground hover:text-foreground'
                                         )}
                                     >
@@ -229,13 +229,13 @@ export function FilterBar({ query }: FilterBarProps) {
                                             aria-pressed={period === 'custom'}
                                             aria-label={t('filter.date')}
                                             className={cn(
-                                                'flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                                'flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                                 period === 'custom'
-                                                    ? 'font-medium text-foreground'
+                                                    ? 'font-medium text-foreground dark:text-accent-foreground'
                                                     : 'text-muted-foreground hover:text-foreground'
                                             )}
                                         >
-                                            <CalendarDays className="size-4" />
+                                            <CalendarDays className="size-4" aria-hidden="true" />
                                             <span className="max-w-40 truncate">{customLabel}</span>
                                         </button>
                                     </PopoverTrigger>
@@ -244,7 +244,7 @@ export function FilterBar({ query }: FilterBarProps) {
                                     align="start"
                                     side="bottom"
                                     sideOffset={8}
-                                    className="w-fit overflow-hidden rounded-2xl border border-border/60 bg-card p-0 shadow-xl"
+                                    className="w-fit overflow-hidden border-border/60 p-0 shadow-xl"
                                 >
                                     <Calendar
                                         mode="range"
@@ -385,10 +385,10 @@ export function FilterBar({ query }: FilterBarProps) {
                             type="button"
                             onClick={() => setAdvancedOpen((value) => !value)}
                             aria-expanded={advancedOpen}
-                            className={cn( 'flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            className={cn( 'flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-sm transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                 advancedOpen || advancedCount > 0
                                     ? 'border-primary/30 bg-primary/10 text-foreground'
-                                    : 'border-border bg-muted/20 text-muted-foreground hover:bg-muted/30 hover:text-foreground'
+                                    : 'border-input bg-transparent dark:bg-background/50 text-muted-foreground hover:bg-muted/30 hover:text-foreground'
                             )}
                         >
                             <SlidersHorizontal className="size-4" />
@@ -422,7 +422,12 @@ export function FilterBar({ query }: FilterBarProps) {
             {dimensionsFailed && (
                 <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-muted-foreground">
                     <span>{t('filter.dimensionLoadFailed')}</span>
-                    <InlineRetry onRetry={() => void dimensionsQuery.refetch()} label={t('filter.dimensionRetry')} className="shrink-0" />
+                    <InlineRetry
+                        onRetry={() => void dimensionsQuery.refetch()}
+                        isRetrying={dimensionsQuery.isFetching}
+                        label={t('filter.dimensionRetry')}
+                        className="shrink-0"
+                    />
                 </div>
             )}
 

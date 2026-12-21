@@ -4,7 +4,7 @@ import { DURATION } from '@/lib/animations/fluid-transitions';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { useTranslations } from 'use-intl';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
-import { formatCount, formatMoney, formatTime } from '@/lib/utils';
+import { formatCount, formatMoney, formatMoneyText, formatTime } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, TrendingUp } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -34,26 +34,26 @@ export function TrendChart({ query }: TrendChartProps) {
     const config = { value: { label: t(`metricType.${chartMetric}`) } };
     const formatValue = (value: number) => {
         if (chartMetric === 'cacheRatio' || chartMetric === 'success') return `${value.toFixed(1)}%`;
-        // 极小成本用有效数字，避免纵轴出现一排相同的 0.00$
-        if (chartMetric === 'cost' && value > 0 && value < 0.01) return `${value.toPrecision(2)}$`;
-        const formatted = chartMetric === 'cost' ? formatMoney(value) : chartMetric === 'latency' ? formatTime(value) : formatCount(value);
+        // 极小成本用有效数字，避免纵轴出现一排相同的 $0.00
+        if (chartMetric === 'cost' && value > 0 && value < 0.01) return `$${value.toPrecision(2)}`;
+        if (chartMetric === 'cost') return formatMoneyText(formatMoney(value));
+        const formatted = chartMetric === 'latency' ? formatTime(value) : formatCount(value);
         return `${formatted.formatted.value}${formatted.formatted.unit}`;
     };
 
     if (query.isLoading && !data) {
-        return <div className="flex h-64 items-center justify-center rounded-3xl border border-border bg-card"><Loader2 className="size-8 animate-spin" role="status" aria-label={tFeedback('loading')} /></div>;
+        return <div className="flex h-64 items-center justify-center rounded-3xl border border-border bg-card text-muted-foreground"><Loader2 className="size-8 animate-spin motion-reduce:animate-none" role="status" aria-label={tFeedback('loading')} /></div>;
     }
     if (query.isError && !data) {
         return (
             <div role="alert" className="flex h-64 flex-col items-center justify-center gap-3 rounded-3xl border border-destructive/30 bg-card p-4 text-center text-sm text-muted-foreground">
                 <p>{tFeedback('loadFailed')}</p>
-                <InlineRetry onRetry={() => void query.refetch()} label={tFeedback('retry')} />
+                <InlineRetry onRetry={() => void query.refetch()} isRetrying={query.isFetching} label={tFeedback('retry')} />
             </div>
         );
     }
     return (
         <section className="rounded-3xl border border-border bg-card pt-4 pb-2 text-card-foreground">
-            {query.isError && data && <p role="alert" className="px-4 pb-2 text-sm text-destructive">{tFeedback('loadFailed')}</p>}
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-3">
                 <div className="flex items-center gap-2">
                     <h3 className="text-base font-semibold">{t('title')}</h3>

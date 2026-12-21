@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { analyticsEntityKey, type AnalyticsMetricsFormatted, type AnalyticsResponseFormatted } from '@/api/endpoints/analytics';
 import { useAnalyticsViewStore, type AnalyticsBreakdownTab, type AnalyticsSortMetric } from './store';
-import { cn } from '@/lib/utils';
+import { cn, formatMoneyParts } from '@/lib/utils';
 import { InlineRetry } from '@/components/common/InlineRetry';
 import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 
@@ -146,12 +146,24 @@ export function BreakdownTable({ query }: BreakdownTableProps) {
         );
     };
 
-    const renderMetric = (metric: FormattedMetric) => (
-        <span className="tabular-nums">
-            {metric.formatted.value}
-            <span className="ml-0.5 text-xs text-muted-foreground">{metric.formatted.unit}</span>
-        </span>
-    );
+    const renderMetric = (metric: FormattedMetric) => {
+        if (metric.formatted.unit.includes('$')) {
+            const parts = formatMoneyParts(metric);
+            return (
+                <span className="tabular-nums">
+                    {parts.prefix && <span className="mr-0.5 text-xs text-muted-foreground">{parts.prefix}</span>}
+                    {parts.value}
+                    {parts.suffix && <span className="ml-0.5 text-xs text-muted-foreground">{parts.suffix}</span>}
+                </span>
+            );
+        }
+        return (
+            <span className="tabular-nums">
+                {metric.formatted.value}
+                <span className="ml-0.5 text-xs text-muted-foreground">{metric.formatted.unit}</span>
+            </span>
+        );
+    };
 
     const getDetailMetrics = (row: BreakdownRow) => {
         const totalCost = data?.summary.total_cost.raw ?? 0;
@@ -179,7 +191,7 @@ export function BreakdownTable({ query }: BreakdownTableProps) {
             return (
                 <div role="alert" className="flex flex-col items-center justify-center gap-3 py-8 text-sm text-muted-foreground">
                     <p>{tFeedback('loadFailed')}</p>
-                    <InlineRetry onRetry={() => void query.refetch()} label={tFeedback('retry')} />
+                    <InlineRetry onRetry={() => void query.refetch()} isRetrying={query.isFetching} label={tFeedback('retry')} />
                 </div>
             );
         }
@@ -383,11 +395,13 @@ export function BreakdownTable({ query }: BreakdownTableProps) {
         <div className="rounded-3xl bg-card text-card-foreground border-border border p-4">
             <Tabs value={breakdownTab} onValueChange={(value) => setBreakdownTab(value as AnalyticsBreakdownTab)}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <TabsList>
-                        {(Object.keys(tabLabels) as AnalyticsBreakdownTab[]).map((tab) => (
-                            <TabsTrigger key={tab} value={tab}>{tabLabels[tab]}</TabsTrigger>
-                        ))}
-                    </TabsList>
+                    <div className="scrollbar max-w-full overflow-x-auto pb-0.5">
+                        <TabsList>
+                            {(Object.keys(tabLabels) as AnalyticsBreakdownTab[]).map((tab) => (
+                                <TabsTrigger key={tab} value={tab}>{tabLabels[tab]}</TabsTrigger>
+                            ))}
+                        </TabsList>
+                    </div>
                     <div className="ml-auto flex items-center gap-2">
                         <Select value={sortMetric} onValueChange={(value) => setSortMetric(value as AnalyticsSortMetric)}>
                             <SelectTrigger aria-label={sortOptions.find((option) => option.value === sortMetric)?.label} size="sm" className="min-w-36">
@@ -401,12 +415,6 @@ export function BreakdownTable({ query }: BreakdownTableProps) {
                         </Select>
                     </div>
                 </div>
-                {query.isError && data && (
-                    <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-muted-foreground">
-                        <span>{tFeedback('loadFailed')}</span>
-                        <InlineRetry onRetry={() => void query.refetch()} label={tFeedback('retry')} className="shrink-0" />
-                    </div>
-                )}
                 <TabsContents>
                     <TabsContent value="model">
                         {renderList()}

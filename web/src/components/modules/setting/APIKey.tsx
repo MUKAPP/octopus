@@ -25,7 +25,7 @@ import {
 } from '@/api/apikey';
 import { useGroupList } from '@/api/group';
 import { useStatsAPIKey } from '@/api/stats';
-import { cn } from '@/lib/utils';
+import { cn, formatMoneyText } from '@/lib/utils';
 import { toast } from '@/components/common/Toast';
 import { CopyIconButton } from '@/components/common/CopyButton';
 import { InlineRetry } from '@/components/common/InlineRetry';
@@ -589,15 +589,13 @@ function APIKeyStatsCard({
                     <div className="rounded-lg bg-muted/40 p-3">
                         <div className="text-xs text-muted-foreground">{t('apiKey.stats.inputCost')}</div>
                         <div className="font-medium tabular-nums">
-                            {stats.input_cost.formatted.value}
-                            {stats.input_cost.formatted.unit}
+                            {formatMoneyText(stats.input_cost)}
                         </div>
                     </div>
                     <div className="rounded-lg bg-muted/40 p-3">
                         <div className="text-xs text-muted-foreground">{t('apiKey.stats.outputCost')}</div>
                         <div className="font-medium tabular-nums">
-                            {stats.output_cost.formatted.value}
-                            {stats.output_cost.formatted.unit}
+                            {formatMoneyText(stats.output_cost)}
                         </div>
                     </div>
                     <div className="rounded-lg bg-muted/40 p-3">

@@ -3,7 +3,8 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown, Code2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { type RelayLog, type ChannelAttempt, useLogDetailStream, useLogRequestBody, useLogResponseBody, useStopAttempt } from '@/api/endpoints/log';
-import { getModelIcon } from '@/lib/model-icons';
+import { getModelIcon, getSafeBrandColor } from '@/lib/model-icons';
+import { useTheme } from '@/provider/theme';
 import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 import { formatDuration } from './format';
 import { useLiveLogDuration } from './use-live-duration';
@@ -1059,11 +1060,13 @@ function LegacyResponseBody({ log }: { log: RelayLog }) {
 export function LogCard({ log }: { log: RelayLog }) {
     const t = useTranslations('log.card');
     const locale = useLocale();
+    const { resolvedTheme } = useTheme();
     const liveDuration = useLiveLogDuration(log);
-    const { Icon: ModelIcon, className: iconClassName, color: brandColor } = useMemo(
+    const { Icon: ModelIcon, className: iconClassName, color: rawBrandColor } = useMemo(
         () => getModelIcon(log.actual_model_name),
         [log.actual_model_name]
     );
+    const brandColor = getSafeBrandColor(rawBrandColor, resolvedTheme);
 
     const requestAPIKeyName = useMemo(() => log.request_api_key_name?.trim() ?? '', [log.request_api_key_name]);
     const statusT = useTranslations('log.status');

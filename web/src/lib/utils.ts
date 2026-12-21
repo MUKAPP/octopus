@@ -54,6 +54,25 @@ export function formatMoney(num: number | undefined): { raw: number, formatted: 
   }
 }
 
+/** 将格式化后的金额拆分为前缀 $、数字与量级后缀，统一全站货币展示。 */
+export function formatMoneyParts(metric: { formatted: { value: string, unit: string } }): {
+  prefix: string
+  value: string
+  suffix: string
+} {
+  const unit = metric.formatted.unit
+  if (unit.includes('$')) {
+    return { prefix: '$', value: metric.formatted.value, suffix: unit.replace('$', '') }
+  }
+  return { prefix: '', value: metric.formatted.value, suffix: unit }
+}
+
+/** 输出前缀 $ 的金额字符串（例如 `$0.00`、`$1.23K`）。 */
+export function formatMoneyText(metric: { formatted: { value: string, unit: string } }): string {
+  const parts = formatMoneyParts(metric)
+  return `${parts.prefix}${parts.value}${parts.suffix}`
+}
+
 /** 耗时：整毫秒直接显示整数，秒/分钟/小时保留两位。 */
 export function formatTime(ms: number | undefined): { raw: number, formatted: { value: string, unit: string } } {
   return {
