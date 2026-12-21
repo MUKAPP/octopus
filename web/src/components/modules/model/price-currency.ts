@@ -1,13 +1,19 @@
 import type { LLMInfo, Rates } from '@/api/model';
 
+// Keep converted prices at a stable precision so decimal division/multiplication
+// does not turn a user-entered integer such as 1 into 0.9999999999 on reload.
+function convertAmount(amount: number, factor: number): number {
+    return Number((amount * factor).toPrecision(12));
+}
+
 // Only monetary fields change units. Never scale thresholds, IDs or multipliers.
 export function scaleRates<T extends Rates>(row: T, factor: number): T {
     return {
         ...row,
-        input: row.input * factor,
-        output: row.output * factor,
-        cache_read: row.cache_read * factor,
-        cache_write: row.cache_write * factor,
+        input: convertAmount(row.input, factor),
+        output: convertAmount(row.output, factor),
+        cache_read: convertAmount(row.cache_read, factor),
+        cache_write: convertAmount(row.cache_write, factor),
     };
 }
 
@@ -23,8 +29,8 @@ export function convertPrices(model: LLMInfo, factor: number): LLMInfo {
             ...rules,
             tiers: rules.tiers?.map(r => scaleRates(r, factor)),
             channels: rules.channels?.map(r => scaleRates(r, factor)),
-            write_5m: rules.write_5m === undefined ? undefined : rules.write_5m * factor,
-            write_1h: rules.write_1h === undefined ? undefined : rules.write_1h * factor,
+            write_5m: rules.write_5m === undefined ? undefined : convertAmount(rules.write_5m, factor),
+            write_1h: rules.write_1h === undefined ? undefined : convertAmount(rules.write_1h, factor),
         },
     };
 }
