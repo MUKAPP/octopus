@@ -5,15 +5,18 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
 import { toast } from '@/components/common/Toast';
+import { InlineRetry } from '@/components/common/InlineRetry';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 
 export function SettingCircuitBreaker() {
     const t = useTranslations('setting');
+    const tCommon = useTranslations('common');
     const thresholdId = useId();
     const cooldownId = useId();
     const maxCooldownId = useId();
-    const { data: settings } = useSettingList();
+    const { data: settings, isError, isFetching, refetch } = useSettingList();
     const setSetting = useSetSetting();
+    const settingsReady = !!settings;
 
     const [enabled, setEnabled] = useState(true);
     const [threshold, setThreshold] = useState('');
@@ -110,12 +113,19 @@ export function SettingCircuitBreaker() {
             </h2>
 
 
+            {isError && (
+                <div role="alert" className="flex items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground">
+                    <span>{t('loadFailed')}</span>
+                    <InlineRetry label={tCommon('listRetry')} onRetry={() => refetch()} isRetrying={isFetching} className="shrink-0" />
+                </div>
+            )}
+
             <div className="flex items-center justify-between gap-4">
                 <div className="text-sm font-medium">{t('circuitBreaker.enabled.label')}</div>
                 <Switch
                     checked={enabled}
                     onCheckedChange={handleEnabledChange}
-                    disabled={setSetting.isPending}
+                    disabled={!settingsReady || setSetting.isPending}
                     aria-label={t('circuitBreaker.enabled.label')}
                 />
             </div>
@@ -135,7 +145,7 @@ export function SettingCircuitBreaker() {
                     min={1}
                     step={1}
                     inputMode="numeric"
-                    disabled={!enabled || setSetting.isPending}
+                    disabled={!settingsReady || !enabled || setSetting.isPending}
                     className="w-full sm:w-48 text-base sm:text-sm rounded-xl"
                 />
             </div>
@@ -156,7 +166,7 @@ export function SettingCircuitBreaker() {
                     min={1}
                     step={1}
                     inputMode="numeric"
-                    disabled={!enabled || setSetting.isPending}
+                    disabled={!settingsReady || !enabled || setSetting.isPending}
                     className="w-full sm:w-48 text-base sm:text-sm rounded-xl"
                 />
             </div>
@@ -177,7 +187,7 @@ export function SettingCircuitBreaker() {
                     min={1}
                     step={1}
                     inputMode="numeric"
-                    disabled={!enabled || setSetting.isPending}
+                    disabled={!settingsReady || !enabled || setSetting.isPending}
                     className="w-full sm:w-48 text-base sm:text-sm rounded-xl"
                 />
             </div>

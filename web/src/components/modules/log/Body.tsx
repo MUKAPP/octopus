@@ -324,17 +324,26 @@ function LogImagePreview({ images }: { images: readonly LogResponseImage[] }) {
                 <span className="min-w-0 text-xs font-medium text-foreground">
                     {t('generatedImages', { count: images.length })}
                 </span>
-                <ChevronDown className={cn('ml-auto size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', expanded && 'rotate-180')} />
+                <ChevronDown className={cn('ml-auto size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none', expanded && 'rotate-180')} />
             </button>
-            <div
-                id={panelId}
-                hidden={!expanded}
-                className="flex flex-col gap-3 border-t border-border/70 bg-background/20 p-3 md:p-4"
-            >
-                {images.map((image, index) => (
-                    <GeneratedImage key={index} src={image.src} number={index + 1} />
-                ))}
-            </div>
+            <AnimatePresence initial={false}>
+                {expanded && (
+                    <motion.div
+                        id={panelId}
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.18, ease: EASING.easeOutCubic }}
+                        className="overflow-hidden border-t border-border/70 bg-background/20"
+                    >
+                        <div className="flex flex-col gap-3 p-3 md:p-4">
+                            {images.map((image, index) => (
+                                <GeneratedImage key={index} src={image.src} number={index + 1} />
+                            ))}
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
         </div>
     );
 }

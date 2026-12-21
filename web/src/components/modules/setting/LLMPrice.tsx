@@ -6,13 +6,16 @@ import { Button } from '@/components/ui/button';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
 import { rateKeys, useUpdateModelPrice, useSyncReport } from '@/api/model';
 import { toast } from '@/components/common/Toast';
+import { InlineRetry } from '@/components/common/InlineRetry';
 
 export function SettingLLMPrice() {
     const t = useTranslations('setting');
+    const tCommon = useTranslations('common');
     const locale = useLocale();
     const intervalId = useId();
-    const { data: settings } = useSettingList();
+    const { data: settings, isError, isFetching, refetch } = useSettingList();
     const setSetting = useSetSetting();
+    const controlsDisabled = !settings || setSetting.isPending;
     const updatePrice = useUpdateModelPrice();
     const { data: report } = useSyncReport();
     const price = useTranslations('model');
@@ -71,11 +74,18 @@ export function SettingLLMPrice() {
                 {t('llmPrice.title')}
             </h2>
 
+            {isError && (
+                <div role="alert" className="flex items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground">
+                    <span>{t('loadFailed')}</span>
+                    <InlineRetry label={tCommon('listRetry')} onRetry={() => refetch()} isRetrying={isFetching} className="shrink-0" />
+                </div>
+            )}
+
             {/* 更新间隔 */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                     <Clock className="h-5 w-5 shrink-0 text-muted-foreground" />
-                    <label htmlFor={intervalId} className="text-sm font-medium">{t('llmPrice.updateInterval.label')}</label>
+                    <label htmlFor={intervalId} className="text-sm font-medium sm:whitespace-nowrap">{t('llmPrice.updateInterval.label')}</label>
                 </div>
                 <Input
                     id={intervalId}
@@ -86,7 +96,8 @@ export function SettingLLMPrice() {
                     onChange={(e) => setUpdateInterval(e.target.value)}
                     onBlur={() => handleSave(SettingKey.ModelInfoUpdateInterval, updateInterval, initialUpdateInterval.current)}
                     placeholder={t('llmPrice.updateInterval.placeholder')}
-                    className="w-full sm:w-48 text-base sm:text-sm rounded-xl"
+                    disabled={controlsDisabled}
+                    className="w-full sm:w-36 text-base sm:text-sm"
                 />
             </div>
 

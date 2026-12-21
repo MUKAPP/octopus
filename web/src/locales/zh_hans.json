@@ -427,6 +427,7 @@
         }
     },
     "setting": {
+        "loadFailed": "加载设置失败，请重试",
         "appearance": "外观",
         "system": "系统",
         "theme": {
@@ -701,6 +702,7 @@
             "sessionKeepTimeHint": "单位秒，会话期间保持使用同一渠道，0 表示禁用",
             "items": "已选模型",
             "search": "搜索渠道或模型",
+            "noMatchingModels": "未找到匹配的渠道或模型",
             "addItem": "添加模型",
             "autoAdd": "自动添加",
             "clear": "清空",

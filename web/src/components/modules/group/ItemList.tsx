@@ -7,7 +7,7 @@ import {
     type DraggableProvided,
     type DropResult,
 } from '@hello-pangea/dnd';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils';
 import { getModelIcon } from '@/lib/model-icons';
 import type { LLMChannel } from '@/api/model';
@@ -72,6 +72,7 @@ function MemberItem({
     dnd: MemberItemDnd;
 }) {
     const t = useTranslations('group');
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const { Icon: ModelIcon, className: iconClassName } = getModelIcon(member.name);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [weightDraft, setWeightDraft] = useState<string | null>(null);
@@ -93,7 +94,7 @@ function MemberItem({
                 ...(isDragging ? { zIndex: 50, boxShadow: '0 8px 32px rgba(0,0,0,0.15)' } : null),
             }}
         >
-            <div className={cn( 'flex items-center gap-2 rounded-lg bg-background border border-border/50 px-2.5 py-2 select-none transition-opacity duration-200 motion-reduce:transition-none relative overflow-hidden',
+            <div className={cn('flex flex-wrap items-center gap-2 rounded-lg bg-background border border-border/50 px-2.5 py-2 select-none transition-opacity duration-200 motion-reduce:transition-none relative overflow-hidden sm:flex-nowrap',
                 isRemoving && 'opacity-0',
                 isDisabled && 'opacity-60 grayscale'
             )}>
@@ -119,7 +120,7 @@ function MemberItem({
                     <ModelIcon aria-hidden="true" className={iconClassName} width={18} height={18} />
                 </span>
 
-                <div className="flex flex-col min-w-0 flex-1">
+                <div className="flex flex-col min-w-0 flex-1 basis-[calc(100%-5.5rem)] sm:basis-auto">
                     <Tooltip side="top" sideOffset={10} align="start">
                         <TooltipTrigger className={cn( 'text-sm font-medium truncate leading-tight',
                             isDisabled && 'text-muted-foreground'
@@ -198,14 +199,14 @@ function MemberItem({
 
                 {(!showConfirmDelete || !confirmDelete) && (
                     <motion.button
-                        layoutId={`delete-btn-member-${layoutScope ?? 'default'}-${member.id}`}
+                        layoutId={shouldReduceMotion ? undefined : `delete-btn-member-${layoutScope ?? 'default'}-${member.id}`}
                         type="button"
                         aria-label={t('detail.actions.delete')}
                         onClick={() => showConfirmDelete ? setConfirmDelete(true) : onRemove(member.id)}
-                        className="inline-flex size-10 sm:size-6 shrink-0 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="ml-auto inline-flex size-9 sm:ml-0 sm:size-6 shrink-0 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         initial={false}
                         animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.15 }}
+                        transition={shouldReduceMotion ? { duration: 0.12 } : { duration: 0.15 }}
                         style={{ pointerEvents: 'auto' }}
                     >
                         <X className="size-3" />
@@ -215,15 +216,15 @@ function MemberItem({
                 <AnimatePresence>
                     {showConfirmDelete && confirmDelete && (
                         <motion.div
-                            layoutId={`delete-btn-member-${layoutScope ?? 'default'}-${member.id}`}
+                            layoutId={shouldReduceMotion ? undefined : `delete-btn-member-${layoutScope ?? 'default'}-${member.id}`}
                             className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-1.5 rounded-lg"
-                            transition={SPRING.morph}
+                            transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                         >
                             <button
                                 type="button"
                                 aria-label={t('detail.actions.cancel')}
                                 onClick={() => setConfirmDelete(false)}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-6 w-6 items-center justify-center rounded-md bg-destructive-foreground/20 text-destructive-foreground transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-95"
+                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-6 w-6 items-center justify-center rounded-md bg-destructive-foreground/20 text-destructive-foreground transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-95 motion-reduce:transform-none"
                             >
                                 <X className="h-3 w-3" />
                             </button>
@@ -231,7 +232,7 @@ function MemberItem({
                                 type="button"
                                 aria-label={t('detail.actions.confirmDelete')}
                                 onClick={() => onRemove(member.id)}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-6 flex items-center justify-center gap-1.5 rounded-md bg-destructive-foreground text-destructive text-xs font-semibold transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/90 active:scale-[0.98]"
+                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-6 flex items-center justify-center gap-1.5 rounded-md bg-destructive-foreground text-destructive text-xs font-semibold transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/90 active:scale-[0.98] motion-reduce:transform-none"
                             >
                                 <Trash2 className="h-3 w-3" />
                             </button>
@@ -352,8 +353,9 @@ export function MemberList({
     return (
         <div className="relative h-full min-h-0">
             <div
-                className={cn( 'absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground', 'transition-opacity duration-200 ease-out',
-                    isEmpty ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                className={cn(
+                    'flex flex-col items-center justify-center gap-2 py-6 text-muted-foreground transition-opacity duration-200 ease-out motion-reduce:transition-none',
+                    isEmpty ? 'min-h-28 opacity-100' : 'pointer-events-none hidden opacity-0'
                 )}
             >
                 <Layers className="size-10 opacity-40" aria-hidden="true" />
@@ -361,8 +363,9 @@ export function MemberList({
             </div>
 
             <div
-                className={cn( 'scrollbar h-full overflow-y-auto transition-opacity duration-200',
-                    isEmpty ? 'opacity-0' : 'opacity-100'
+                className={cn(
+                    'scrollbar overflow-y-auto transition-opacity duration-200 motion-reduce:transition-none',
+                    isEmpty ? 'hidden opacity-0' : 'max-h-full opacity-100'
                 )}
                 ref={scrollContainerRef}
             >

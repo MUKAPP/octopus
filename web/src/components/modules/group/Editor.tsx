@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Check, ChevronDownIcon, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import { Check, ChevronDownIcon, Plus, Search, SearchX, Sparkles, Trash2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { useModelChannelList, type LLMChannel } from '@/api/model';
@@ -96,7 +96,7 @@ function ModelPickerSection({
                     <Input
                         value={searchKeyword}
                         onChange={(event) => setSearchKeyword(event.target.value)}
-                        className="h-6 rounded-lg border-border/60 bg-background/70 pl-7 pr-2 text-base sm:text-xs shadow-none focus-visible:border-border/60 focus-visible:ring-0"
+                        className="h-7 rounded-lg border-input bg-background/70 pl-7 pr-2 text-base sm:text-xs shadow-none"
                         aria-label={t('form.search')}
                     />
                 </div>
@@ -118,6 +118,12 @@ function ModelPickerSection({
             </div>
 
             <div className="scrollbar flex-1 min-h-0 min-w-0 overflow-y-auto p-2">
+                {filteredChannels.length === 0 ? (
+                    <div className="flex h-full min-h-32 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                        <SearchX className="size-8 opacity-40" aria-hidden="true" />
+                        <p className="text-xs">{t('form.noMatchingModels')}</p>
+                    </div>
+                ) : (
                 <Accordion type="multiple" className="w-full space-y-2">
                     {filteredChannels.map((channel) => {
                         const total = channel.models.length;
@@ -174,6 +180,7 @@ function ModelPickerSection({
                         );
                     })}
                 </Accordion>
+                )}
             </div>
         </div>
     );
@@ -502,13 +509,14 @@ export function GroupEditor({
                     </div>
 
                     {/* Mode */}
-                    <div className="flex min-w-0 gap-1">
+                    <div className="flex min-w-0 flex-wrap gap-1">
                         {([1, 2, 3, 4, 5] as const).map((m) => (
                             <button
                                 key={m}
                                 type="button"
+                                aria-pressed={mode === m}
                                 onClick={() => setMode(m)}
-                                className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'min-w-0 flex-1 py-1 text-center text-xs rounded-lg transition-colors motion-reduce:transition-none',
+                                className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'min-w-14 flex-1 px-1.5 py-1 text-center text-xs whitespace-nowrap rounded-lg transition-colors motion-reduce:transition-none',
                                     mode === m ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80'
                                 )}
                             >

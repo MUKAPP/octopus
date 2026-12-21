@@ -279,7 +279,7 @@ export function ChannelForm({
 
     return (
         <form onSubmit={onSubmit} className="space-y-4 px-1">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-2">
                     <label htmlFor={`${idPrefix}-name`} className="text-sm font-medium text-card-foreground">
                         {t('name')}
@@ -302,7 +302,7 @@ export function ChannelForm({
                         value={String(formData.type)}
                         onValueChange={(value) => onFormDataChange({ ...formData, type: value as ChannelType })}
                     >
-                        <SelectTrigger id={`${idPrefix}-type`} className="rounded-xl w-full border border-border px-4 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        <SelectTrigger id={`${idPrefix}-type`} className="w-full">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -437,26 +437,26 @@ export function ChannelForm({
                 </div>
                 <div className="space-y-2">
                     {(formData.keys ?? []).map((k, idx) => (
-                        <div key={k.id ?? `new-${idx}`} className="flex items-center gap-2">
+                        <div key={k.id ?? `new-${idx}`} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                             <Input
                                 type="text"
                                 value={k.channel_key}
                                 onChange={(e) => handleUpdateKey(idx, { channel_key: e.target.value })}
                                 placeholder={t('apiKey')}
                                 required={idx === 0}
-                                className="rounded-xl flex-1"
+                                className="min-w-0 flex-1 basis-full sm:basis-auto"
                             />
                             <Input
                                 type="text"
                                 value={k.remark ?? ''}
                                 onChange={(e) => handleUpdateKey(idx, { remark: e.target.value })}
                                 placeholder={t('remark')}
-                                className="rounded-xl w-32"
+                                className="min-w-0 flex-1 sm:w-32 sm:flex-none"
                             />
                             <Switch
                                 checked={k.enabled}
                                 onCheckedChange={(checked) => handleUpdateKey(idx, { enabled: checked })}
-                                aria-label={k.enabled ? tCommon('disable') : tCommon('enable')}
+                                aria-label={k.enabled ? tCommon('enable') : tCommon('disable')}
                             />
                             <Button
                                 type="button"
@@ -484,13 +484,12 @@ export function ChannelForm({
                         size="sm"
                         onClick={handleRefreshModels}
                         disabled={!formData.base_urls?.[0]?.url || !effectiveKey || fetchModel.isPending}
-                        className="h-6 px-2 text-xs text-muted-foreground/50 hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-foreground hover:bg-transparent"
+                        className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-transparent"
                     >
                         <RefreshCw className={`h-3 w-3 mr-1 motion-reduce:animate-none ${fetchModel.isPending ? 'animate-spin' : ''}`} />
                         {t('modelRefresh')}
                     </Button>
                 </div>
-                <input type="hidden" value={formData.model} required />
 
                 <div className="relative">
                     <Input
@@ -530,7 +529,7 @@ export function ChannelForm({
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-6 px-2 text-xs text-muted-foreground/50 hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-foreground hover:bg-transparent"
+                                        className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-transparent"
                                     >
                                         {t('modelClearAll')}
                                     </Button>
@@ -604,7 +603,7 @@ export function ChannelForm({
                                     value={String(formData.auto_group)}
                                     onValueChange={(value) => onFormDataChange({ ...formData, auto_group: Number(value) as AutoGroupType })}
                                 >
-                                    <SelectTrigger id={`${idPrefix}-auto-group`} className="rounded-xl w-full border border-border px-4 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                                    <SelectTrigger id={`${idPrefix}-auto-group`} className="w-full">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -705,7 +704,7 @@ export function ChannelForm({
                                 value={formData.param_override}
                                 onChange={(e) => onFormDataChange({ ...formData, param_override: e.target.value })}
                                 placeholder={t('paramOverridePlaceholder')}
-                                className="scrollbar min-h-28 w-full rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                className="scrollbar min-h-28 w-full rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 py-2 text-base sm:text-sm text-foreground shadow-xs outline-hidden transition-[color,box-shadow] motion-reduce:transition-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
                             />
                         </div>
 
@@ -718,7 +717,7 @@ export function ChannelForm({
                                 value={formData.param_append}
                                 onChange={(e) => onFormDataChange({ ...formData, param_append: e.target.value })}
                                 placeholder={t('paramAppendPlaceholder')}
-                                className="scrollbar min-h-28 w-full rounded-xl border border-border bg-background px-3 py-2 text-base sm:text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                className="scrollbar min-h-28 w-full rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 py-2 text-base sm:text-sm text-foreground shadow-xs outline-hidden transition-[color,box-shadow] motion-reduce:transition-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
                             />
                         </div>
                     </AccordionContent>
@@ -751,7 +750,7 @@ export function ChannelForm({
                 </div>
             </div>
 
-            <div className={`flex flex-col gap-3 pt-4 ${onCancel ? 'sm:flex-row' : ''}`}>
+            <div className={`sticky bottom-0 -mx-1 mt-2 flex flex-col gap-3 border-t border-border/60 bg-card/95 px-1 py-3 backdrop-blur-xs ${onCancel ? 'sm:flex-row' : ''}`}>
                 {onCancel && cancelText && (
                     <Button
                         type="button"

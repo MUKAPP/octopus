@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { motion, useReducedMotion } from "motion/react"
+import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useTranslations } from 'use-intl'
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -9,8 +9,10 @@ import { useLogin } from "@/api/user";
 import { useAPIKeyLogin } from "@/api/apikey";
 import Logo from "@/components/modules/logo"
 import {
+  EASING,
   ENTRANCE_VARIANTS,
   REDUCED_MOTION_ENTRANCE_VARIANTS,
+  REDUCED_MOTION_TRANSITION,
 } from '@/lib/animations/fluid-transitions'
 import { AlertCircle, Eye, EyeOff, KeyRound, Loader2, User } from "lucide-react"
 import {
@@ -109,7 +111,7 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess?: () => void }) {
                     onChange={(e) => setUsername(e.target.value)}
                     required={mode === 'user'}
                     disabled={isPending}
-                    className="h-9 rounded-xl text-base sm:text-sm"
+                    className="h-9 text-base sm:text-sm"
                   />
                 </Field>
                 <Field className="gap-1.5">
@@ -126,7 +128,7 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess?: () => void }) {
                       onChange={(e) => setPassword(e.target.value)}
                       required={mode === 'user'}
                       disabled={isPending}
-                      className="h-9 rounded-xl pr-10 text-base sm:text-sm"
+                      className="h-9 pr-10 text-base sm:text-sm"
                     />
                     <button
                       type="button"
@@ -170,7 +172,7 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess?: () => void }) {
                       onChange={(e) => setApiKey(e.target.value)}
                       required={mode === 'apikey'}
                       disabled={isPending}
-                      className="h-9 rounded-xl pr-10 text-base sm:text-sm"
+                      className="h-9 pr-10 text-base sm:text-sm"
                     />
                     <button
                       type="button"
@@ -187,20 +189,27 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess?: () => void }) {
               </TabsContent>
             </TabsContents>
 
-            {error && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
-              >
-                <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                <span className="leading-relaxed">{error}</span>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {error && (
+                <motion.div
+                  key="login-error"
+                  role="alert"
+                  initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.18, ease: EASING.easeOutCubic }}
+                  className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span className="leading-relaxed">{error}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <Button
               type="submit"
               disabled={isPending}
-              className="h-9 w-full rounded-xl shadow-xs active:scale-[0.99] motion-reduce:transform-none"
+              className="h-9 w-full shadow-xs"
             >
               {isPending && <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />}
               {isPending ? t('button.loading') : t('button.submit')}

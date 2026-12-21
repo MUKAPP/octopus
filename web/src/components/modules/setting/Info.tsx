@@ -1,5 +1,6 @@
 import { useTranslations } from 'use-intl';
 import { Info, Tag, Github, AlertTriangle, Download, Loader2 } from 'lucide-react';
+import { CopyIconButton } from '@/components/common/CopyButton';
 import { APP_VERSION, GITHUB_REPO, BINARIES_RELEASE_TAG } from '@/lib/info';
 import { useLatestInfo, useNowVersion } from '@/api/update';
 import { Button } from '@/components/ui/button';
@@ -80,7 +81,7 @@ export function SettingInfo() {
                 </div>
                 <div className="flex items-center gap-2">
                     {nowVersionQuery.isLoading ? (
-                        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                        <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
                     ) : (
                         <code className="text-sm font-mono text-muted-foreground">
                             {backendNowVersion || t('info.unknown')}
@@ -97,7 +98,7 @@ export function SettingInfo() {
                 </div>
                 <div className="flex items-center gap-2">
                     {latestInfoQuery.isLoading ? (
-                        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                        <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
                     ) : (
                         <code className="text-sm font-mono text-muted-foreground">
                             {latestVersion || t('info.unknown')}
@@ -144,9 +145,17 @@ export function SettingInfo() {
                             <p className="text-xs text-muted-foreground">
                                 {t('info.newVersionAvailableHint')}
                             </p>
-                            <code className="block rounded-lg bg-muted px-2 py-1 text-xs text-muted-foreground">
-                                {t('info.dockerPullCommand')}
-                            </code>
+                            <div className="flex items-center gap-1.5 rounded-lg bg-muted px-2 py-1">
+                                <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-xs text-muted-foreground scrollbar">
+                                    {t('info.dockerPullCommand')}
+                                </code>
+                                <CopyIconButton
+                                    text={t('info.dockerPullCommand')}
+                                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-background/60 hover:text-foreground"
+                                    copyIconClassName="size-3.5"
+                                    checkIconClassName="size-3.5 text-primary"
+                                />
+                            </div>
                             <a
                                 href={`${GITHUB_REPO}/releases/tag/${BINARIES_RELEASE_TAG}`}
                                 target="_blank"

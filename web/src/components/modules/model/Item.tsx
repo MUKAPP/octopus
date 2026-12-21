@@ -127,7 +127,7 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
                                 type="button"
                                 onClick={handleDeleteClick}
                                 disabled={confirmDelete}
-                                className="h-9 w-9 flex items-center justify-center rounded-lg text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                                className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                                 aria-label={t('card.delete')}
                             >
                                 <Trash2 className="size-4" aria-hidden="true" />

@@ -1,9 +1,12 @@
 import { PriceSelect } from './PriceControls';
 import { useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useTranslations } from 'use-intl';
 import { rateKeys, useModelChannelList, usePriceBatch, type LLMInfo, type PriceChange } from '@/api/model';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { toast } from '@/components/common/Toast';
+import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 
 const actions = ['scale', 'auto', 'free', 'copy', 'template', 'cleanup'] as const;
 type Action = typeof actions[number];
@@ -34,6 +37,7 @@ export function Batch({ models, selected, visibleCount, selectAll, close }: {
     models: LLMInfo[]; selected: LLMInfo[]; visibleCount: number; selectAll: () => void; close: () => void;
 }) {
     const t = useTranslations('model');
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const mutation = usePriceBatch();
     const [action, setAction] = useState<Action>('scale');
     const [factor, setFactor] = useState('1');
@@ -58,21 +62,26 @@ export function Batch({ models, selected, visibleCount, selectAll, close }: {
     const describe = (m: LLMInfo) => [t(m.price_source ?? 'manual'), rateKeys.map(k => m[k]).join(' / '),
         ...(m.rules?.tiers ?? []).map(tier => '> ' + tier.above + ': ' + rateKeys.map(k => tier[k]).join('/')),
         ...(m.price_schedule?.rules ?? []).map(r => r.start + '–' + r.end + ' ' + (r.multiplier === undefined ? rateKeys.map(k => r[k]).join('/') : r.multiplier + '×'))].join(' · ');
-    return <div className="mb-3 space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-3 text-sm">
+    return <motion.div
+        initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+        animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+        transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.18, ease: EASING.easeOutCubic }}
+        className="mb-3 space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-3 text-sm"
+    >
         {!preview ? <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium tabular-nums" role="status">{t('selectedCount', { count: selected.length, total: visibleCount })}</span>
-            <Button className="rounded-xl" variant="outline" size="sm" disabled={!visibleCount} onClick={selectAll}>{t(selected.length && selected.length === visibleCount ? 'deselect' : 'allVisible')}</Button>
+            <Button variant="outline" size="sm" disabled={!visibleCount} onClick={selectAll}>{t(selected.length && selected.length === visibleCount ? 'deselect' : 'allVisible')}</Button>
             <PriceSelect label={t('batch')} value={action} onChange={next => { setAction(next as Action); setFrom(''); }}
                 options={actions.map(value => ({ value, label: t(value) }))} />
-            {action === 'scale' && <input type="number" min="0" step="any" aria-label={t('scale')} className="h-9 w-24 rounded-xl border px-2" value={factor} onChange={e => setFactor(e.target.value)} />}
+            {action === 'scale' && <Input type="number" min="0" step="any" aria-label={t('scale')} className="h-9 w-24" value={factor} onChange={e => setFactor(e.target.value)} />}
             {requiresSource && <PriceSelect label={t('choose')} value={from} onChange={setFrom}
                 options={models.filter(m => action === 'template' ? m.price_schedule : m.price_source !== 'missing').map(m => ({ value: m.name, label: m.name }))} />}
-            <Button className="rounded-xl" size="sm" disabled={!selected.length || (requiresSource && !source) || (cleanup && !channels) || (action === 'scale' && (!factor || +factor < 0 || !Number.isFinite(+factor)))} onClick={prepare}>{t('preview')}</Button>
+            <Button size="sm" disabled={!selected.length || (requiresSource && !source) || (cleanup && !channels) || (action === 'scale' && (!factor || +factor < 0 || !Number.isFinite(+factor)))} onClick={prepare}>{t('preview')}</Button>
         </div> : <>
             <div className="flex flex-wrap items-center gap-2">
                 <strong>{t(action)}</strong><span>{t('skip', { count: Math.max(0, selected.length - preview.length) })}</span>
-                <Button className="rounded-xl" size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setDraft(null)}>{t('overlay.cancel')}</Button>
-                <Button className="rounded-xl" size="sm" disabled={!preview.length || mutation.isPending} onClick={() => mutation.mutate({ changes: preview, cleanup }, {
+                <Button size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setDraft(null)}>{t('overlay.cancel')}</Button>
+                <Button size="sm" disabled={!preview.length || mutation.isPending} onClick={() => mutation.mutate({ changes: preview, cleanup }, {
                     onSuccess: () => { toast.success(t('toast.updated')); close(); },
                     onError: error => toast.error(t('toast.updateFailed'), { description: error.message }),
                 })}>{t('confirm', { count: preview.length })}</Button>
@@ -82,5 +91,5 @@ export function Batch({ models, selected, visibleCount, selectAll, close }: {
                 {preview.map(c => <p key={c.name} className="break-words"><strong>{c.name}</strong> · {describe(c.before)} → {cleanup ? t('card.delete') : describe(c.after)}</p>)}
             </div>
         </>}
-    </div>;
+    </motion.div>;
 }

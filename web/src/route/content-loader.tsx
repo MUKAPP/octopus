@@ -1,6 +1,7 @@
 import { Suspense, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
+import { Button } from '@/components/ui/button';
 import { CONTENT_MAP } from './config';
 import { RouteErrorBoundary } from './route-error-boundary';
 
@@ -43,20 +44,16 @@ export function ContentLoader({ activeRoute }: { activeRoute: string }) {
             fallback={
                 <div className="flex h-full min-h-64 flex-col items-center justify-center gap-3 px-4" role="alert">
                     <p className="text-sm text-destructive">{t('loadFailed')}</p>
-                    <button
-                        type="button"
-                        className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={retry}
-                    >
+                    <Button type="button" variant="outline" size="sm" onClick={retry}>
                         {t('retry')}
-                    </button>
+                    </Button>
                 </div>
             }
         >
             <Suspense
                 fallback={
                     <div className="flex h-full min-h-64 items-center justify-center gap-2 px-4" role="status">
-                        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-hidden="true" />
+                        <Loader2 className="size-5 animate-spin motion-reduce:animate-none text-muted-foreground" aria-hidden="true" />
                         <span className="text-sm text-muted-foreground">{t('loading')}</span>
                     </div>
                 }

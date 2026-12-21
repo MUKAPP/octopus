@@ -1,6 +1,6 @@
 import { useTheme } from '@/provider/theme';
 import { useTranslations } from 'use-intl';
-import { Sun, Moon, Monitor, Languages } from 'lucide-react';
+import { Palette, Sun, Moon, Monitor, Languages } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useSettingStore, type Locale } from '@/stores/setting';
 
@@ -12,7 +12,7 @@ export function SettingAppearance() {
     return (
         <div className="rounded-3xl border border-border bg-card p-6 space-y-5">
             <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
-                <Sun className="h-5 w-5" />
+                <Palette className="h-5 w-5" />
                 {t('appearance')}
             </h2>
 

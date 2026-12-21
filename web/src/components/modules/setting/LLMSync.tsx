@@ -6,13 +6,16 @@ import { Button } from '@/components/ui/button';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
 import { useLastSyncTime, useSyncChannel } from '@/api/channel';
 import { toast } from '@/components/common/Toast';
+import { InlineRetry } from '@/components/common/InlineRetry';
 
 export function SettingLLMSync() {
     const t = useTranslations('setting');
+    const tCommon = useTranslations('common');
     const locale = useLocale();
     const intervalId = useId();
-    const { data: settings } = useSettingList();
+    const { data: settings, isError, isFetching, refetch } = useSettingList();
     const setSetting = useSetSetting();
+    const controlsDisabled = !settings || setSetting.isPending;
     const syncChannel = useSyncChannel();
     const { data: lastSyncTime } = useLastSyncTime();
 
@@ -70,11 +73,18 @@ export function SettingLLMSync() {
                 {t('llmSync.title')}
             </h2>
 
+            {isError && (
+                <div role="alert" className="flex items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground">
+                    <span>{t('loadFailed')}</span>
+                    <InlineRetry label={tCommon('listRetry')} onRetry={() => refetch()} isRetrying={isFetching} className="shrink-0" />
+                </div>
+            )}
+
             {/* 同步间隔 */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                     <Clock className="h-5 w-5 shrink-0 text-muted-foreground" />
-                    <label htmlFor={intervalId} className="text-sm font-medium">{t('llmSync.syncInterval.label')}</label>
+                    <label htmlFor={intervalId} className="text-sm font-medium sm:whitespace-nowrap">{t('llmSync.syncInterval.label')}</label>
                 </div>
                 <Input
                     id={intervalId}
@@ -85,7 +95,8 @@ export function SettingLLMSync() {
                     onChange={(e) => setSyncInterval(e.target.value)}
                     onBlur={() => handleSave(SettingKey.SyncLLMInterval, syncInterval, initialSyncInterval.current)}
                     placeholder={t('llmSync.syncInterval.placeholder')}
-                    className="w-full sm:w-48 text-base sm:text-sm rounded-xl"
+                    disabled={controlsDisabled}
+                    className="w-full sm:w-36 text-base sm:text-sm"
                 />
             </div>
 

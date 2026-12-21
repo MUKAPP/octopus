@@ -30,14 +30,16 @@ import {
     Clock,
     Loader2
 } from 'lucide-react';
+import { InlineRetry } from '@/components/common/InlineRetry';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import dayjs from 'dayjs';
 
 export function APIKeyDashboard() {
     const t = useTranslations('apiKeyDashboard');
+    const tCommon = useTranslations('common');
     const tCopy = useTranslations('common.copy');
-    const { data, error, isLoading } = useAPIKeyDashboardStats();
+    const { data, error, isLoading, isFetching, refetch } = useAPIKeyDashboardStats();
     const { logout } = useAuthStore();
     const { resolvedTheme, setTheme } = useTheme();
     const { locale, setLocale } = useSettingStore();
@@ -72,9 +74,16 @@ export function APIKeyDashboard() {
             <div className="min-h-dvh flex items-center justify-center pt-(--safe-area-top) pr-(--safe-area-right) pb-(--safe-area-bottom) pl-(--safe-area-left)">
                 <div className="text-center space-y-4">
                     <p className="text-destructive font-medium">{t('error')}</p>
-                    <Button onClick={logout} variant="outline" className="rounded-xl">
-                        {t('logout')}
-                    </Button>
+                    <div className="flex items-center justify-center gap-2">
+                        <InlineRetry
+                            label={tCommon('listRetry')}
+                            onRetry={() => refetch()}
+                            isRetrying={isFetching}
+                        />
+                        <Button onClick={logout} variant="outline">
+                            {t('logout')}
+                        </Button>
+                    </div>
                 </div>
             </div>
         );
@@ -135,8 +144,8 @@ export function APIKeyDashboard() {
                         aria-label={resolvedTheme === 'dark' ? t('switchToLightTheme') : t('switchToDarkTheme')}
                         className="rounded-xl hover:bg-accent hover:text-accent-foreground"
                     >
-                        <Sun className="size-4 rotate-0 scale-100 transition-[transform,opacity] motion-reduce:transition-none dark:-rotate-90 dark:scale-0" />
-                        <Moon className="absolute size-4 rotate-90 scale-0 transition-[transform,opacity] motion-reduce:transition-none dark:rotate-0 dark:scale-100" />
+                        <Sun className="size-4 rotate-0 scale-100 opacity-100 transition-[transform,opacity] motion-reduce:transition-none dark:-rotate-90 dark:scale-90 dark:opacity-0" />
+                        <Moon className="absolute size-4 rotate-90 scale-90 opacity-0 transition-[transform,opacity] motion-reduce:transition-none dark:rotate-0 dark:scale-100 dark:opacity-100" />
                     </Button>
                     <Button
                         variant="ghost"
@@ -220,7 +229,7 @@ export function APIKeyDashboard() {
 
                     {/* Row 2: Request Health */}
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
-                        <div className="rounded-2xl border bg-card p-5">
+                        <div className="rounded-3xl border bg-card p-5">
                             <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                                 <CheckCircle className="size-4 text-chart-2" />
                                 {t('successRequests')}
@@ -231,7 +240,7 @@ export function APIKeyDashboard() {
                             </div>
                         </div>
 
-                        <div className="rounded-2xl border bg-card p-5">
+                        <div className="rounded-3xl border bg-card p-5">
                             <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                                 <XCircle className="size-4 text-destructive" />
                                 {t('failedRequests')}
@@ -242,7 +251,7 @@ export function APIKeyDashboard() {
                             </div>
                         </div>
 
-                        <div className="rounded-2xl border bg-card p-5">
+                        <div className="rounded-3xl border bg-card p-5">
                             <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                                 <Zap className="size-4 text-chart-4" />
                                 {t('requestCount')}
@@ -253,7 +262,7 @@ export function APIKeyDashboard() {
                             </div>
                         </div>
 
-                        <div className="rounded-2xl border bg-card p-5">
+                        <div className="rounded-3xl border bg-card p-5">
                             <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
                                 <Clock className="size-4 text-chart-5" />
                                 {t('timeConsumed')}
@@ -268,10 +277,12 @@ export function APIKeyDashboard() {
                     {/* Row 3: Token & Cost breakdown */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {/* Token breakdown */}
-                        <div className="rounded-2xl border bg-card p-6">
+                        <div className="rounded-3xl border bg-card p-6">
                             <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-                                <Zap className="w-5 h-5 text-chart-4" />
-                                <span className="font-semibold">{t('totalToken')}</span>
+                                <div className="flex items-center gap-2">
+                                    <Zap className="w-5 h-5 text-chart-4" />
+                                    <span className="font-semibold">{t('totalToken')}</span>
+                                </div>
                                 <span className="text-2xl font-bold sm:ml-auto"><AnimatedNumber value={stats.total_token.formatted.value} /><span className="ml-1 text-sm font-normal text-muted-foreground">{stats.total_token.formatted.unit}</span></span>
                             </div>
                             <div className="grid grid-cols-1 gap-4 border-t border-border/50 pt-4 sm:grid-cols-2">
@@ -286,10 +297,12 @@ export function APIKeyDashboard() {
                             </div>
                         </div>
                         {/* Cost breakdown */}
-                        <div className="rounded-2xl border bg-card p-6">
+                        <div className="rounded-3xl border bg-card p-6">
                             <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-                                <DollarSign className="w-5 h-5 text-chart-1" />
-                                <span className="font-semibold">{t('totalCost')}</span>
+                                <div className="flex items-center gap-2">
+                                    <DollarSign className="w-5 h-5 text-chart-1" />
+                                    <span className="font-semibold">{t('totalCost')}</span>
+                                </div>
                                 <span className="text-2xl font-bold tabular-nums sm:ml-auto">
                                     {totalCostParts.prefix && <span className="mr-0.5 text-sm font-normal text-muted-foreground">{totalCostParts.prefix}</span>}
                                     <AnimatedNumber value={totalCostParts.value} />
@@ -319,7 +332,7 @@ export function APIKeyDashboard() {
 
                     {/* Supported Models */}
                     {info.supported_models && info.supported_models.trim().length > 0 && (
-                        <div className="rounded-2xl border bg-card p-6">
+                        <div className="rounded-3xl border bg-card p-6">
                             <div className="flex items-center gap-2 mb-4">
                                 <Layers className="w-5 h-5 text-chart-3" />
                                 <span className="font-semibold">{t('supportedModels')}</span>

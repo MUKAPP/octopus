@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { Trash2, X, Pencil } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { type Group, useDeleteGroup, useUpdateGroup } from '@/api/group';
 import { useModelChannelList } from '@/api/model';
 import { useTranslations } from 'use-intl';
@@ -69,6 +69,7 @@ function EditDialogContent({ group, displayMembers, isSubmitting, onSubmit }: Ed
 
 export function GroupCard({ group }: { group: Group }) {
     const t = useTranslations('group');
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const updateGroup = useUpdateGroup();
     const deleteGroup = useDeleteGroup();
     const { data: modelChannels = [] } = useModelChannelList();
@@ -277,7 +278,7 @@ export function GroupCard({ group }: { group: Group }) {
                         <Tooltip side="top" sideOffset={10} align="center">
                             <TooltipTrigger>
                                 <MorphingDialogTrigger
-                                    className="inline-flex p-1.5 rounded-lg transition-colors motion-reduce:transition-none hover:bg-muted text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    className="inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                     ariaLabel={t('detail.actions.edit')}
                                 >
                                     <Pencil className="size-4" />
@@ -302,7 +303,7 @@ export function GroupCard({ group }: { group: Group }) {
                         <TooltipTrigger>
                             <CopyIconButton
                                 text={group.name}
-                                className="p-1.5 rounded-lg transition-colors motion-reduce:transition-none hover:bg-muted text-muted-foreground hover:text-foreground"
+                                className="inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
                                 copyIconClassName="size-4"
                                 checkIconClassName="size-4 text-primary"
                             />
@@ -313,11 +314,11 @@ export function GroupCard({ group }: { group: Group }) {
                         <Tooltip side="top" sideOffset={10} align="center">
                             <TooltipTrigger>
                                 <motion.button
-                                    layoutId={`delete-btn-group-${group.id}`}
+                                    layoutId={shouldReduceMotion ? undefined : `delete-btn-group-${group.id}`}
                                     type="button"
                                     aria-label={t('detail.actions.delete')}
                                     onClick={() => setConfirmDelete(true)}
-                                    className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    className="inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                 >
                                     <Trash2 className="size-4" />
                                 </motion.button>
@@ -329,8 +330,12 @@ export function GroupCard({ group }: { group: Group }) {
 
                 <AnimatePresence>
                     {confirmDelete && (
-                        <motion.div layoutId={`delete-btn-group-${group.id}`} className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-2 rounded-xl" transition={SPRING.morph}>
-                            <button type="button" aria-label={t('detail.actions.cancel')} onClick={() => setConfirmDelete(false)} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-7 w-7 items-center justify-center rounded-lg bg-destructive-foreground/20 text-destructive-foreground transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-95">
+                        <motion.div
+                            layoutId={shouldReduceMotion ? undefined : `delete-btn-group-${group.id}`}
+                            className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-2 rounded-xl"
+                            transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
+                        >
+                            <button type="button" aria-label={t('detail.actions.cancel')} onClick={() => setConfirmDelete(false)} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-7 w-7 items-center justify-center rounded-lg bg-destructive-foreground/20 text-destructive-foreground transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-95 motion-reduce:transform-none">
                                 <X className="size-4" />
                             </button>
                             <button
@@ -340,7 +345,7 @@ export function GroupCard({ group }: { group: Group }) {
                                     onError: (error) => toast.error(t('toast.deleteFailed'), { description: error.message }),
                                 })}
                                 disabled={deleteGroup.isPending}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-7 flex items-center justify-center gap-2 rounded-lg bg-destructive-foreground text-destructive text-sm font-semibold transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/90 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-7 flex items-center justify-center gap-2 rounded-lg bg-destructive-foreground text-destructive text-sm font-semibold transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/90 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 <Trash2 className="size-3.5" />
                                 {t('detail.actions.confirmDelete')}
@@ -351,18 +356,19 @@ export function GroupCard({ group }: { group: Group }) {
             </header>
 
             {/* Mode: quick switch (no need to enter Edit) */}
-            <div className="flex gap-1 mb-3">
+            <div className="flex flex-wrap gap-1 mb-3">
                 {([GroupMode.RoundRobin, GroupMode.Random, GroupMode.Failover, GroupMode.Weighted, GroupMode.RatePriority] as const).map((m) => (
                     <button
                         key={m}
                         type="button"
+                        aria-pressed={group.mode === m}
                         aria-disabled={isUpdatingMode || !group.id}
                         onClick={() => {
                             if (isUpdatingMode || !group.id) return;
                             if (m === group.mode) return;
                             updateGroup.mutate({ id: group.id!, mode: m }, { onSuccess, onError });
                         }}
-                        className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex-1 py-1 text-xs rounded-lg transition-colors motion-reduce:transition-none',
+                        className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex-1 min-w-14 px-1.5 py-1 text-xs whitespace-nowrap rounded-lg transition-colors motion-reduce:transition-none',
                             group.mode === m ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80',
                             // Keep visuals stable (no opacity/disabled flicker) while still preventing double-submit via onClick guard.
                             (!group.id) && 'cursor-not-allowed opacity-50'
@@ -373,7 +379,7 @@ export function GroupCard({ group }: { group: Group }) {
                 ))}
             </div>
 
-            <section className="rounded-xl border border-border/50 bg-muted/30 overflow-hidden relative h-101">
+            <section className={cn('rounded-xl border border-border/50 bg-muted/30 overflow-hidden relative', members.length === 0 ? 'min-h-28' : 'min-h-20 max-h-101 flex flex-col')}>
                 <MemberList
                     members={members}
                     onReorder={setMembers}

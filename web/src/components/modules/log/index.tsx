@@ -28,7 +28,7 @@ export function Log() {
         if (hasMore && (isLoading || isLoadingMore)) {
             return (
                 <div className="flex justify-center py-4">
-                    <Loader2 className="size-5 animate-spin text-muted-foreground" role="status" aria-label={commonT('loading')} />
+                    <Loader2 className="size-5 animate-spin motion-reduce:animate-none text-muted-foreground" role="status" aria-label={commonT('loading')} />
                 </div>
             );
         }

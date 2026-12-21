@@ -384,10 +384,10 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                                     className={cn(
                                                         "h-5 px-1.5 text-xs",
                                                         url.delay < 300
-                                                            ? "bg-green-500/15 text-green-700 dark:text-green-400"
+                                                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                                                             : url.delay < 1000
-                                                                ? "bg-orange-500/15 text-orange-700 dark:text-orange-400"
-                                                                : "bg-red-500/15 text-red-700 dark:text-red-400"
+                                                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                                                : "bg-destructive/15 text-destructive"
                                                     )}
                                                 >
                                                     {url.delay}ms
@@ -436,13 +436,13 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                                             className={cn(
                                                                 "h-5 px-1.5 text-[10px]",
                                                                 key.status_code === 200
-                                                                    ? "bg-green-500/15 text-green-700 dark:text-green-400"
+                                                                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                                                                     : key.status_code === 401 ||
                                                                         key.status_code === 403 ||
                                                                         key.status_code === 429 ||
                                                                         key.status_code >= 500
-                                                                        ? "bg-red-500/15 text-red-700 dark:text-red-400"
-                                                                        : "bg-orange-500/15 text-orange-700 dark:text-orange-400"
+                                                                        ? "bg-destructive/15 text-destructive"
+                                                                        : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
                                                             )}
                                                         >
                                                             {key.status_code}

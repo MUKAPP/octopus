@@ -6,15 +6,18 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
 import { toast } from '@/components/common/Toast';
+import { InlineRetry } from '@/components/common/InlineRetry';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 
 export function SettingSystem() {
     const t = useTranslations('setting');
+    const tCommon = useTranslations('common');
     const proxyUrlId = useId();
     const statsSaveIntervalId = useId();
     const modelFilterId = useId();
-    const { data: settings } = useSettingList();
+    const { data: settings, isError, isFetching, refetch } = useSettingList();
     const setSetting = useSetSetting();
+    const controlsDisabled = !settings || setSetting.isPending;
 
     const [proxyUrl, setProxyUrl] = useState('');
     const [statsSaveInterval, setStatsSaveInterval] = useState('');
@@ -138,6 +141,13 @@ export function SettingSystem() {
                 {t('system')}
             </h2>
 
+            {isError && (
+                <div role="alert" className="flex items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground">
+                    <span>{t('loadFailed')}</span>
+                    <InlineRetry label={tCommon('listRetry')} onRetry={() => refetch()} isRetrying={isFetching} className="shrink-0" />
+                </div>
+            )}
+
             {/* 代理地址 */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <div className="flex items-center gap-3">
@@ -150,7 +160,8 @@ export function SettingSystem() {
                     onChange={(e) => setProxyUrl(e.target.value)}
                     onBlur={() => handleSave('proxy_url', proxyUrl, initialProxyUrl.current)}
                     placeholder={t('proxyUrl.placeholder')}
-                    className="w-full sm:w-48 text-base sm:text-sm rounded-xl"
+                    disabled={controlsDisabled}
+                    className="w-full sm:w-48 text-base sm:text-sm"
                 />
             </div>
 
@@ -183,7 +194,8 @@ export function SettingSystem() {
                     onChange={(e) => setStatsSaveInterval(e.target.value)}
                     onBlur={() => handleSave('stats_save_interval', statsSaveInterval, initialStatsSaveInterval.current)}
                     placeholder={t('statsSaveInterval.placeholder')}
-                    className="w-full sm:w-48 text-base sm:text-sm rounded-xl"
+                    disabled={controlsDisabled}
+                    className="w-full sm:w-48 text-base sm:text-sm"
                 />
             </div>
 
@@ -213,7 +225,8 @@ export function SettingSystem() {
                     onChange={(e) => setModelFilter(e.target.value)}
                     onBlur={() => handleSave(SettingKey.ModelFilter, modelFilter, initialModelFilter.current)}
                     placeholder={t('modelFilter.placeholder')}
-                    className="w-full sm:w-48 text-base sm:text-sm rounded-xl"
+                    disabled={controlsDisabled}
+                    className="w-full sm:w-48 text-base sm:text-sm"
                 />
             </div>
 
@@ -243,8 +256,9 @@ export function SettingSystem() {
                     <PopoverTrigger asChild>
                         <button
                             type="button"
+                            disabled={controlsDisabled}
                             aria-label={t('corsAllowOrigins.label')}
-                            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full sm:w-48 min-h-9 rounded-xl border bg-transparent px-3 py-2 text-left text-sm shadow-xs transition-[color,box-shadow] motion-reduce:transition-none outline-none focus-visible:ring-[3px]"
+                            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full sm:w-48 min-h-9 rounded-xl border bg-transparent dark:bg-background/50 px-3 py-2 text-left text-sm shadow-xs transition-[color,box-shadow] motion-reduce:transition-none outline-hidden focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
                             title={corsAllowOriginsDisplay}
                         >
                             <span className={`block overflow-hidden text-ellipsis whitespace-nowrap ${corsAllowOriginsList.length === 0 ? 'text-muted-foreground' : ''}`}>
@@ -252,7 +266,7 @@ export function SettingSystem() {
                             </span>
                         </button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-72 space-y-2 rounded-3xl p-3 bg-card">
+                    <PopoverContent className="w-72 space-y-2 p-3 shadow-xl">
                         <div className="flex gap-1.5">
                             <Input
                                 value={corsInputValue}

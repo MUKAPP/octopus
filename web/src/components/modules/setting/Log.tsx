@@ -18,13 +18,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui
 import { SettingKey, useSettingList, useSetSetting } from '@/api/setting';
 import { useClearLogs } from '@/api/endpoints/log';
 import { toast } from '@/components/common/Toast';
+import { InlineRetry } from '@/components/common/InlineRetry';
 
 export function SettingLog() {
     const t = useTranslations('setting');
     const tCommon = useTranslations('common');
     const clearLogs = useClearLogs();
     const debugModeId = useId();
-    const { data: settings } = useSettingList();
+    const { data: settings, isError, isFetching, refetch } = useSettingList();
     const setSetting = useSetSetting();
     const [debugEnabled, setDebugEnabled] = useState(false);
 
@@ -72,6 +73,13 @@ export function SettingLog() {
                 <ScrollText className="h-5 w-5" />
                 {t('log.title')}
             </h2>
+
+            {isError && (
+                <div role="alert" className="flex items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-muted-foreground">
+                    <span>{t('loadFailed')}</span>
+                    <InlineRetry label={tCommon('listRetry')} onRetry={() => refetch()} isRetrying={isFetching} className="shrink-0" />
+                </div>
+            )}
 
             {/* 调试模式 */}
             <div className="flex items-start justify-between gap-4">

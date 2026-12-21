@@ -427,6 +427,7 @@
         }
     },
     "setting": {
+        "loadFailed": "載入設定失敗，請重試",
         "appearance": "外觀",
         "system": "系統",
         "theme": {
@@ -701,6 +702,7 @@
             "sessionKeepTimeHint": "單位秒，會話期間保持使用同一供應源，0 表示停用",
             "items": "已選模型",
             "search": "搜尋供應源或模型",
+            "noMatchingModels": "找不到符合的供應源或模型",
             "addItem": "新增模型",
             "autoAdd": "自動新增",
             "clear": "清空",

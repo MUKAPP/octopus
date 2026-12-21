@@ -59,11 +59,11 @@ export function Estimate({ model }: { model: LLMInfo }) {
                     <Input className="rounded-xl" inputMode="numeric" value={counts[key]} onChange={e => setCounts({ ...counts, [key]: e.target.value })} />
                 </label>)}
             </div>
-            {invalid && <p className="text-destructive">{t('invalidUsage')}</p>}
+            {invalid && <p role="alert" className="text-destructive">{t('invalidUsage')}</p>}
             <Button className="rounded-xl" type="button" variant="secondary" disabled={invalid || !at || estimate.isPending} onClick={e => {
                 if (e.currentTarget.form?.reportValidity()) estimate.mutate(request);
             }}>{estimate.isPending && <Loader2 className="animate-spin motion-reduce:animate-none" />}{t('estimate')}</Button>
-            {current && estimate.error && <p role="alert">{estimate.error.message}</p>}
+            {current && estimate.error && <p role="alert" className="text-destructive">{estimate.error.message}</p>}
             {result && <div role="status" className="price-reveal space-y-1 rounded-xl border bg-card p-3 tabular-nums [overflow-wrap:anywhere]">
                 <p className="text-xs text-muted-foreground">{result.source === 'missing' && t('noPreset') + ' · '}
                 {result.channel_id > 0 && '#' + result.channel_id + ' · '}

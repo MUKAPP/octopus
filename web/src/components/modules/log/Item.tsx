@@ -123,10 +123,16 @@ function UpstreamStatusBadge({ code }: { code?: number }) {
     if (code === undefined || !(code > 0)) return null;
 
     const label = t('upstreamStatus', { code });
+    const isWarning = code === 429 || code === 499;
     return (
         <Badge
             variant="outline"
-            className="shrink-0 border-destructive/40 text-[10px] tabular-nums text-destructive"
+            className={cn(
+                'shrink-0 text-[10px] tabular-nums',
+                isWarning
+                    ? 'border-amber-500/40 text-amber-600 dark:text-amber-400'
+                    : 'border-destructive/40 text-destructive',
+            )}
             aria-label={label}
         >
             {label}
@@ -155,7 +161,7 @@ function ModelMismatchBadge({ log }: { log: RelayLog }) {
             </TooltipTrigger>
             <TooltipContent
                 data-scrollable-tooltip
-                className="w-[min(22rem,calc(100vw-2rem))] min-w-0 rounded-3xl border bg-card p-2 shadow-sm"
+                className="w-[min(22rem,calc(100vw-2rem))] min-w-0 rounded-2xl border border-border bg-popover p-2 text-popover-foreground shadow-md"
             >
                 <div className="scrollbar flex max-h-[calc(50dvh-3rem-var(--safe-area-top)-var(--safe-area-bottom))] flex-col gap-1 overflow-y-auto overscroll-contain">
                     <div className="flex min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5">
@@ -228,7 +234,7 @@ function RetryBadgeWithTooltip({ channelName, brandColor, rateMultiplier, attemp
             <TooltipContent
                 data-scrollable-tooltip
                 data-attempt-state={attempts.map((attempt) => `${getAttemptOrder(attempt)}:${attempt.channel_id}:${attempt.status}:${attempt.duration}:${attempt.upstream_status_code ?? ''}:${attempt.msg ?? ''}`).join('|')}
-                className="w-[min(22rem,calc(100vw-2rem))] min-w-0 rounded-3xl border bg-card p-2 shadow-sm"
+                className="w-[min(22rem,calc(100vw-2rem))] min-w-0 rounded-2xl border border-border bg-popover p-2 text-popover-foreground shadow-md"
             >
                 <div className="scrollbar flex max-h-[calc(50dvh-3rem-var(--safe-area-top)-var(--safe-area-bottom))] flex-col gap-1 overflow-y-auto overscroll-contain">
                     {attempts.map((attempt, idx) => (
@@ -296,24 +302,24 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
             </div>
             {requestAPIKeyName && (
                 <div className="flex min-w-0 items-center gap-1.5">
-                    <KeyRound className="size-3.5 shrink-0 text-orange-500" />
+                    <KeyRound className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                     <span className="min-w-0 truncate" title={requestAPIKeyName}>{requestAPIKeyName}</span>
                 </div>
             )}
             <div className="flex min-w-0 items-center gap-1.5">
-                <Zap className="size-3.5 shrink-0 text-amber-500" />
+                <Zap className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                 <span className="min-w-0 truncate" title={firstTokenLabel}>{firstTokenLabel}</span>
             </div>
             <div className="flex min-w-0 items-center gap-1.5">
-                <Cpu className="size-3.5 shrink-0 text-blue-500" />
+                <Cpu className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
                 <span className="min-w-0 truncate" title={totalTimeLabel}>{totalTimeLabel}</span>
             </div>
             <div className="flex min-w-0 items-center gap-1.5">
-                <Gauge className="size-3.5 shrink-0 text-rose-500" />
+                <Gauge className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
                 <span className="min-w-0 truncate" title={speedLabel}>{speedLabel}</span>
             </div>
             <div className="flex min-w-0 items-center gap-1.5">
-                <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-500" />
+                <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
                 <span className="min-w-0 truncate" title={cacheRateLabel}>{cacheRateLabel}</span>
             </div>
             {log.channel > 0 && log.rate_multiplier >= 0 && (
@@ -322,10 +328,10 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
                 </div>
             )}
             <div className="flex min-w-0 items-center gap-1.5">
-                <DollarSign className="size-3.5 shrink-0 text-emerald-500" />
+                <DollarSign className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span className="min-w-0 truncate font-medium text-emerald-600 dark:text-emerald-400" title={costLabel}>{costLabel}</span>
             </div>
-            {log.attempts?.some((attempt) => attempt.sticky) && <Pin className="size-3.5 shrink-0 text-amber-500" />}
+            {log.attempts?.some((attempt) => attempt.sticky) && <Pin className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />}
         </div>
     );
 
@@ -1136,7 +1142,7 @@ export function LogCard({ log }: { log: RelayLog }) {
                                 )}
                                 {showRequestUpstreamStatus && <UpstreamStatusBadge code={log.upstream_status_code} />}
                                 {log.attempts?.some(a => a.sticky) && (
-                                    <Pin className="size-3.5 shrink-0 text-amber-500" />
+                                    <Pin className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                                 )}
                             </div>
                             <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs leading-5 tabular-nums text-muted-foreground sm:grid-cols-3 lg:grid-cols-5 [&_svg]:translate-y-px">
@@ -1146,40 +1152,40 @@ export function LogCard({ log }: { log: RelayLog }) {
                                 </div>
                                 {requestAPIKeyName && (
                                     <div className="flex min-w-0 items-center gap-1.5">
-                                        <KeyRound className="size-3.5 shrink-0 text-orange-500" />
+                                        <KeyRound className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                                         <span className="min-w-0 truncate" title={requestAPIKeyName}>{requestAPIKeyName}</span>
                                     </div>
                                 )}
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <Zap className="size-3.5 shrink-0 text-amber-500" />
+                                    <Zap className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                                     <span className="min-w-0 truncate" title={`${t('firstToken')} ${firstTokenDuration}`}>{t('firstToken')} {firstTokenDuration}</span>
                                 </div>
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <Cpu className="size-3.5 shrink-0 text-blue-500" />
+                                    <Cpu className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
                                     <span className="min-w-0 truncate" title={`${t('totalTime')} ${formatDuration(liveDuration)}`}>{t('totalTime')} {formatDuration(liveDuration)}</span>
                                 </div>
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArrowDownToLine className="size-3.5 shrink-0 text-green-500" />
+                                    <ArrowDownToLine className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                     <span className="min-w-0 truncate" title={`${t('input')} ${log.input_tokens.toLocaleString()}`}>{t('input')} {log.input_tokens.toLocaleString()}</span>
                                 </div>
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArrowUpFromLine className="size-3.5 shrink-0 text-purple-500" />
+                                    <ArrowUpFromLine className="size-3.5 shrink-0 text-purple-600 dark:text-purple-400" />
                                     <span className="min-w-0 truncate" title={`${t('output')} ${log.output_tokens.toLocaleString()}`}>{t('output')} {log.output_tokens.toLocaleString()}</span>
                                 </div>
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-500" />
+                                    <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
                                     <span className="min-w-0 truncate" title={`${t('cacheTokens')} ${log.cached_tokens?.toLocaleString() ?? '—'}`}>{t('cacheTokens')} {log.cached_tokens?.toLocaleString() ?? '—'}</span>
                                 </div>
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-500" />
+                                    <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
                                     <span className="min-w-0 truncate" title={`${t('cacheRate')} ${formatCacheRate(log.cached_tokens, log.input_tokens, locale)}`}>{t('cacheRate')} {formatCacheRate(log.cached_tokens, log.input_tokens, locale)}</span>
                                 </div>
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <Gauge className="size-3.5 shrink-0 text-rose-500" />
+                                    <Gauge className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
                                     <span className="min-w-0 truncate" title={`${t('outputSpeed')} ${formatOutputSpeed(log.output_tokens, liveDuration, log.ftut, locale, t('tokensPerSecondUnit'))}`}>{t('outputSpeed')} {formatOutputSpeed(log.output_tokens, liveDuration, log.ftut, locale, t('tokensPerSecondUnit'))}</span>
                                 </div>
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <DollarSign className="size-3.5 shrink-0 text-emerald-500" />
+                                    <DollarSign className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                     <span className="min-w-0 truncate font-medium text-emerald-600 dark:text-emerald-400" title={`${t('cost')} ${Number(log.cost).toFixed(6)}`}>{t('cost')} {Number(log.cost).toFixed(6)}</span>
                                 </div>
                             </div>

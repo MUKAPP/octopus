@@ -427,6 +427,7 @@
         }
     },
     "setting": {
+        "loadFailed": "Failed to load settings, please retry",
         "appearance": "Appearance",
         "system": "System",
         "theme": {
@@ -701,6 +702,7 @@
             "sessionKeepTimeHint": "Unit: seconds, keeps using the same channel within a session, 0 = disabled",
             "items": "Selected Models",
             "search": "Search channel or model",
+            "noMatchingModels": "No matching channels or models",
             "addItem": "Add Model",
             "autoAdd": "Auto Add",
             "clear": "Clear",
