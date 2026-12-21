@@ -1,3 +1,4 @@
+import { PriceSelect } from './PriceControls';
 import type { ReactNode } from 'react';
 import { ChevronDown, Clock3, Layers, Network, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'use-intl';
@@ -10,12 +11,12 @@ const labels = ['input', 'output', 'cacheRead', 'cacheWrite'];
 function RuleSection({ title, icon: Icon, count, children }: {
     title: string; icon: LucideIcon; count: number; children: ReactNode;
 }) {
-    return <details className="group/rule min-w-0" onInvalidCapture={event => { event.currentTarget.open = true; }}>
+    return <details className="price-disclosure group/rule min-w-0" onInvalidCapture={event => { event.currentTarget.open = true; }}>
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 font-medium hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             {title}
             {count > 0 && <span className="rounded-full bg-primary/10 px-2 text-xs leading-5 tabular-nums text-primary">{count}</span>}
-            <ChevronDown aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground group-open/rule:rotate-180" />
+            <ChevronDown aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-emphasized motion-reduce:transition-none group-open/rule:rotate-180" />
         </summary>
         <div className="space-y-2 px-3 pb-3">{children}</div>
     </details>;
@@ -45,28 +46,27 @@ export function Advanced({ value, change, base }: { value: PriceRules; change: (
             <p className="text-xs text-muted-foreground">{t('tierHint')}</p>
             {tiers.map((tier, i) => {
                 const update = (patch: Partial<typeof tier>) => setTiers(tiers.map((row, j) => i === j ? { ...row, ...patch } : row));
-                return <fieldset key={i} className="space-y-2 rounded-xl border p-3">
+                return <fieldset key={i} className="price-reveal min-w-0 space-y-2 rounded-xl border p-3">
                     <div className="flex items-end gap-2">
                         <label className="flex-1 text-xs">{t('above')}
                             <Input type="number" className="h-9 rounded-xl" required min={(tiers[i - 1]?.above || 0) + 1} max={Number.MAX_SAFE_INTEGER} step="1" value={tier.above || ''} onChange={e => update({ above: +e.target.value })} />
                         </label>
-                        <Button variant="ghost" type="button" onClick={() => setTiers(tiers.filter((_, j) => i !== j))}>{t('card.delete')}</Button>
+                        <Button className="rounded-xl" variant="ghost" type="button" onClick={() => setTiers(tiers.filter((_, j) => i !== j))}>{t('card.delete')}</Button>
                     </div>
                     <RateInputs value={tier} change={update} />
                 </fieldset>;
             })}
-            <Button type="button" size="sm" variant="secondary" onClick={() => setTiers([...tiers, { ...seed, above: (tiers.at(-1)?.above ?? 0) + 200000 }])}>{t('addTier')}</Button>
+            <Button className="rounded-xl" type="button" size="sm" variant="secondary" onClick={() => setTiers([...tiers, { ...seed, above: (tiers.at(-1)?.above ?? 0) + 200000 }])}>{t('addTier')}</Button>
         </RuleSection>
         <RuleSection title={t('channels')} icon={Network} count={channels.length}>
             <p className="text-xs text-muted-foreground">{t('channelHint')}</p>
-            <select className="h-9 w-full rounded-xl border bg-card px-2" aria-label={t('addChannel')} value="" onChange={e => setChannels([...channels, { ...seed, channel_id: +e.target.value }])}>
-                <option value="" disabled>{t('addChannel')}</option>
-                {[...names].filter(([id]) => !channels.some(c => c.channel_id === id)).map(([id, name]) => <option key={id} value={id}>{name} · #{id}</option>)}
-            </select>
-            {channels.map(row => <fieldset key={row.channel_id} className="space-y-2 rounded-xl border p-3">
+            <PriceSelect className="w-full" label={t('addChannel')} value=""
+                options={[...names].filter(([id]) => !channels.some(c => c.channel_id === id)).map(([id, name]) => ({ value: String(id), label: name + ' · #' + id }))}
+                onChange={id => setChannels([...channels, { ...seed, channel_id: Number(id) }])} />
+            {channels.map(row => <fieldset key={row.channel_id} className="price-reveal min-w-0 space-y-2 rounded-xl border p-3">
                 <div className="flex items-center justify-between gap-2">
                     <span className="truncate">{names.get(row.channel_id)} · #{row.channel_id}</span>
-                    <Button type="button" variant="ghost" onClick={() => setChannels(channels.filter(c => c !== row))}>{t('card.delete')}</Button>
+                    <Button className="rounded-xl" type="button" variant="ghost" onClick={() => setChannels(channels.filter(c => c !== row))}>{t('card.delete')}</Button>
                 </div>
                 <RateInputs value={row} change={patch => setChannels(channels.map(c => c === row ? { ...c, ...patch } : c))} />
             </fieldset>)}

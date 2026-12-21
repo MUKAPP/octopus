@@ -1,3 +1,4 @@
+import { PriceSelect } from './PriceControls';
 import { useTranslations } from 'use-intl';
 import type { PriceRules, Rates } from '@/api/model';
 import { rateKeys } from '@/api/model';
@@ -11,13 +12,10 @@ export function Currency({ rules, change, usd }: { rules: PriceRules; change: (r
     const code = fx?.code ?? 'USD';
     return <div className="space-y-2 text-sm">
         <div className="grid grid-cols-2 items-end gap-3">
-            <label className={fx ? undefined : 'col-span-2 grid grid-cols-2 items-center gap-3 font-medium'}>{t('currency')}
-                <select className="block h-9 w-full rounded-xl border bg-card px-2 font-normal" value={code} onChange={e => change({
-                    ...rules, exchange: e.target.value === 'USD' ? undefined : { code: e.target.value, per_usd: 0 },
-                })}>
-                    {codes.map(c => <option key={c}>{c}</option>)}
-                </select>
-            </label>
+            <div className={fx ? 'min-w-0' : 'col-span-2 grid grid-cols-2 items-center gap-3 font-medium'}>{t('currency')}
+                <PriceSelect className="w-full" label={t('currency')} value={code} options={codes.map(c => ({ value: c, label: c }))}
+                    onChange={next => change({ ...rules, exchange: next === 'USD' ? undefined : { code: next, per_usd: 0 } })} />
+            </div>
             {fx && <label>1 USD = ({code})
                 <Input className="h-9 rounded-xl" type="number" required min="0.00000001" max="100000000" step="any" value={fx.per_usd || ''}
                     onChange={e => change({ ...rules, exchange: { code, per_usd: +e.target.value } })} />

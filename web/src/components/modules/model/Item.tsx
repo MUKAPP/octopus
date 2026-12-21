@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 
 interface ModelItemProps {
     model: LLMInfo;
+    models: LLMInfo[];
     layout?: 'grid' | 'list';
     selected?: boolean;
     toggle?: () => void;
@@ -32,7 +33,7 @@ function formatModelPrice(price: number, locale: string): string {
     });
 }
 
-export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selected, toggle }: ModelItemProps) {
+export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid', selected, toggle }: ModelItemProps) {
     const t = useTranslations('model');
     const locale = useLocale();
     const isListLayout = layout === 'list';
@@ -162,7 +163,7 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selec
                     dismissOnClickOutside={false}
                     className="flex min-h-0 min-w-0 w-(--overlay-width) max-w-full max-h-(--overlay-height) flex-col overflow-hidden rounded-3xl bg-card px-4 py-5 text-card-foreground sm:px-6 md:max-w-[624px]"
                 >
-                    <ModelEditDialogContent model={model} />
+                    <ModelEditDialogContent model={model} models={models} />
                 </MorphingDialogContent>
             </MorphingDialogContainer>
         </MorphingDialog>

@@ -116,12 +116,12 @@ export function Model() {
                         <div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
                             <SearchX className="size-10 opacity-40" aria-hidden="true" />
                             <p className="text-sm">{models?.length ? t('noResults') : t('empty')}</p>
-                            {!!models?.length && <Button variant="outline" onClick={() => { setFilter('all'); setSearch(pageKey, ''); }}>{t('resetFilters')}</Button>}
+                            {!!models?.length && <Button className="rounded-xl" variant="outline" onClick={() => { setFilter('all'); setSearch(pageKey, ''); }}>{t('resetFilters')}</Button>}
                         </div>
                     )
                 }
                 getItemKey={(model) => `model-${model.name}`}
-                renderItem={(model) => <ModelItem model={model} layout={layout} selected={selection?.includes(model.name)}
+                renderItem={(model) => <ModelItem model={model} models={sortedModels} layout={layout} selected={selection?.includes(model.name)}
                     toggle={selection ? () => setSelection(selection.includes(model.name) ? selection.filter(n => n !== model.name) : [...selection, model.name]) : undefined} />}
             />
         </div>

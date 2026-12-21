@@ -4,7 +4,7 @@ import { Advanced } from './Advanced';
 import type { PriceRules } from '@/api/model';
 import { Estimate } from './Estimate';
 import { useId, useState } from 'react';
-import { Loader2, Trash2, X } from 'lucide-react';
+import { Copy, Loader2, Trash2, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useTranslations } from 'use-intl';
 import { useUpdateModel, type LLMInfo } from '@/api/model';
@@ -67,7 +67,14 @@ export function ModelDeleteOverlay({
     );
 }
 
-export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
+function priceFields(price: LLMInfo) {
+    return {
+        input: String(price.input), output: String(price.output),
+        cache_read: String(price.cache_read), cache_write: String(price.cache_write),
+    };
+}
+
+export function ModelEditDialogContent({ model, models }: { model: LLMInfo; models: LLMInfo[] }) {
     const { setIsOpen } = useMorphingDialog();
     const t = useTranslations('model.overlay');
     const pricing = useTranslations('model');
@@ -77,15 +84,21 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
     const baseId = useId();
 
     const [initial] = useState(() => convertPrices(model, model.rules?.exchange?.per_usd ?? 1));
-    const [editValues, setEditValues] = useState(() => ({
-        input: initial.input.toString(),
-        output: initial.output.toString(),
-        cache_read: initial.cache_read.toString(),
-        cache_write: initial.cache_write.toString(),
-    }));
+    const [editValues, setEditValues] = useState(() => priceFields(initial));
+    const [copying, setCopying] = useState(false);
     const [schedule, setSchedule] = useState<PriceScheduleDraft | null>(() => toScheduleDraft(initial.price_schedule));
 
     const [rules, setRules] = useState<PriceRules>(initial.rules ?? {});
+    const copyPrices = (from: LLMInfo, all: boolean) => {
+        const copied = convertPrices(from, (all ? from.rules : rules)?.exchange?.per_usd ?? 1);
+        setEditValues(priceFields(copied));
+        if (all) {
+            setSchedule(toScheduleDraft(copied.price_schedule));
+            setRules(copied.rules ?? {});
+        }
+        setSource(all && from.price_source === 'free' ? 'free' : 'manual');
+        setCopying(false);
+    };
     const entered = {
         rules: source !== 'free' && Object.values(rules).some(v => v !== undefined) ? rules : undefined,
         name: model.name,
@@ -116,13 +129,17 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
     return (
         <>
             <MorphingDialogTitle className="shrink-0">
-                <header className="mb-4 flex items-start justify-between gap-3">
+                <header className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
                     <div className="min-w-0">
                         <h2 className="truncate text-2xl font-bold text-card-foreground">{model.name}</h2>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{t('subtitle')}</p>
+                        <p className={`mt-0.5 text-xs text-muted-foreground ${copying ? '' : 'hidden sm:block'}`}>{copying ? pricing('copyFrom') : t('subtitle')}</p>
                     </div>
+                    {!copying && <Button type="button" size="sm" variant="ghost" disabled={updateModel.isPending}
+                        className="-ml-2 row-start-2 justify-self-start gap-1 rounded-xl px-2 text-primary sm:row-start-1 sm:col-start-2 sm:ml-0" onClick={() => setCopying(true)}>
+                        <Copy className="size-4" />{pricing('copyFrom')}
+                    </Button>}
                     <MorphingDialogClose
-                        className="relative right-0 top-0 shrink-0"
+                        className="relative right-0 top-0 col-start-[-2] row-start-1 shrink-0"
                         variants={{
                             initial: { opacity: 0, scale: 0.8 },
                             animate: { opacity: 1, scale: 1 },
@@ -131,16 +148,19 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                     />
                 </header>
             </MorphingDialogTitle>
-            <form onSubmit={handleSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {copying ? <CopyPrices models={models} target={model.name} rate={rules.exchange?.per_usd ?? 1}
+                cancel={() => setCopying(false)} apply={copyPrices} /> :
+            <form onSubmit={handleSubmit} className="price-reveal flex min-h-0 min-w-0 flex-1 flex-col">
                 <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 py-1">
                     <FieldGroup className="gap-3">
                         <fieldset className="min-w-0">
                             <legend className="sr-only">{pricing('source')}</legend>
-                            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1">
+                            <div className="relative grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1">
+                                <span aria-hidden className={`pointer-events-none absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 rounded-xl bg-card shadow-sm transition-transform duration-200 ease-emphasized motion-reduce:transition-none dark:bg-accent ${source === 'auto' ? 'translate-x-[calc(100%+0.25rem)]' : source === 'free' ? 'translate-x-[calc(200%+0.5rem)]' : ''}`} />
                                 {(['manual', 'auto', 'free'] as const).map(mode => (
-                                    <label key={mode} className="flex cursor-pointer">
+                                    <label key={mode} className="relative flex cursor-pointer">
                                         <input type="radio" name={`${baseId}-source`} className="peer sr-only" checked={source === mode} onChange={() => setSource(mode)} />
-                                        <span className="flex min-h-10 w-full items-center justify-center rounded-xl px-1 text-center text-sm font-medium text-muted-foreground hover:text-foreground peer-checked:bg-card peer-checked:text-primary peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                                        <span className="flex min-h-10 w-full items-center justify-center rounded-xl px-1 text-center text-sm font-medium text-muted-foreground hover:text-foreground transition-colors duration-150 motion-reduce:transition-none peer-checked:text-primary dark:peer-checked:text-accent-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
                                             {pricing(mode)}
                                         </span>
                                     </label>
@@ -232,7 +252,51 @@ export function ModelEditDialogContent({ model }: { model: LLMInfo }) {
                         {updateModel.isPending ? t('saving') : t('save')}
                     </Button>
                 </div>
-            </form>
+            </form>}
         </>
     );
+}
+
+function CopyPrices({ models, target, rate, cancel, apply }: {
+    models: LLMInfo[]; target: string; rate: number; cancel: () => void;
+    apply: (from: LLMInfo, all: boolean) => void;
+}) {
+    const t = useTranslations('model');
+    const [query, setQuery] = useState('');
+    const [selected, setSelected] = useState('');
+    const [all, setAll] = useState(false);
+    const search = query.trim().toLowerCase();
+    const matches = models.filter(m => m.name !== target && m.price_source !== 'missing' && m.name.toLowerCase().includes(search));
+    const from = matches.find(m => m.name === selected);
+    const invalidRate = !all && !(rate >= 1e-8 && rate <= 1e8);
+    return <>
+        <MorphingDialogDescription className="price-reveal scrollbar min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1 text-sm">
+            <Input className="rounded-xl" autoFocus type="search" placeholder={t('copySearch')} aria-label={t('copySearch')} value={query}
+                onChange={e => { setQuery(e.target.value); setSelected(''); }} />
+            <fieldset className="min-w-0">
+                <legend className="sr-only">{t('choose')}</legend>
+                <div className="scrollbar max-h-48 overflow-y-auto overscroll-contain rounded-xl border">
+                    {!matches.length && <p className="p-3 text-muted-foreground">{t('noResults')}</p>}
+                    {matches.map(m => <label key={m.name} className="flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 transition-colors motion-reduce:transition-none hover:bg-muted has-checked:bg-primary/10">
+                        <input type="radio" name="copy-source" className="accent-primary" checked={selected === m.name} onChange={() => setSelected(m.name)} />
+                        <span className="min-w-0 flex-1 break-all">{m.name}</span>
+                        <span className="text-xs text-muted-foreground">{t(m.price_source ?? 'manual')}</span>
+                    </label>)}
+                </div>
+            </fieldset>
+            {[false, true].map(full => <label key={String(full)} className="flex cursor-pointer items-start gap-2">
+                <input type="radio" name="copy-scope" className="mt-1 accent-primary" checked={all === full} onChange={() => setAll(full)} />
+                <span className="font-medium">{t(full ? 'copyAll' : 'copyBase')}
+                    <span className="mt-1 block text-xs font-normal leading-relaxed text-muted-foreground">{t(full ? 'copyAllHint' : 'copyBaseHint')}</span>
+                </span>
+            </label>)}
+            <p role="status" className="rounded-xl bg-muted/60 p-3 text-xs leading-relaxed">
+                {invalidRate ? t('copyRateHint') : all && from?.price_source === 'free' ? t('freeHint') : t('copyManualHint')}
+            </p>
+        </MorphingDialogDescription>
+        <div className="price-reveal mt-3 flex shrink-0 gap-2 border-t pt-4">
+            <Button type="button" variant="secondary" className="h-11 flex-1 rounded-xl" onClick={cancel}>{t('overlay.cancel')}</Button>
+            <Button type="button" className="h-11 flex-1 rounded-xl" disabled={!from || invalidRate} onClick={() => from && apply(from, all)}>{t('copyDraft')}</Button>
+        </div>
+    </>;
 }

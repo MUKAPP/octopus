@@ -1,3 +1,4 @@
+import { PriceSelect } from './PriceControls';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { rateKeys, useModelChannelList, usePriceBatch, type LLMInfo, type PriceChange } from '@/api/model';
@@ -60,21 +61,18 @@ export function Batch({ models, selected, visibleCount, selectAll, close }: {
     return <div className="mb-3 space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-3 text-sm">
         {!preview ? <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium tabular-nums" role="status">{t('selectedCount', { count: selected.length, total: visibleCount })}</span>
-            <Button variant="outline" size="sm" disabled={!visibleCount} onClick={selectAll}>{t(selected.length && selected.length === visibleCount ? 'deselect' : 'allVisible')}</Button>
-            <select className="h-9 max-w-full rounded-xl border bg-card px-2" aria-label={t('batch')} value={action} onChange={e => { setAction(e.target.value as Action); setFrom(''); }}>
-                {actions.map(a => <option key={a} value={a}>{t(a)}</option>)}
-            </select>
+            <Button className="rounded-xl" variant="outline" size="sm" disabled={!visibleCount} onClick={selectAll}>{t(selected.length && selected.length === visibleCount ? 'deselect' : 'allVisible')}</Button>
+            <PriceSelect label={t('batch')} value={action} onChange={next => { setAction(next as Action); setFrom(''); }}
+                options={actions.map(value => ({ value, label: t(value) }))} />
             {action === 'scale' && <input type="number" min="0" step="any" aria-label={t('scale')} className="h-9 w-24 rounded-xl border px-2" value={factor} onChange={e => setFactor(e.target.value)} />}
-            {requiresSource && <select className="h-9 max-w-full rounded-xl border bg-card px-2" aria-label={t('choose')} value={from} onChange={e => setFrom(e.target.value)}>
-                <option value="">{t('choose')}</option>
-                {models.filter(m => action === 'template' ? m.price_schedule : m.price_source !== 'missing').map(m => <option key={m.name}>{m.name}</option>)}
-            </select>}
-            <Button size="sm" disabled={!selected.length || (requiresSource && !source) || (cleanup && !channels) || (action === 'scale' && (!factor || +factor < 0 || !Number.isFinite(+factor)))} onClick={prepare}>{t('preview')}</Button>
+            {requiresSource && <PriceSelect label={t('choose')} value={from} onChange={setFrom}
+                options={models.filter(m => action === 'template' ? m.price_schedule : m.price_source !== 'missing').map(m => ({ value: m.name, label: m.name }))} />}
+            <Button className="rounded-xl" size="sm" disabled={!selected.length || (requiresSource && !source) || (cleanup && !channels) || (action === 'scale' && (!factor || +factor < 0 || !Number.isFinite(+factor)))} onClick={prepare}>{t('preview')}</Button>
         </div> : <>
             <div className="flex flex-wrap items-center gap-2">
                 <strong>{t(action)}</strong><span>{t('skip', { count: Math.max(0, selected.length - preview.length) })}</span>
-                <Button size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setDraft(null)}>{t('overlay.cancel')}</Button>
-                <Button size="sm" disabled={!preview.length || mutation.isPending} onClick={() => mutation.mutate({ changes: preview, cleanup }, {
+                <Button className="rounded-xl" size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setDraft(null)}>{t('overlay.cancel')}</Button>
+                <Button className="rounded-xl" size="sm" disabled={!preview.length || mutation.isPending} onClick={() => mutation.mutate({ changes: preview, cleanup }, {
                     onSuccess: () => { toast.success(t('toast.updated')); close(); },
                     onError: error => toast.error(t('toast.updateFailed'), { description: error.message }),
                 })}>{t('confirm', { count: preview.length })}</Button>

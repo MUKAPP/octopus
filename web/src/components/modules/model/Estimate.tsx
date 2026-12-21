@@ -1,3 +1,6 @@
+import { format } from 'date-fns';
+import { ScheduleTimeField } from './PriceScheduleEditor';
+import { PriceSelect, EstimateDatePicker } from './PriceControls';
 import { Calculator, ChevronDown, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
@@ -13,10 +16,10 @@ export function Estimate({ model }: { model: LLMInfo }) {
     const fx = model.rules?.exchange;
     const money = (n: number) => fx ? dollars(n) + ' ≈ ' + Number((n * fx.per_usd).toPrecision(7)) + ' ' + fx.code : dollars(n);
     const estimate = useEstimate();
-    const [at, setAt] = useState(() => {
-        const now = new Date();
-        return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    });
+    const [now] = useState(() => new Date());
+    const [day, setDay] = useState(() => format(now, 'yyyy-MM-dd'));
+    const [time, setTime] = useState(() => format(now, 'HH:mm'));
+    const at = /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? day + 'T' + time : '';
     const [counts, setCounts] = useState({ input: '1000', output: '500', cache_read: '0', cache_write: '0', write_5m: '0', write_1h: '0' });
     const { data: channels } = useModelChannelList();
     const [channel, setChannel] = useState(0);
@@ -26,36 +29,42 @@ export function Estimate({ model }: { model: LLMInfo }) {
     const request = { model, usage, at: at ? new Date(at).toISOString() : '' };
     const current = JSON.stringify(request) === JSON.stringify(estimate.variables);
     const result = current && estimate.data;
-    return <details className="group/estimate rounded-2xl border bg-muted/25 p-3 text-sm">
+    return <details className="price-disclosure group/estimate rounded-2xl border bg-muted/25 p-3 text-sm">
         <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 font-medium">
             <Calculator className="size-4 text-muted-foreground" />{t('estimate')}
-            <ChevronDown className="ml-auto size-4 group-open/estimate:rotate-180" />
+            <ChevronDown className="ml-auto size-4 transition-transform duration-200 ease-emphasized motion-reduce:transition-none group-open/estimate:rotate-180" />
         </summary>
         <div className="mt-3 grid gap-2">
-            <label>{t('when')}<Input type="datetime-local" value={at} onChange={e => setAt(e.target.value)} /></label>
-            {!!model.rules?.channels?.length && <select className="h-9 w-full rounded-xl border bg-card px-2" aria-label={t('channels')} value={channel_id} onChange={e => setChannel(+e.target.value)}>
-                <option value={0}>{t('defaultChannel')}</option>
-                {model.rules.channels.map(row => <option key={row.channel_id} value={row.channel_id}>{channels?.find(c => c.channel_id === row.channel_id)?.channel_name} · #{row.channel_id}</option>)}
-            </select>}
+            <div className="grid gap-1">
+                <span>{t('when')}</span>
+                <div className="grid min-w-0 grid-cols-[minmax(8.25rem,1fr)_minmax(0,1fr)] gap-2">
+                    <EstimateDatePicker value={day} onChange={setDay} />
+                    <ScheduleTimeField estimate label={t('when')} value={time} onChange={setTime} />
+                </div>
+            </div>
+            {!!model.rules?.channels?.length && <PriceSelect className="w-full" label={t('channels')} value={String(channel_id)} onChange={id => setChannel(Number(id))}
+                options={[{ value: '0', label: t('defaultChannel') }, ...model.rules.channels.map(row => ({
+                    value: String(row.channel_id), label: (channels?.find(c => c.channel_id === row.channel_id)?.channel_name ?? '') + ' · #' + row.channel_id,
+                }))]} />}
             <p className="text-xs text-muted-foreground">{t('usage')}</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {rateKeys.map((key, i) => <label key={key}>{t('overlay.' + labels[i])}
-                    <Input inputMode="numeric" value={counts[key]} onChange={e => setCounts({ ...counts, [key]: e.target.value })} />
+                    <Input className="rounded-xl" inputMode="numeric" value={counts[key]} onChange={e => setCounts({ ...counts, [key]: e.target.value })} />
                     {result && <span className="text-xs tabular-nums">{money(result.cost[key])}</span>}
                 </label>)}
             </div>
             <p className="text-xs text-muted-foreground">{t('ttlCount')}</p>
             <div className="grid grid-cols-2 gap-2">
                 {(['write_5m', 'write_1h'] as const).map(key => <label key={key}>{t(key)}
-                    <Input inputMode="numeric" value={counts[key]} onChange={e => setCounts({ ...counts, [key]: e.target.value })} />
+                    <Input className="rounded-xl" inputMode="numeric" value={counts[key]} onChange={e => setCounts({ ...counts, [key]: e.target.value })} />
                 </label>)}
             </div>
             {invalid && <p className="text-destructive">{t('invalidUsage')}</p>}
-            <Button type="button" variant="secondary" disabled={invalid || !at || estimate.isPending} onClick={e => {
+            <Button className="rounded-xl" type="button" variant="secondary" disabled={invalid || !at || estimate.isPending} onClick={e => {
                 if (e.currentTarget.form?.reportValidity()) estimate.mutate(request);
             }}>{estimate.isPending && <Loader2 className="animate-spin motion-reduce:animate-none" />}{t('estimate')}</Button>
             {current && estimate.error && <p role="alert">{estimate.error.message}</p>}
-            {result && <div role="status" className="space-y-1 rounded-xl border bg-card p-3 tabular-nums [overflow-wrap:anywhere]">
+            {result && <div role="status" className="price-reveal space-y-1 rounded-xl border bg-card p-3 tabular-nums [overflow-wrap:anywhere]">
                 <p className="text-xs text-muted-foreground">{result.source === 'missing' && t('noPreset') + ' · '}
                 {result.channel_id > 0 && '#' + result.channel_id + ' · '}
                 {result.above > 0 && t('above') + ' ' + result.above + ' · '}

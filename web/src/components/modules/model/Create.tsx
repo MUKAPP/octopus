@@ -1,3 +1,4 @@
+import { PriceSelect } from './PriceControls';
 import { Currency } from './Currency';
 import { convertPrices } from './price-currency';
 import { Advanced } from './Advanced';
@@ -96,11 +97,10 @@ export function CreateDialogContent() {
                                 required
                             />
                         </Field>
-                        <label className="flex items-center justify-between text-sm">{pricing('source')}
-                            <select className="h-9 rounded-xl border bg-card px-3" value={source} onChange={e => setSource(e.target.value as typeof source)}>
-                                {(['manual', 'auto', 'free'] as const).map(mode => <option key={mode} value={mode}>{pricing(mode)}</option>)}
-                            </select>
-                        </label>
+                        <div className="flex items-center justify-between gap-2 text-sm">{pricing('source')}
+                            <PriceSelect label={pricing('source')} value={source} onChange={next => setSource(next as typeof source)}
+                                options={['manual', 'auto', 'free'].map(value => ({ value, label: pricing(value) }))} />
+                        </div>
                         {source === 'free' && <p className="text-sm text-muted-foreground">{pricing('freeHint')}</p>}
                         {source !== 'free' && <Currency rules={rules} change={setRules} usd={source === 'auto' ? undefined : payload} />}
                         <fieldset disabled={source !== 'manual'} className={source === 'free' || source === 'auto' ? 'hidden' : 'grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4'}>

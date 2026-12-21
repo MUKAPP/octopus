@@ -1,11 +1,12 @@
+import { PriceSelect, ExcludedDatePicker } from './PriceControls';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Clock, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Clock, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import type { LLMPrice } from '@/api/model';
 import { clock, nextRange, scheduleWeek, week, type PriceScheduleDraft, type RuleDraft } from './price-schedule';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
 const zones = ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? ['Asia/Shanghai'])];
@@ -43,7 +44,8 @@ function formatScheduleTime(hour: number, minute: number): string {
     return `${padTimeUnit(hour)}:${padTimeUnit(minute)}`;
 }
 
-function ScheduleTimeField({
+export function ScheduleTimeField({
+    estimate = false,
     label,
     value,
     allowEndOfDay = false,
@@ -52,6 +54,7 @@ function ScheduleTimeField({
     label: string;
     value: string;
     allowEndOfDay?: boolean;
+    estimate?: boolean;
     onChange: (value: string) => void;
 }) {
     const t = useTranslations('model.schedule');
@@ -111,7 +114,7 @@ function ScheduleTimeField({
 
     return (
         <div className="grid min-w-0 gap-1">
-            <label htmlFor={inputId} className="text-xs text-muted-foreground">
+            <label htmlFor={inputId} className={estimate ? 'sr-only' : 'text-xs text-muted-foreground'}>
                 {label}
             </label>
             <div className="relative flex min-w-0 items-center">
@@ -120,8 +123,8 @@ function ScheduleTimeField({
                     type="text"
                     inputMode="numeric"
                     autoComplete="off"
-                    required
-                    pattern={allowEndOfDay ? END_PATTERN : START_PATTERN}
+                    required={!estimate}
+                    pattern={estimate ? undefined : allowEndOfDay ? END_PATTERN : START_PATTERN}
                     placeholder={allowEndOfDay ? '24:00' : '09:00'}
                     aria-invalid={isInvalid || undefined}
                     value={value}
@@ -179,7 +182,7 @@ function ScheduleTimeField({
                                             setOpen(false);
                                         }}
                                         className={cn(
-                                            'rounded-lg border px-2 py-1 text-xs tabular-nums transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-ring',
+                                            'rounded-lg border px-2 py-1 text-xs hover:bg-muted motion-safe:transition-transform motion-safe:active:scale-[0.98] tabular-nums transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-ring',
                                             isActive
                                                 ? 'border-primary/30 bg-primary/10 font-medium text-primary'
                                                 : 'border-border/70 bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -261,21 +264,22 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
     const t = useTranslations('model.schedule');
     const id = useId();
     const timezoneId = useId();
+    const timezoneInput = useRef<HTMLInputElement | null>(null);
     const excludedDatesId = useId();
-    const [first, setFirst] = useState('');
-    const [last, setLast] = useState('');
+    const [zonesOpen, setZonesOpen] = useState(false);
+    const [zoneFilter, setZoneFilter] = useState('');
     const { days, conflicts } = scheduleWeek(value?.rules ?? []);
     const dates = [...new Set(value?.excludedDates.split(/[,，\s]+/).filter(Boolean))];
+    const matchingZones = zonesOpen ? zones.filter(zone => zone.toLowerCase().includes(zoneFilter)) : [];
     let offset = '';
     try {
         offset = new Intl.DateTimeFormat('en', { timeZone: value?.timezone.trim(), timeZoneName: 'longOffset' }).formatToParts().find(p => p.type === 'timeZoneName')?.value ?? '';
     } catch { /* Empty offset marks invalid input. */ }
-    const addDates = () => {
-        if (!value || !first) return;
+    const addDates = (first: string, last: string) => {
+        if (!value) return;
         const selected = new Set(dates);
-        for (let day = Date.parse(first); day <= Date.parse(last || first); day += 86400000) selected.add(new Date(day).toISOString().slice(0, 10));
+        for (let day = Date.parse(first); day <= Date.parse(last); day += 86400000) selected.add(new Date(day).toISOString().slice(0, 10));
         onChange({ ...value, excludedDates: [...selected].sort().join(', ') });
-        setFirst(''); setLast('');
     };
     const addRule = () => {
         const rule: RuleDraft = {
@@ -301,22 +305,40 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
             </div>
             {value && <>
                 <p className="text-xs leading-relaxed text-muted-foreground">{t('hint')}</p>
-                <datalist id={id + '-zones'}>{zones.map(zone => <option key={zone} value={zone} />)}</datalist>
                 <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="grid min-w-0 gap-1">
                         <label htmlFor={timezoneId} className="text-xs text-muted-foreground">
                             {t('timezone')} · {offset || t('badZone')}
                         </label>
-                        <Input
-                            id={timezoneId}
-                            list={id + '-zones'}
-                            ref={node => { node?.setCustomValidity(offset ? '' : t('badZone')); }}
-                            value={value.timezone}
-                            onChange={event => onChange({ ...value, timezone: event.target.value })}
-                            placeholder="Asia/Shanghai"
-                            required
-                            className="h-9 rounded-xl text-base sm:text-sm"
-                        />
+                        <Popover open={zonesOpen && !!matchingZones.length} onOpenChange={open => { setZonesOpen(open); setZoneFilter(''); }}>
+                            <PopoverAnchor asChild>
+                                <div className="relative min-w-0">
+                                    <Input id={timezoneId} value={value.timezone} autoComplete="off" required
+                                        ref={node => { timezoneInput.current = node; node?.setCustomValidity(offset ? '' : t('badZone')); }}
+                                        onChange={event => {
+                                            const zone = event.target.value;
+                                            onChange({ ...value, timezone: zone });
+                                            setZoneFilter(zone.toLowerCase());
+                                            setZonesOpen(true);
+                                        }}
+                                        placeholder="Asia/Shanghai" className="h-9 rounded-xl pr-9 text-base sm:text-sm" />
+                                    <PopoverTrigger asChild>
+                                        <Button type="button" variant="ghost" aria-label={t('timezone')} className="absolute top-1 right-1 size-7 rounded-lg p-0"><ChevronDown /></Button>
+                                    </PopoverTrigger>
+                                </div>
+                            </PopoverAnchor>
+                            <PopoverContent align="start" className="scrollbar z-[70] max-h-56 w-(--radix-popover-trigger-width) overflow-y-auto rounded-2xl p-1"
+                                onOpenAutoFocus={event => { if (document.activeElement === timezoneInput.current) event.preventDefault(); }}
+                                onCloseAutoFocus={event => { if (document.activeElement === timezoneInput.current) event.preventDefault(); }}
+                                onInteractOutside={event => { if (event.target === timezoneInput.current) event.preventDefault(); }}>
+                                {matchingZones.map(zone => (
+                                    <button key={zone} type="button" className="block w-full rounded-lg px-2 py-2 text-left text-sm break-all transition-colors motion-reduce:transition-none hover:bg-accent focus-visible:bg-accent aria-pressed:bg-muted"
+                                        aria-pressed={zone === value.timezone} onClick={() => { onChange({ ...value, timezone: zone }); setZonesOpen(false); }}>
+                                        {zone}
+                                    </button>
+                                ))}
+                            </PopoverContent>
+                        </Popover>
                     </div>
                     <div className="grid min-w-0 gap-1">
                         <label htmlFor={excludedDatesId} className="text-xs text-muted-foreground">
@@ -331,9 +353,7 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                         />
                     </div>
                     <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-                        <Input className="w-40 rounded-xl" type="date" aria-label={t('range')} value={first} onChange={e => setFirst(e.target.value)} />
-                        <Input className="w-40 rounded-xl" type="date" aria-label={t('until')} min={first} value={last} onChange={e => setLast(e.target.value)} />
-                        <Button type="button" variant="secondary" size="sm" disabled={!first || !!last && (last < first || Date.parse(last) - Date.parse(first) > 365 * 86400000)} onClick={addDates}>{t('range')}</Button>
+                        <ExcludedDatePicker add={addDates} />
                         {dates.map(date => <button key={date} type="button" className="rounded-full bg-muted px-2 py-1 text-xs" onClick={() => onChange({ ...value, excludedDates: dates.filter(d => d !== date).join(', ') })}>{date} ×</button>)}
                     </div>
                     <p className="sm:col-span-2 text-xs leading-relaxed text-muted-foreground">{t('datesHint')}</p>
@@ -352,7 +372,7 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                 {value.rules.map((rule, index) => {
                     const conflict = conflicts.get(index);
                     const error = conflict ? t('conflict', { number: conflict.other + 1, day: t('day' + conflict.day), range: clock(conflict.start) + '–' + clock(conflict.end) }) : rule.start === rule.end ? t('same') : '';
-                    return <fieldset key={index} className="min-w-0 space-y-3 rounded-2xl border border-border/80 bg-muted/20 p-3.5">
+                    return <fieldset key={index} className="price-reveal min-w-0 space-y-3 rounded-2xl border border-border/80 bg-muted/20 p-3.5">
                     <legend className="px-1.5 text-xs font-medium text-muted-foreground"><span className={cn('mr-1 inline-block size-2 rounded-full', colors[index % colors.length])} />{t('rule', { number: index + 1 })}</legend>
                     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
                     <div className="flex items-center gap-2">
@@ -381,7 +401,7 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                     <div className="space-y-1.5">
                         <p className="text-xs text-muted-foreground">{t('weekdays')}</p>
                         <div className="flex flex-wrap gap-1" role="group" aria-label={t('weekdays')}>
-                            {(['daily', 'workdays', 'weekend'] as const).map((key, i) => <Button key={key} type="button" size="sm" variant="secondary" onClick={() => updateRule(index, { weekdays: [[], week.slice(0, 5), [6, 0]][i] })}>{t(key)}</Button>)}
+                            {(['daily', 'workdays', 'weekend'] as const).map((key, i) => <Button className="rounded-xl" key={key} type="button" size="sm" variant="secondary" onClick={() => updateRule(index, { weekdays: [[], week.slice(0, 5), [6, 0]][i] })}>{t(key)}</Button>)}
                             <div className="basis-full" />
                             {week.map(day => {
                                 const selected = !rule.weekdays?.length || rule.weekdays.includes(day);
@@ -396,9 +416,9 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                         </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <select className="h-9 rounded-xl border bg-card px-2 text-sm" aria-label={t('ratio')} value={rule.multiplier === undefined ? 'fixed' : 'ratio'} onChange={event => updateRule(index, { multiplier: event.target.value === 'fixed' ? undefined : 1 })}>
-                            <option value="fixed">{t('fixed')}</option><option value="ratio">{t('ratio')}</option>
-                        </select>
+                        <PriceSelect label={t('ratio')} value={rule.multiplier === undefined ? 'fixed' : 'ratio'}
+                            options={['fixed', 'ratio'].map(value => ({ value, label: t(value) }))}
+                            onChange={mode => updateRule(index, { multiplier: mode === 'fixed' ? undefined : 1 })} />
                         {rule.multiplier !== undefined && <>
                             <Input type="number" className="w-24 rounded-xl" aria-label={t('ratio')} required min="0" step="any" value={rule.multiplier} onChange={e => updateRule(index, { multiplier: e.target.value === '' ? '' : Number(e.target.value) })} />
                             {[0.5, 0.7, 0.8, 0.9, 2].map(m => <button type="button" className="rounded-lg border px-2 py-1 text-xs" key={m} onClick={() => updateRule(index, { multiplier: m })}>{m}×</button>)}
