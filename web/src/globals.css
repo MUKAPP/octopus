@@ -18,18 +18,16 @@
   --muted-foreground: oklch(0.5192 0.0198 84.5869);
   --accent: #397848;
   --accent-foreground: oklch(0.9792 0.0091 150.6929);
-  --destructive: oklch(0.5787 0.1500 34.8321);
+  --destructive: oklch(0.515 0.165 32);
   --destructive-foreground: oklch(0.9796 0.0101 32.5158);
-  --border: oklch(0.8795 0.0142 88.6926);
-  /* 卡片边界：略淡于通用 border，用于大卡片容器，亮暗主题自动派生。 */
-  --card-border: color-mix(in oklch, var(--border) 62%, var(--card));
-  --input: oklch(0.8795 0.0142 88.6926);
+  --border: oklch(0.835 0.015 88.6926);
+  --input: oklch(0.79 0.016 88.6926);
   --ring: var(--primary);
-  --chart-1: oklch(0.6809 0.1201 145.0433);
-  --chart-2: oklch(0.6195 0.1100 147.8559);
-  --chart-3: oklch(0.5605 0.1006 149.7572);
-  --chart-4: oklch(0.5006 0.0903 151.8023);
-  --chart-5: oklch(0.4388 0.0792 155.5552);
+  --chart-1: #347644;
+  --chart-2: #218388;
+  --chart-3: #3b6fd8;
+  --chart-4: #c47d16;
+  --chart-5: #7d4dc4;
   --sidebar: oklch(0.9891 0.0017 325.5900);
   --sidebar-foreground: oklch(0.3514 0.0250 84.4589);
   --sidebar-primary: oklch(0.8816 0.0425 82.4690);
@@ -77,8 +75,7 @@ html.dark,
   --destructive: #ff9689;
   --destructive-foreground: #3c100c;
   --border: #414f48;
-  --card-border: color-mix(in oklch, var(--border) 70%, var(--card));
-  --input: #708378;
+  --input: #4f6057;
   --ring: var(--primary);
   --chart-1: var(--primary);
   --chart-2: #70ced1;
@@ -98,16 +95,16 @@ html.dark,
   --shadow-y: 1px;
   --shadow-blur: 3px;
   --shadow-spread: 0px;
-  --shadow-opacity: 0.1;
+  --shadow-opacity: 0.35;
   --shadow-color: #000000;
-  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
-  --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);
-  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);
-  --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 2px 4px -1px hsl(0 0% 0% / 0.10);
-  --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);
-  --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);
-  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
+  --shadow-2xs: 0 1px 2px 0px hsl(0 0% 0% / 0.28);
+  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.32);
+  --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.38), 0 1px 2px -1px hsl(0 0% 0% / 0.34);
+  --shadow: 0 2px 4px 0px hsl(0 0% 0% / 0.40), 0 1px 2px -1px hsl(0 0% 0% / 0.34);
+  --shadow-md: 0 3px 6px -1px hsl(0 0% 0% / 0.42), 0 2px 4px -1px hsl(0 0% 0% / 0.36);
+  --shadow-lg: 0 6px 12px -2px hsl(0 0% 0% / 0.46), 0 3px 6px -2px hsl(0 0% 0% / 0.38);
+  --shadow-xl: 0 12px 24px -4px hsl(0 0% 0% / 0.50), 0 4px 8px -2px hsl(0 0% 0% / 0.40);
+  --shadow-2xl: 0 20px 36px -6px hsl(0 0% 0% / 0.58);
 }
 
 @theme inline {
@@ -128,7 +125,6 @@ html.dark,
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
-  --color-card-border: var(--card-border);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
@@ -249,10 +245,6 @@ html.dark,
   transition:
     opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
     background-color 120ms ease,
-    width 140ms cubic-bezier(0.23, 1, 0.32, 1),
-    height 140ms cubic-bezier(0.23, 1, 0.32, 1),
-    left 140ms cubic-bezier(0.23, 1, 0.32, 1),
-    top 140ms cubic-bezier(0.23, 1, 0.32, 1),
     box-shadow 140ms ease;
 }
 
@@ -342,10 +334,17 @@ html.dark,
   background: linear-gradient(
     to bottom,
     var(--background) 0%,
-    color-mix(in oklch, var(--background) 84%, transparent) 46%,
-    color-mix(in oklch, var(--background) 48%, transparent) 76%,
+    color-mix(in srgb, var(--background) 84%, transparent) 46%,
+    color-mix(in srgb, var(--background) 48%, transparent) 76%,
     transparent 100%
   );
+}
+
+@media (min-width: 768px) {
+  .progressive-blur-top {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
+  }
 }
 
 .progressive-blur-top > span {

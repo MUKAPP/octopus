@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
 import { toast } from '@/components/common/Toast';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 
 export function SettingCircuitBreaker() {
     const t = useTranslations('setting');
@@ -93,22 +93,20 @@ export function SettingCircuitBreaker() {
             <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
                 <Zap className="h-5 w-5" />
                 {t('circuitBreaker.title')}
-                <TooltipProvider>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <button
-                                type="button"
-                                aria-label={t('circuitBreaker.hint')}
-                                className="-m-1 rounded-md p-1 text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                            >
-                                <HelpCircle className="size-4 cursor-help" />
-                            </button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                            {t('circuitBreaker.hint')}
-                        </TooltipContent>
-                    </Tooltip>
-                </TooltipProvider>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <button
+                            type="button"
+                            aria-label={t('circuitBreaker.hint')}
+                            className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        >
+                            <HelpCircle className="size-4 cursor-help" />
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        {t('circuitBreaker.hint')}
+                    </TooltipContent>
+                </Tooltip>
             </h2>
 
 

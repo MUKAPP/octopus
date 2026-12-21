@@ -34,7 +34,7 @@ function TabsList({ className, ...props }: TabsListProps) {
   const shouldReduceMotion = useReducedMotion() ?? false;
   return (
     <TabsHighlightPrimitive
-      transition={shouldReduceMotion ? { duration: 0 } : undefined}
+      transition={shouldReduceMotion ? { duration: 0.12 } : undefined}
       className="absolute z-0 inset-0 rounded-xl bg-card shadow-sm dark:bg-accent"
     >
       <TabsListPrimitive

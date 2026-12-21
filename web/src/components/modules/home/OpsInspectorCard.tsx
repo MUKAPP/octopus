@@ -13,7 +13,7 @@ import {
     XCircle,
 } from 'lucide-react';
 import { useFormatter, useLocale, useTranslations } from 'use-intl';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 import { useAPIKeyList } from '@/api/apikey';
 import { useChannelList } from '@/api/channel';
 import { useStatsAPIKey } from '@/api/stats';
@@ -474,9 +474,7 @@ export function OpsInspectorCard() {
                                 <p className="text-xs">{t('noEntities')}</p>
                             </div>
                         ) : (
-                            <TooltipProvider openDelay={200} closeDelay={150}>
-                                {summary.items.map(renderItemRow)}
-                            </TooltipProvider>
+                            summary.items.map(renderItemRow)
                         )}
                     </div>
                 </div>

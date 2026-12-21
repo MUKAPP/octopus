@@ -23,7 +23,7 @@ import {
     useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/animate-ui/components/animate/tabs';
-import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/animate-ui/components/animate/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 
 /**
  * 时间与数值格式统一交给调用方传入的界面 locale。
@@ -1086,8 +1086,7 @@ export function LogCard({ log }: { log: RelayLog }) {
         return undefined;
     }, [orderedAttempts]);
     return (
-        <TooltipProvider>
-            <MorphingDialog>
+        <MorphingDialog>
                 <MorphingDialogTrigger
                     className={cn(
                         "rounded-3xl border bg-card w-full text-left",
@@ -1349,6 +1348,5 @@ export function LogCard({ log }: { log: RelayLog }) {
                     </MorphingDialogContent>
                 </MorphingDialogContainer>
             </MorphingDialog>
-        </TooltipProvider>
     );
 }

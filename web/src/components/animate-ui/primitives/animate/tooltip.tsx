@@ -19,7 +19,21 @@ import {
 } from '@floating-ui/react';
 
 import { getStrictContext } from '@/lib/get-strict-context';
+import { safeAreaCollisionPadding, useSafeAreaInsets } from '@/hooks/use-safe-area-insets';
 import { Slot, type WithAsChild } from '@/components/animate-ui/primitives/animate/slot';
+
+const HOVER_FINE_QUERY = '(hover: hover) and (pointer: fine)';
+
+function canHover(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia(HOVER_FINE_QUERY).matches;
+}
+
+function transformOriginFromSide(side: Side): string {
+  if (side === 'top') return 'bottom center';
+  if (side === 'bottom') return 'top center';
+  if (side === 'left') return 'right center';
+  return 'left center';
+}
 
 type Side = 'top' | 'bottom' | 'left' | 'right';
 type Align = 'start' | 'center' | 'end';
@@ -41,6 +55,7 @@ type GlobalTooltipContextType = {
   hideTooltip: () => void;
   hideImmediate: () => void;
   currentTooltip: TooltipData | null;
+  instant: boolean;
   transition: Transition;
   globalId: string;
   setReferenceEl: (el: HTMLElement | null) => void;
@@ -99,6 +114,7 @@ function TooltipProvider({
   const globalId = React.useId();
   const [currentTooltip, setCurrentTooltip] =
     React.useState<TooltipData | null>(null);
+  const [instant, setInstant] = React.useState(false);
   const timeoutRef = React.useRef<number | null>(null);
   const lastCloseTimeRef = React.useRef<number>(0);
   const referenceElRef = React.useRef<HTMLElement | null>(null);
@@ -107,13 +123,18 @@ function TooltipProvider({
     (data: TooltipData) => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       if (currentTooltip !== null) {
+        setInstant(true);
         setCurrentTooltip(data);
         return;
       }
       const now = Date.now();
-      const delay = now - lastCloseTimeRef.current < closeDelay ? 0 : openDelay;
+      const withinSwitchWindow = now - lastCloseTimeRef.current < closeDelay;
+      const delay = withinSwitchWindow ? 0 : openDelay;
       timeoutRef.current = window.setTimeout(
-        () => setCurrentTooltip(data),
+        () => {
+          setInstant(withinSwitchWindow);
+          setCurrentTooltip(data);
+        },
         delay,
       );
     },
@@ -178,6 +199,7 @@ function TooltipProvider({
         hideTooltip,
         hideImmediate,
         currentTooltip,
+        instant,
         transition,
         globalId: id ?? globalId,
         setReferenceEl,
@@ -252,6 +274,7 @@ function TooltipPortal(props: TooltipPortalProps) {
 type TooltipPositionerProps = {
   data: TooltipData;
   open: boolean;
+  instant: boolean;
   transition: Transition;
   referenceElRef: React.RefObject<HTMLElement | null>;
   onExitComplete: () => void;
@@ -260,6 +283,7 @@ type TooltipPositionerProps = {
 function TooltipPositioner({
   data,
   open,
+  instant,
   transition,
   referenceElRef,
   onExitComplete,
@@ -267,6 +291,7 @@ function TooltipPositioner({
   const arrowRef = React.useRef<SVGSVGElement | null>(null);
   const { showTooltip, hideTooltip } = useGlobalTooltip();
   const shouldReduceMotion = useReducedMotion() ?? false;
+  const insets = useSafeAreaInsets();
   const scrollable = 'data-scrollable-tooltip' in data.contentProps;
 
   const { refs, x, y, strategy, context, update, isPositioned } = useFloating({
@@ -279,7 +304,7 @@ function TooltipPositioner({
         crossAxis: data.alignOffset,
       }),
       flip(),
-      shift({ padding: 8 }),
+      shift({ padding: safeAreaCollisionPadding(insets, 8) }),
       // `arrowRef` is a ref object; Floating UI accepts refs and reads `.current` internally.
       // The hook lint rule (`react-hooks/refs`) flags passing refs during render, but this is safe here.
       // eslint-disable-next-line react-hooks/refs
@@ -297,10 +322,10 @@ function TooltipPositioner({
   const ready = x != null && y != null;
   const Component = data.contentAsChild ? Slot : motion.div;
   const resolvedSide = getResolvedSide(context.placement);
-  const closedState = shouldReduceMotion
+  const closedState = shouldReduceMotion || instant
     ? { opacity: 0 }
     : { opacity: 0, scale: 0.96, ...initialFromSide(resolvedSide) };
-  const openState = shouldReduceMotion
+  const openState = shouldReduceMotion || instant
     ? { opacity: 1 }
     : { opacity: 1, scale: 1, x: 0, y: 0 };
 
@@ -318,7 +343,7 @@ function TooltipPositioner({
           position: strategy,
           top: 0,
           left: 0,
-          zIndex: 50,
+          zIndex: 80,
           transform: `translate3d(${x!}px, ${y!}px, 0)`,
           visibility: open && !isPositioned ? 'hidden' : undefined,
         }}
@@ -332,21 +357,23 @@ function TooltipPositioner({
             }}
           >
             <Component
+              id={`tooltip-${data.id}`}
+              role="tooltip"
               data-slot="tooltip-content"
               data-side={resolvedSide}
               data-align={data.align}
               data-state={open ? 'open' : 'closed'}
-              initial={closedState}
+              initial={instant ? openState : closedState}
               animate={open ? openState : closedState}
               exit={closedState}
               onAnimationComplete={() => {
                 if (!open) onExitComplete();
               }}
-              transition={shouldReduceMotion ? { duration: 0.12 } : transition}
+              transition={instant ? { duration: 0 } : shouldReduceMotion ? { duration: 0.12 } : transition}
               {...data.contentProps}
               onMouseEnter={(event: React.MouseEvent<HTMLDivElement>) => {
                 data.contentProps.onMouseEnter?.(event);
-                if (scrollable && open) showTooltip(data);
+                if (scrollable && open && canHover()) showTooltip(data);
               }}
               onMouseLeave={(event: React.MouseEvent<HTMLDivElement>) => {
                 data.contentProps.onMouseLeave?.(event);
@@ -354,6 +381,7 @@ function TooltipPositioner({
               }}
               style={{
                 position: 'relative',
+                transformOrigin: transformOriginFromSide(resolvedSide),
                 ...(data.contentProps?.style || {}),
               }}
             />
@@ -365,7 +393,7 @@ function TooltipPositioner({
 }
 
 function TooltipOverlay() {
-  const { currentTooltip, transition, referenceElRef } = useGlobalTooltip();
+  const { currentTooltip, instant, transition, referenceElRef } = useGlobalTooltip();
 
   const [rendered, setRendered] = React.useState<{
     data: TooltipData | null;
@@ -387,6 +415,7 @@ function TooltipOverlay() {
       key={rendered.data.id}
       data={rendered.data}
       open={rendered.open}
+      instant={instant}
       transition={transition}
       referenceElRef={referenceElRef}
       onExitComplete={() => setRendered({ data: null, open: false })}
@@ -535,7 +564,7 @@ function TooltipTrigger({
   const handlePointerDown = React.useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       onPointerDown?.(e);
-      if (currentTooltip?.id === id) {
+      if (e.pointerType !== 'mouse' || currentTooltip?.id === id) {
         suppressNextFocusRef.current = true;
         hideImmediate();
         Promise.resolve().then(() => {
@@ -549,6 +578,7 @@ function TooltipTrigger({
   const handleMouseEnter = React.useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       onMouseEnter?.(e);
+      if (!canHover()) return;
       handleOpen();
     },
     [handleOpen, onMouseEnter],
@@ -566,6 +596,7 @@ function TooltipTrigger({
     (e: React.FocusEvent<HTMLDivElement>) => {
       onFocus?.(e);
       if (suppressNextFocusRef.current) return;
+      if (!e.currentTarget.matches(':focus-visible')) return;
       handleOpen();
     },
     [handleOpen, onFocus],
@@ -579,6 +610,7 @@ function TooltipTrigger({
     [hideTooltip, onBlur],
   );
 
+  const isOpen = currentTooltip?.id === id;
   const Component = asChild ? Slot : motion.div;
 
   return (
@@ -589,10 +621,11 @@ function TooltipTrigger({
       onMouseLeave={handleMouseLeave}
       onFocus={handleFocus}
       onBlur={handleBlur}
+      aria-describedby={isOpen ? `tooltip-${id}` : undefined}
       data-slot="tooltip-trigger"
       data-side={side}
       data-align={align}
-      data-state={currentTooltip?.id === id ? 'open' : 'closed'}
+      data-state={isOpen ? 'open' : 'closed'}
       {...props}
     />
   );

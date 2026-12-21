@@ -337,11 +337,13 @@ function TabsContents({
 
     const ro = new ResizeObserver(() => {
       cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => setHeight(measure(activeIndex)));
+      rafId = requestAnimationFrame(() => {
+        const nextHeight = measure(activeIndex);
+        setHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+      });
     });
 
     ro.observe(pane);
-    ro.observe(container);
 
     roRef.current = ro;
     return () => {
@@ -351,7 +353,7 @@ function TabsContents({
     };
   }, [activeIndex, childrenArray.length, measure]);
 
-  const effectiveTransition = shouldReduceMotion ? { duration: 0 } : transition;
+  const effectiveTransition = shouldReduceMotion ? { duration: 0.12 } : transition;
 
   return (
     <motion.div
@@ -413,7 +415,7 @@ function TabsContent({
       inert={!isActive}
       style={{ overflow: 'clip', ...style }}
       animate={shouldReduceMotion ? { opacity: isActive ? 1 : 0 } : { opacity: isActive ? 1 : 0, filter: isActive ? 'blur(0px)' : 'blur(8px)' }}
-      transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.36, ease: [0.25, 0.46, 0.45, 0.94] }}
+      transition={shouldReduceMotion ? { duration: 0.12 } : { duration: 0.36, ease: [0.25, 0.46, 0.45, 0.94] }}
     />
   );
 }

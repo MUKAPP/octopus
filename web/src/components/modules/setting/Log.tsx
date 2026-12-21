@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 import { SettingKey, useSettingList, useSetSetting } from '@/api/setting';
 import { useClearLogs } from '@/api/endpoints/log';
 import { toast } from '@/components/common/Toast';
@@ -79,22 +79,20 @@ export function SettingLog() {
                     <div className="flex items-center gap-3">
                         <Bug className="h-5 w-5 shrink-0 text-muted-foreground" />
                         <label htmlFor={debugModeId} className="text-sm font-medium">{t('log.debug.label')}</label>
-                        <TooltipProvider>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <button
-                                        type="button"
-                                        aria-label={t('log.debug.details')}
-                                        className="-m-1 rounded-md p-1 text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                                    >
-                                        <HelpCircle className="size-4 cursor-help" />
-                                    </button>
-                                </TooltipTrigger>
-                                <TooltipContent className="max-w-[min(22rem,calc(100vw-2rem))]">
-                                    {t('log.debug.details')}
-                                </TooltipContent>
-                            </Tooltip>
-                        </TooltipProvider>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <button
+                                    type="button"
+                                    aria-label={t('log.debug.details')}
+                                    className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <HelpCircle className="size-4 cursor-help" />
+                                </button>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-[min(22rem,calc(100vw-2rem))]">
+                                {t('log.debug.details')}
+                            </TooltipContent>
+                        </Tooltip>
                     </div>
                     <p id={`${debugModeId}-hint`} className="ml-8 text-xs leading-relaxed text-muted-foreground">
                         {t('log.debug.hint')}

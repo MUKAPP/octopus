@@ -474,12 +474,13 @@ function HighlightItem<T extends React.ElementType>({
 
   if (!React.isValidElement(children)) return children;
 
-  const dataAttributes = { 'data-active': isActive ? 'true' : 'false', 'aria-selected': isActive, 'data-disabled': isDisabled, 'data-value': childValue, 'data-highlight': true,
+  const dataAttributes = { 'data-active': isActive ? 'true' : 'false', 'data-disabled': isDisabled, 'data-value': childValue, 'data-highlight': true,
   };
 
   const commonHandlers = hover
     ? {
       onMouseEnter: (e: React.MouseEvent<HTMLDivElement>) => {
+        if (typeof window !== 'undefined' && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
         setActiveValue(childValue);
         element.props.onMouseEnter?.(e);
       },

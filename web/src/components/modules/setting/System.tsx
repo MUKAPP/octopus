@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useSettingList, useSetSetting, SettingKey } from '@/api/setting';
 import { toast } from '@/components/common/Toast';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 
 export function SettingSystem() {
     const t = useTranslations('setting');
@@ -159,22 +159,20 @@ export function SettingSystem() {
                 <div className="flex items-center gap-3">
                     <Clock className="h-5 w-5 shrink-0 text-muted-foreground" />
                     <label htmlFor={statsSaveIntervalId} className="text-sm font-medium">{t('statsSaveInterval.label')}</label>
-                    <TooltipProvider>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <button
-                                    type="button"
-                                    aria-label={t('statsSaveInterval.hint')}
-                                    className="-m-1 rounded-md p-1 text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                                >
-                                    <HelpCircle className="size-4 cursor-help" />
-                                </button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                {t('statsSaveInterval.hint')}
-                            </TooltipContent>
-                        </Tooltip>
-                    </TooltipProvider>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <button
+                                type="button"
+                                aria-label={t('statsSaveInterval.hint')}
+                                className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            >
+                                <HelpCircle className="size-4 cursor-help" />
+                            </button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            {t('statsSaveInterval.hint')}
+                        </TooltipContent>
+                    </Tooltip>
                 </div>
                 <Input
                     id={statsSaveIntervalId}
@@ -194,22 +192,20 @@ export function SettingSystem() {
                 <div className="flex items-center gap-3">
                     <Filter className="h-5 w-5 shrink-0 text-muted-foreground" />
                     <label htmlFor={modelFilterId} className="text-sm font-medium">{t('modelFilter.label')}</label>
-                    <TooltipProvider>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <button
-                                    type="button"
-                                    aria-label={t('modelFilter.hint')}
-                                    className="-m-1 rounded-md p-1 text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                                >
-                                    <HelpCircle className="size-4 cursor-help" />
-                                </button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                {t('modelFilter.hint')}
-                            </TooltipContent>
-                        </Tooltip>
-                    </TooltipProvider>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <button
+                                type="button"
+                                aria-label={t('modelFilter.hint')}
+                                className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            >
+                                <HelpCircle className="size-4 cursor-help" />
+                            </button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            {t('modelFilter.hint')}
+                        </TooltipContent>
+                    </Tooltip>
                 </div>
                 <Input
                     id={modelFilterId}
@@ -226,24 +222,22 @@ export function SettingSystem() {
                 <div className="flex items-center gap-3">
                     <Shield className="h-5 w-5 shrink-0 text-muted-foreground" />
                     <span className="text-sm font-medium">{t('corsAllowOrigins.label')}</span>
-                    <TooltipProvider>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <button
-                                    type="button"
-                                    aria-label={`${t('corsAllowOrigins.hint')} ${t('corsAllowOrigins.example')}`}
-                                    className="-m-1 rounded-md p-1 text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                                >
-                                    <HelpCircle className="size-4 cursor-help" />
-                                </button>
-                            </TooltipTrigger>
-                            <TooltipContent>
-                                {t('corsAllowOrigins.hint')}
-                                <br />
-                                {t('corsAllowOrigins.example')}
-                            </TooltipContent>
-                        </Tooltip>
-                    </TooltipProvider>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <button
+                                type="button"
+                                aria-label={`${t('corsAllowOrigins.hint')} ${t('corsAllowOrigins.example')}`}
+                                className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            >
+                                <HelpCircle className="size-4 cursor-help" />
+                            </button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                            {t('corsAllowOrigins.hint')}
+                            <br />
+                            {t('corsAllowOrigins.example')}
+                        </TooltipContent>
+                    </Tooltip>
                 </div>
                 <Popover>
                     <PopoverTrigger asChild>

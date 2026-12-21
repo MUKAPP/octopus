@@ -46,7 +46,8 @@ function TooltipContent({
 }: TooltipContentProps) {
   return (
     <TooltipContentPrimitive
-      className={cn( 'z-50 w-fit bg-muted text-muted-foreground rounded-md shadow-md',
+      className={cn(
+        'z-[80] w-fit rounded-xl border border-border bg-popover text-popover-foreground shadow-md',
         className,
       )}
       {...props}
@@ -57,7 +58,7 @@ function TooltipContent({
       <TooltipArrowPrimitive
         withTransition={false}
         className={cn(
-          "fill-muted size-3 data-[side='bottom']:translate-y-[1px] data-[side='right']:translate-x-[1px] data-[side='left']:translate-x-[-1px] data-[side='top']:translate-y-[-1px]",
+          "fill-popover stroke-border stroke-[1px] size-3 data-[side='bottom']:translate-y-[1px] data-[side='right']:translate-x-[1px] data-[side='left']:translate-x-[-1px] data-[side='top']:translate-y-[-1px]",
           arrowClassName,
         )}
         tipRadius={2}

@@ -24,7 +24,7 @@ import { GroupMode } from '@/api/group';
 import type { SelectedMember } from './ItemList';
 import { MemberList } from './ItemList';
 import { matchesGroupName, memberKey, normalizeKey, MODE_LABELS } from './utils';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 import { HelpCircle } from 'lucide-react';
 
 
@@ -419,22 +419,20 @@ export function GroupEditor({
                         <Field>
                             <FieldLabel htmlFor="group-first-token-time-out">
                                 {t('form.firstTokenTimeOut')}
-                                <TooltipProvider>
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <button
-                                                type="button"
-                                                aria-label={t('form.firstTokenTimeOutHint')}
-                                                className="inline-flex rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                                            >
-                                                <HelpCircle className="size-4" />
-                                            </button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                            {t('form.firstTokenTimeOutHint')}
-                                        </TooltipContent>
-                                    </Tooltip>
-                                </TooltipProvider>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <button
+                                            type="button"
+                                            aria-label={t('form.firstTokenTimeOutHint')}
+                                            className="inline-flex rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                        >
+                                            <HelpCircle className="size-4" />
+                                        </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        {t('form.firstTokenTimeOutHint')}
+                                    </TooltipContent>
+                                </Tooltip>
                             </FieldLabel>
                             <Input
                                 id="group-first-token-time-out"
@@ -463,22 +461,20 @@ export function GroupEditor({
                         <Field>
                             <FieldLabel htmlFor="group-session-keep-time">
                                 {t('form.sessionKeepTime')}
-                                <TooltipProvider>
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <button
-                                                type="button"
-                                                aria-label={t('form.sessionKeepTimeHint')}
-                                                className="inline-flex rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                                            >
-                                                <HelpCircle className="size-4" />
-                                            </button>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                            {t('form.sessionKeepTimeHint')}
-                                        </TooltipContent>
-                                    </Tooltip>
-                                </TooltipProvider>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <button
+                                            type="button"
+                                            aria-label={t('form.sessionKeepTimeHint')}
+                                            className="inline-flex rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                        >
+                                            <HelpCircle className="size-4" />
+                                        </button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        {t('form.sessionKeepTimeHint')}
+                                    </TooltipContent>
+                                </Tooltip>
                             </FieldLabel>
                             <Input
                                 id="group-session-keep-time"

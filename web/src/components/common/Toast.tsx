@@ -7,11 +7,11 @@ type ToastOptions = {
 };
 
 const icons = {
-    success: <CircleCheck className="size-5 text-primary" />,
-    error: <CircleX className="size-5 text-destructive" />,
-    warning: <AlertTriangle className="size-5 text-destructive/70" />,
-    info: <Info className="size-5 text-accent dark:text-chart-3" />,
-    loading: <Loader2 className="size-5 text-muted-foreground animate-spin" />,
+    success: <CircleCheck className="size-4 text-emerald-600 dark:text-emerald-400" />,
+    error: <CircleX className="size-4 text-destructive" />,
+    warning: <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />,
+    info: <Info className="size-4 text-sky-600 dark:text-sky-400" />,
+    loading: <Loader2 className="size-4 text-muted-foreground animate-spin motion-reduce:animate-none" />,
 };
 
 export const toast = {
