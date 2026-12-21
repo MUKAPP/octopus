@@ -1,6 +1,8 @@
 import { Batch } from './Batch';
 import { useMemo, useState } from 'react';
-import { SearchX } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, SearchX, X } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { useModelList, rateKeys, type RateKey } from '@/api/model';
 import { ModelItem } from './Item';
@@ -31,8 +33,9 @@ export function Model() {
     }, [models, sortOrder, sort, layout]);
 
     const setFilter = useToolbarViewOptionsStore(s => s.setModelFilter);
-    const missing = sortedModels.filter(m => m.price_source === 'missing').length;
-    const visibleModels = useMemo(() => {
+    const filters = useTranslations('toolbar.popover.filter.model');
+    const setSearch = useSearchStore(s => s.setSearchTerm);
+    const groups = useMemo(() => {
         const term = searchTerm.toLowerCase().trim();
         const byName = !term ? sortedModels : sortedModels.filter((m) => m.name.toLowerCase().includes(term));
         const hasPricing = (model: (typeof byName)[number]) =>
@@ -42,14 +45,18 @@ export function Model() {
             model.input + model.output + model.cache_read + model.cache_write > 0 ||
             model.price_schedule?.rules.some(rule => rule.multiplier === undefined && rule.input + rule.output + rule.cache_read + rule.cache_write > 0) === true;
 
-        if (filter === 'priced') {
-            return byName.filter(hasPricing);
-        }
-        if (filter === 'scheduled') return byName.filter(m => m.price_schedule?.rules.length);
-        if (filter !== 'all') return byName.filter(m => m.price_source === filter);
-
-        return byName;
-    }, [sortedModels, searchTerm, filter]);
+        return {
+            all: byName,
+            auto: byName.filter(m => m.price_source === 'auto'),
+            manual: byName.filter(m => (m.price_source ?? 'manual') === 'manual'),
+            free: byName.filter(m => m.price_source === 'free'),
+            missing: byName.filter(m => m.price_source === 'missing'),
+            scheduled: byName.filter(m => m.price_schedule?.rules.length),
+            priced: byName.filter(hasPricing),
+        };
+    }, [sortedModels, searchTerm]);
+    const visibleModels = groups[filter];
+    const selected = visibleModels.filter(row => selection?.includes(row.name));
 
     return (
         <div className="relative flex flex-1 flex-col">
@@ -62,24 +69,41 @@ export function Model() {
                     isRetrying={isFetching}
                 />
             )}
-            <div className="flex items-center gap-2">
-                <button type="button" className="mb-2 rounded-lg bg-muted px-3 py-1 text-sm" onClick={() => setSelection(selection ? null : [])}>{selection ? t('overlay.cancel') : t('batch')}</button>
-                {missing > 0 && <button type="button" className="mb-2 self-start rounded-lg bg-muted px-3 py-1 text-sm" onClick={() => setFilter(filter === 'missing' ? 'all' : 'missing')}>{t('missing')} · {missing}</button>}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1">
+                    {(['all', 'auto', 'manual', 'free', 'missing', 'scheduled', 'priced'] as const).map(key => (
+                        <button key={key} type="button" aria-pressed={filter === key}
+                            onClick={() => setFilter(key === filter ? 'all' : key)}
+                            className={cn('inline-flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium transition-colors motion-reduce:transition-none',
+                                filter === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                key === 'missing' && groups.missing.length > 0 && filter !== key && 'text-amber-700 dark:text-amber-400')}>
+                            {filters(key)}<span className="rounded-md bg-foreground/10 px-1.5 text-xs tabular-nums">{groups[key].length}</span>
+                        </button>
+                    ))}
+                </div>
+                <Button variant={selection ? 'secondary' : 'outline'} className="rounded-xl" onClick={() => setSelection(selection ? null : [])}>
+                    {selection ? <X /> : <ListChecks />}{selection ? t('overlay.cancel') : t('batch')}
+                </Button>
             </div>
-            {selection && <Batch models={sortedModels} selected={visibleModels.filter(row => selection.includes(row.name))} close={close}
-                selectAll={() => setSelection(visibleModels.every(row => selection.includes(row.name)) ? [] : visibleModels.map(row => row.name))} />}
-            {layout === 'list' && <div className={'mb-2 hidden grid-cols-[minmax(0,1fr)_repeat(4,12%)] pr-[108px] text-xs text-muted-foreground lg:grid ' + (selection ? 'pl-[108px]' : 'pl-20')}>
-                <button className="text-left" onClick={() => setSort(null)}>{t('create.name')}</button>
-                {rateKeys.map((key, i) => <button key={key} className="text-right" onClick={() => setSort({ key, direction: sort?.key === key ? -sort.direction : 1 })}>
-                    {t('overlay.' + ['input', 'output', 'cacheRead', 'cacheWrite'][i])}{sort?.key === key && (sort.direction === 1 ? ' ↑' : ' ↓')}
-                </button>)}
+            {selection && <Batch models={sortedModels} selected={selected} visibleCount={visibleModels.length} close={close}
+                selectAll={() => setSelection(selected.length === visibleModels.length ? [] : visibleModels.map(row => row.name))} />}
+            <p className="mb-2 px-1 text-xs text-muted-foreground">{t('create.priceHint')}</p>
+            {layout === 'list' && <div className={cn('mb-2 hidden grid-cols-[minmax(0,1fr)_repeat(4,15%)] rounded-xl bg-muted/60 py-1 text-xs text-muted-foreground lg:grid', selection ? 'pl-[97px] pr-[17px]' : 'pl-[69px] pr-[105px]')}>
+                <button className="text-left hover:text-foreground" onClick={() => setSort(null)}>{t('create.name')}</button>
+                {rateKeys.map((key, i) => {
+                    const Icon = sort?.key !== key ? ArrowUpDown : sort.direction === 1 ? ArrowUp : ArrowDown;
+                    return <button key={key} className={cn('flex min-h-8 items-center justify-end gap-1 hover:text-foreground', sort?.key === key && 'font-semibold text-primary')}
+                        onClick={() => setSort({ key, direction: sort?.key === key ? -sort.direction : 1 })}>
+                        {t('overlay.' + ['input', 'output', 'cacheRead', 'cacheWrite'][i])}<Icon className="size-3" />
+                    </button>;
+                })}
             </div>}
             <VirtualizedGrid
                 items={visibleModels}
                 isLoading={isLoading}
                 layout={layout}
                 columns={{ default: 1, md: 2, lg: 3 }}
-                estimateItemHeight={112}
+                estimateItemHeight={layout === 'list' ? 84 : 172}
                 emptyState={
                     isError && models === undefined ? (
                         <ListRequestError
@@ -92,6 +116,7 @@ export function Model() {
                         <div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
                             <SearchX className="size-10 opacity-40" aria-hidden="true" />
                             <p className="text-sm">{models?.length ? t('noResults') : t('empty')}</p>
+                            {!!models?.length && <Button variant="outline" onClick={() => { setFilter('all'); setSearch(pageKey, ''); }}>{t('resetFilters')}</Button>}
                         </div>
                     )
                 }

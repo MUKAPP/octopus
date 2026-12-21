@@ -717,6 +717,9 @@
         "noResults": "沒有符合目前搜尋或篩選條件的分組"
     },
     "model": {
+        "resetFilters": "清除搜尋和篩選",
+        "selectedCount": "已選 {count} / {total}",
+        "deselect": "取消全選",
         "empty": "暫無模型價格，點擊上方建立按鈕新增",
         "auto": "自動同步",
         "manual": "手動定價",

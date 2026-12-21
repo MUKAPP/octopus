@@ -29,15 +29,17 @@ function proposal(row: LLMInfo, action: Action, factor: number, source?: LLMInfo
     }
 }
 
-export function Batch({ models, selected, selectAll, close }: {
-    models: LLMInfo[]; selected: LLMInfo[]; selectAll: () => void; close: () => void;
+export function Batch({ models, selected, visibleCount, selectAll, close }: {
+    models: LLMInfo[]; selected: LLMInfo[]; visibleCount: number; selectAll: () => void; close: () => void;
 }) {
     const t = useTranslations('model');
     const mutation = usePriceBatch();
     const [action, setAction] = useState<Action>('scale');
     const [factor, setFactor] = useState('1');
     const [from, setFrom] = useState('');
-    const [preview, setPreview] = useState<PriceChange[] | null>(null);
+    const [draft, setDraft] = useState<{ names: string; changes: PriceChange[] } | null>(null);
+    const names = JSON.stringify(selected.map(row => row.name).sort());
+    const preview = draft?.names === names ? draft.changes : null;
     const { data: channels } = useModelChannelList();
     const source = models.find(m => m.name === from);
     const requiresSource = action === 'copy' || action === 'template';
@@ -50,14 +52,15 @@ export function Batch({ models, selected, selectAll, close }: {
             const after = proposal(row, action, Number(factor), source);
             if (after) changes.push({ name: row.name, before: row, after });
         }
-        setPreview(changes);
+        setDraft({ names, changes });
     };
     const describe = (m: LLMInfo) => [t(m.price_source ?? 'manual'), rateKeys.map(k => m[k]).join(' / '),
         ...(m.rules?.tiers ?? []).map(tier => '> ' + tier.above + ': ' + rateKeys.map(k => tier[k]).join('/')),
         ...(m.price_schedule?.rules ?? []).map(r => r.start + '–' + r.end + ' ' + (r.multiplier === undefined ? rateKeys.map(k => r[k]).join('/') : r.multiplier + '×'))].join(' · ');
-    return <div className="mb-3 space-y-2 rounded-2xl border bg-card p-3 text-sm">
+    return <div className="mb-3 space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-3 text-sm">
         {!preview ? <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={selectAll}>{t('allVisible')} · {selected.length}</Button>
+            <span className="font-medium tabular-nums" role="status">{t('selectedCount', { count: selected.length, total: visibleCount })}</span>
+            <Button variant="outline" size="sm" disabled={!visibleCount} onClick={selectAll}>{t(selected.length && selected.length === visibleCount ? 'deselect' : 'allVisible')}</Button>
             <select className="h-9 max-w-full rounded-xl border bg-card px-2" aria-label={t('batch')} value={action} onChange={e => { setAction(e.target.value as Action); setFrom(''); }}>
                 {actions.map(a => <option key={a} value={a}>{t(a)}</option>)}
             </select>
@@ -70,13 +73,13 @@ export function Batch({ models, selected, selectAll, close }: {
         </div> : <>
             <div className="flex flex-wrap items-center gap-2">
                 <strong>{t(action)}</strong><span>{t('skip', { count: Math.max(0, selected.length - preview.length) })}</span>
-                <Button size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setPreview(null)}>{t('overlay.cancel')}</Button>
+                <Button size="sm" variant="secondary" disabled={mutation.isPending} onClick={() => setDraft(null)}>{t('overlay.cancel')}</Button>
                 <Button size="sm" disabled={!preview.length || mutation.isPending} onClick={() => mutation.mutate({ changes: preview, cleanup }, {
                     onSuccess: () => { toast.success(t('toast.updated')); close(); },
                     onError: error => toast.error(t('toast.updateFailed'), { description: error.message }),
                 })}>{t('confirm', { count: preview.length })}</Button>
             </div>
-            <div className="max-h-48 space-y-2 overflow-auto text-xs tabular-nums">
+            <div className="scrollbar max-h-48 space-y-2 overflow-auto rounded-xl bg-card p-3 text-xs tabular-nums">
                 <p>{t('order')}</p>
                 {preview.map(c => <p key={c.name} className="break-words"><strong>{c.name}</strong> · {describe(c.before)} → {cleanup ? t('card.delete') : describe(c.after)}</p>)}
             </div>

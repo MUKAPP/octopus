@@ -717,6 +717,9 @@
         "noResults": "No groups match the current search or filters"
     },
     "model": {
+        "resetFilters": "Clear search and filters",
+        "selectedCount": "{count} of {total} selected",
+        "deselect": "Deselect all",
         "empty": "No model prices yet. Use the create button above to add one.",
         "auto": "Automatic",
         "manual": "Manual",

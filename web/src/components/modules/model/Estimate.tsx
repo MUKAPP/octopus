@@ -1,3 +1,4 @@
+import { Calculator, ChevronDown, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslations } from 'use-intl';
 import { useModelChannelList, rateKeys, useEstimate, type LLMInfo } from '@/api/model';
@@ -25,8 +26,11 @@ export function Estimate({ model }: { model: LLMInfo }) {
     const request = { model, usage, at: at ? new Date(at).toISOString() : '' };
     const current = JSON.stringify(request) === JSON.stringify(estimate.variables);
     const result = current && estimate.data;
-    return <details className="rounded-xl border p-3 text-sm">
-        <summary className="cursor-pointer font-medium">{t('estimate')}</summary>
+    return <details className="group/estimate rounded-2xl border bg-muted/25 p-3 text-sm">
+        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 font-medium">
+            <Calculator className="size-4 text-muted-foreground" />{t('estimate')}
+            <ChevronDown className="ml-auto size-4 group-open/estimate:rotate-180" />
+        </summary>
         <div className="mt-3 grid gap-2">
             <label>{t('when')}<Input type="datetime-local" value={at} onChange={e => setAt(e.target.value)} /></label>
             {!!model.rules?.channels?.length && <select className="h-9 w-full rounded-xl border bg-card px-2" aria-label={t('channels')} value={channel_id} onChange={e => setChannel(+e.target.value)}>
@@ -49,13 +53,16 @@ export function Estimate({ model }: { model: LLMInfo }) {
             {invalid && <p className="text-destructive">{t('invalidUsage')}</p>}
             <Button type="button" variant="secondary" disabled={invalid || !at || estimate.isPending} onClick={e => {
                 if (e.currentTarget.form?.reportValidity()) estimate.mutate(request);
-            }}>{t('estimate')}</Button>
+            }}>{estimate.isPending && <Loader2 className="animate-spin motion-reduce:animate-none" />}{t('estimate')}</Button>
             {current && estimate.error && <p role="alert">{estimate.error.message}</p>}
-            {result && <p className="tabular-nums">{result.source === 'missing' && t('noPreset') + ' · '}
+            {result && <div role="status" className="space-y-1 rounded-xl border bg-card p-3 tabular-nums [overflow-wrap:anywhere]">
+                <p className="text-xs text-muted-foreground">{result.source === 'missing' && t('noPreset') + ' · '}
                 {result.channel_id > 0 && '#' + result.channel_id + ' · '}
                 {result.above > 0 && t('above') + ' ' + result.above + ' · '}
-                {result.rule ? t('schedule.rule', { number: result.rule }) : t('base')} · {t('total')} {money(rateKeys.reduce((n, k) => n + result.cost[k], 0))}
-                {' / '}{t('base')} {money(rateKeys.reduce((n, k) => n + result.base[k], 0))}</p>}
+                {result.rule ? t('schedule.rule', { number: result.rule }) : t('base')}</p>
+                <p className="text-base font-semibold">{t('total')} {money(rateKeys.reduce((n, k) => n + result.cost[k], 0))}</p>
+                <p className="text-xs text-muted-foreground">{t('base')} {money(rateKeys.reduce((n, k) => n + result.base[k], 0))}</p>
+            </div>}
         </div>
     </details>;
 }

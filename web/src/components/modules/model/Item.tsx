@@ -1,5 +1,5 @@
 import { memo, useId, useMemo, useState } from 'react';
-import { Pencil, Trash2, ArrowDownToLine, ArrowUpFromLine, Clock } from 'lucide-react';
+import { Pencil, Trash2, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useLocale, useTranslations } from 'use-intl';
 import { rateKeys, useDeleteModel, type LLMInfo } from '@/api/model';
@@ -41,9 +41,13 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selec
     const deleteLayoutId = `delete-btn-${model.name}-${instanceId}`;
     const deleteModel = useDeleteModel();
 
-    const { Icon: ModelIcon, className: iconClassName, color: brandColor } = useMemo(() => getModelIcon(model.name), [model.name]);
+    const { Icon: ModelIcon, className: iconClassName } = useMemo(() => getModelIcon(model.name), [model.name]);
     const active = model.active ?? model;
     const ruleCount = model.price_schedule?.rules.length ?? 0;
+
+    const source = model.price_source ?? 'manual';
+    const unpriced = source === 'missing' && !ruleCount;
+    const labels = ['input', 'output', 'cacheRead', 'cacheWrite'];
 
     const handleDeleteClick = () => {
         setConfirmDelete(true);
@@ -66,101 +70,43 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selec
         <MorphingDialog>
             <article
                 className={cn(
-                    'group relative flex h-full items-center gap-3 rounded-3xl border border-border bg-card p-4 transition-shadow',
+                    '@container relative flex h-full min-w-0 flex-wrap items-center gap-x-3 gap-y-3 rounded-3xl border bg-card p-4 transition-colors motion-reduce:transition-none',
+                    selected ? 'border-primary bg-primary/5' : 'border-border hover:border-foreground/25',
+                    isListLayout && 'lg:flex-nowrap lg:py-3',
                     confirmDelete && 'z-50'
                 )}
             >
-                {toggle && <input type="checkbox" className="size-4 shrink-0 accent-primary" aria-label={model.name} checked={selected} onChange={toggle} />}
-                <ModelIcon aria-hidden="true" className={cn('shrink-0', toggle && 'hidden sm:block', iconClassName)} width={52} height={52} />
-
-                <div className={cn('flex-1 min-w-0 flex flex-col justify-center gap-1.5', isListLayout && 'lg:grid lg:grid-cols-[minmax(0,1fr)_repeat(4,12%)] lg:items-center lg:gap-0')}>
-                    <div className="min-w-0 space-y-1">
-                    <Tooltip side="top" sideOffset={10} align="start">
-                        <TooltipTrigger asChild>
-                            <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold leading-tight text-card-foreground">
-                                <span className="truncate">{model.name}</span>
-                                <span className="shrink-0 text-xs font-normal text-muted-foreground">{t(model.price_source ?? 'manual')}{model.rules?.tiers?.length ? ' · ' + t('tiers') : ''}{model.rules?.channels?.length ? ' · ' + t('channels') : ''}</span>
-                                {isListLayout && ruleCount > 0 && model.price_schedule && (
-                                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium leading-none text-primary">
-                                        <Clock className="size-3 shrink-0" aria-hidden="true" />
-                                        {t('current', { count: ruleCount })}
-                                    </span>
-                                )}
-                            </h3>
-                        </TooltipTrigger>
-                        <TooltipContent key={model.name}>
-                            {model.name}
-                            {ruleCount > 0 && model.price_schedule
-                                ? ` · ${t('current', { count: ruleCount })} (${model.price_schedule.timezone})`
-                                : null}
-                        </TooltipContent>
-                    </Tooltip>
-
-                    {!isListLayout && ruleCount > 0 && model.price_schedule && (
-                        <div className="flex min-w-0">
-                            <span
-                                title={model.price_schedule.timezone}
-                                className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium leading-none text-primary"
-                            >
-                                <Clock className="size-3 shrink-0" aria-hidden="true" />
-                                <span className="truncate">{t('current', { count: ruleCount })}</span>
-                            </span>
+                {toggle && <label className="flex cursor-pointer items-center after:absolute after:inset-0 after:z-10 after:rounded-3xl">
+                    <input type="checkbox" className="size-4 accent-primary" aria-label={model.name} checked={selected} onChange={toggle} />
+                </label>}
+                <ModelIcon aria-hidden="true" className={cn('shrink-0', iconClassName)} width={40} height={40} />
+                <div className={cn('min-w-0 flex-1', isListLayout && 'lg:grid lg:grid-cols-[minmax(0,1fr)_repeat(4,15%)] lg:items-center')}>
+                    <div className="min-w-0 space-y-1.5">
+                        <Tooltip side="top" sideOffset={8} align="start">
+                            <TooltipTrigger asChild>
+                                <h3 className="truncate text-[15px] font-semibold leading-tight text-card-foreground">{model.name}</h3>
+                            </TooltipTrigger>
+                            <TooltipContent>{model.name}</TooltipContent>
+                        </Tooltip>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                            <span className={cn('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium', {
+                                auto: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
+                                manual: 'bg-muted text-foreground/80',
+                                missing: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
+                                free: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+                            }[source])}>{t(source)}</span>
+                            {!!model.rules?.tiers?.length && <span>{t('tiers')}</span>}
+                            {!!model.rules?.channels?.length && <span>{t('channels')}</span>}
+                            {ruleCount > 0 && <span title={model.price_schedule?.timezone} className="inline-flex items-center gap-1">
+                                <Clock className="size-3" />{t('current', { count: ruleCount })}
+                            </span>}
                         </div>
-                    )}
-
                     </div>
-                    {isListLayout && rateKeys.map(k => <span key={k} className="hidden text-right text-sm tabular-nums lg:block">{model.price_source === 'missing' && !ruleCount ? '—' : '$' + formatModelPrice(active[k], locale)}</span>)}
-                    {model.price_source === 'missing' && !ruleCount ? <span className={cn('text-xs text-muted-foreground', isListLayout && 'lg:hidden')}>{t('noPreset')}</span> : isListLayout ? (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 lg:hidden text-[13px] leading-snug text-muted-foreground">
-                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                                <ArrowDownToLine className="size-3.5 shrink-0" style={{ color: brandColor }} aria-hidden="true" />
-                                <span>{t('card.inputCache')}</span>
-                                <span className="tabular-nums">${formatModelPrice(active.input, locale)} / ${formatModelPrice(active.cache_read, locale)}</span>
-                            </span>
-                            <span className="hidden sm:inline text-muted-foreground/60" aria-hidden="true">|</span>
-                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                                <ArrowUpFromLine className="size-3.5 shrink-0" style={{ color: brandColor }} aria-hidden="true" />
-                                <span>{t('card.outputCache')}</span>
-                                <span className="tabular-nums">${formatModelPrice(active.output, locale)} / ${formatModelPrice(active.cache_write, locale)}</span>
-                            </span>
-                        </div>
-                    ) : (
-                        <div className="space-y-1 text-[13px] leading-snug text-muted-foreground">
-                            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
-                                    <ArrowDownToLine className="size-3.5 shrink-0" style={{ color: brandColor }} aria-hidden="true" />
-                                    <span>{t('card.inputCache')}</span>
-                                </span>
-                                <span className="inline-flex flex-wrap items-baseline gap-x-1 tabular-nums">
-                                    <span className="whitespace-nowrap">${formatModelPrice(active.input, locale)}</span>
-                                    <span className="text-muted-foreground/60">/</span>
-                                    <span className="whitespace-nowrap">${formatModelPrice(active.cache_read, locale)}</span>
-                                </span>
-                            </p>
-
-                            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
-                                    <ArrowUpFromLine className="size-3.5 shrink-0" style={{ color: brandColor }} aria-hidden="true" />
-                                    <span>{t('card.outputCache')}</span>
-                                </span>
-                                <span className="inline-flex flex-wrap items-baseline gap-x-1 tabular-nums">
-                                    <span className="whitespace-nowrap">${formatModelPrice(active.output, locale)}</span>
-                                    <span className="text-muted-foreground/60">/</span>
-                                    <span className="whitespace-nowrap">${formatModelPrice(active.cache_write, locale)}</span>
-                                </span>
-                            </p>
-                        </div>
-                    )}
+                    {isListLayout && rateKeys.map(k => <span key={k} className="hidden text-right text-sm font-medium tabular-nums [overflow-wrap:anywhere] lg:block">
+                        {unpriced ? '—' : '$' + formatModelPrice(active[k], locale)}
+                    </span>)}
                 </div>
-
-                <div
-                    className={cn(
-                        isListLayout
-                            ? 'shrink-0 flex items-center gap-2 self-center'
-                            : 'shrink-0 flex flex-col justify-between gap-2 self-stretch',
-                        confirmDelete && 'invisible pointer-events-none'
-                    )}
-                >
+                {!toggle && <div className={cn('flex shrink-0 items-center gap-1', confirmDelete && 'invisible pointer-events-none')}>
                     <Tooltip side="top" sideOffset={8} align="center">
                         <TooltipTrigger>
                             <MorphingDialogTrigger
@@ -180,7 +126,7 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selec
                                 type="button"
                                 onClick={handleDeleteClick}
                                 disabled={confirmDelete}
-                                className="h-9 w-9 flex items-center justify-center rounded-lg bg-destructive/10 text-destructive transition-colors motion-reduce:transition-none hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                                className="h-9 w-9 flex items-center justify-center rounded-lg text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                                 aria-label={t('card.delete')}
                             >
                                 <Trash2 className="size-4" aria-hidden="true" />
@@ -188,8 +134,17 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selec
                         </TooltipTrigger>
                         <TooltipContent>{t('card.delete')}</TooltipContent>
                     </Tooltip>
+                </div>}
+                <div className={cn('w-full self-end border-t border-border/60 pt-3', isListLayout && 'lg:hidden')}>
+                    {unpriced ? <p className="text-sm text-muted-foreground">{t('noPreset')}</p> : (
+                        <dl className="grid grid-cols-2 gap-x-3 gap-y-2 @min-[360px]:grid-cols-4">
+                            {rateKeys.map((key, i) => <div key={key} className="min-w-0">
+                                <dt className="text-xs text-muted-foreground">{t('overlay.' + labels[i])}</dt>
+                                <dd className="mt-0.5 text-sm font-semibold tabular-nums [overflow-wrap:anywhere]">{'$' + formatModelPrice(active[key], locale)}</dd>
+                            </div>)}
+                        </dl>
+                    )}
                 </div>
-
                 <AnimatePresence>
                     {confirmDelete && (
                         <ModelDeleteOverlay
