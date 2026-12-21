@@ -10,7 +10,7 @@ const icons = {
     success: <CircleCheck className="size-5 text-primary" />,
     error: <CircleX className="size-5 text-destructive" />,
     warning: <AlertTriangle className="size-5 text-destructive/70" />,
-    info: <Info className="size-5 text-accent" />,
+    info: <Info className="size-5 text-accent dark:text-chart-3" />,
     loading: <Loader2 className="size-5 text-muted-foreground animate-spin" />,
 };
 
@@ -53,4 +53,3 @@ export const toast = {
     },
     dismiss: sonnerToast.dismiss,
 };
-

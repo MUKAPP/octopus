@@ -69,19 +69,19 @@ export function Model() {
                     isRetrying={isFetching}
                 />
             )}
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1">
+            <div className="mb-3 flex flex-wrap items-center gap-1 sm:justify-between sm:gap-2">
+                <div className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-1">
                     {(['all', 'auto', 'manual', 'free', 'missing', 'scheduled', 'priced'] as const).map(key => (
                         <button key={key} type="button" aria-pressed={filter === key}
                             onClick={() => setFilter(key === filter ? 'all' : key)}
-                            className={cn('inline-flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium transition-colors motion-reduce:transition-none',
+                            className={cn('inline-flex min-h-9 items-center justify-center gap-1 rounded-xl px-1.5 text-xs sm:gap-1.5 sm:px-2.5 sm:text-sm font-medium transition-colors motion-reduce:transition-none',
                                 filter === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                                 key === 'missing' && groups.missing.length > 0 && filter !== key && 'text-amber-700 dark:text-amber-400')}>
                             {filters(key)}<span className="rounded-md bg-foreground/10 px-1.5 text-xs tabular-nums">{groups[key].length}</span>
                         </button>
                     ))}
                 </div>
-                <Button variant={selection ? 'secondary' : 'outline'} className="rounded-xl" onClick={() => setSelection(selection ? null : [])}>
+                <Button variant={selection ? 'secondary' : 'outline'} className="rounded-xl max-sm:gap-1 max-sm:px-2 max-sm:text-xs" onClick={() => setSelection(selection ? null : [])}>
                     {selection ? <X /> : <ListChecks />}{selection ? t('overlay.cancel') : t('batch')}
                 </Button>
             </div>

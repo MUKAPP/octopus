@@ -384,7 +384,7 @@ export function ChannelForm({
                         variant="ghost"
                         size="sm"
                         onClick={handleAddBaseUrl}
-                        className="h-6 px-2 text-xs text-muted-foreground/70 hover:text-muted-foreground hover:bg-transparent"
+                        className="h-6 px-2 text-xs text-muted-foreground/70 hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-foreground hover:bg-transparent"
                     >
                         <Plus className="h-3 w-3 mr-1" />
                         {t('add')}
@@ -429,7 +429,7 @@ export function ChannelForm({
                         variant="ghost"
                         size="sm"
                         onClick={handleAddKey}
-                        className="h-6 px-2 text-xs text-muted-foreground/70 hover:text-muted-foreground hover:bg-transparent"
+                        className="h-6 px-2 text-xs text-muted-foreground/70 hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-foreground hover:bg-transparent"
                     >
                         <Plus className="h-3 w-3 mr-1" />
                         {t('add')}
@@ -484,7 +484,7 @@ export function ChannelForm({
                         size="sm"
                         onClick={handleRefreshModels}
                         disabled={!formData.base_urls?.[0]?.url || !effectiveKey || fetchModel.isPending}
-                        className="h-6 px-2 text-xs text-muted-foreground/50 hover:text-muted-foreground hover:bg-transparent"
+                        className="h-6 px-2 text-xs text-muted-foreground/50 hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-foreground hover:bg-transparent"
                     >
                         <RefreshCw className={`h-3 w-3 mr-1 motion-reduce:animate-none ${fetchModel.isPending ? 'animate-spin' : ''}`} />
                         {t('modelRefresh')}
@@ -530,7 +530,7 @@ export function ChannelForm({
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-6 px-2 text-xs text-muted-foreground/50 hover:text-muted-foreground hover:bg-transparent"
+                                        className="h-6 px-2 text-xs text-muted-foreground/50 hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-foreground hover:bg-transparent"
                                     >
                                         {t('modelClearAll')}
                                     </Button>
@@ -641,7 +641,7 @@ export function ChannelForm({
                                     variant="ghost"
                                     size="sm"
                                     onClick={handleAddHeader}
-                                    className="h-6 px-2 text-xs text-muted-foreground/70 hover:text-muted-foreground hover:bg-transparent"
+                                    className="h-6 px-2 text-xs text-muted-foreground/70 hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-foreground hover:bg-transparent"
                                 >
                                     <Plus className="h-3 w-3 mr-1" />
                                     {t('customHeaderAdd')}

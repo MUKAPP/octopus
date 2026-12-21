@@ -70,7 +70,7 @@ export const ModelItem = memo(function ModelItem({ model, layout = 'grid', selec
         <MorphingDialog>
             <article
                 className={cn(
-                    '@container relative flex h-full min-w-0 flex-wrap items-center gap-x-3 gap-y-3 rounded-3xl border bg-card p-4 transition-colors motion-reduce:transition-none',
+                    '@container relative flex h-full min-w-0 flex-wrap content-start items-center gap-x-3 gap-y-3 rounded-3xl border bg-card p-4 transition-colors motion-reduce:transition-none',
                     selected ? 'border-primary bg-primary/5' : 'border-border hover:border-foreground/25',
                     isListLayout && 'lg:flex-nowrap lg:py-3',
                     confirmDelete && 'z-50'
