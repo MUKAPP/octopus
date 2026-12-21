@@ -4,8 +4,6 @@ import type { Variants } from 'motion/react';
 export const EASING = {
     easeOutCubic: [0.25, 0.46, 0.45, 0.94] as const,
     easeOutExpo: [0.16, 1, 0.3, 1] as const,
-    easeInOutCubic: [0.65, 0, 0.35, 1] as const,
-    easeOutQuart: [0.25, 1, 0.5, 1] as const,
 } as const;
 
 // Spring 配置
@@ -15,18 +13,6 @@ export const SPRING = {
         stiffness: 80,
         damping: 20,
         mass: 1.2,
-    },
-    gentle: {
-        type: "spring" as const,
-        stiffness: 70,
-        damping: 18,
-        mass: 1.5,
-    },
-    bouncy: {
-        type: "spring" as const,
-        stiffness: 100,
-        damping: 15,
-        mass: 1,
     },
     /**
      * 形变共享布局（layoutId morph）的统一参数。

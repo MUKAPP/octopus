@@ -304,6 +304,7 @@ export function MemberList({
     const visibleCount = members.filter((m) => !removingIds.has(m.id)).length;
     const isEmpty = visibleCount === 0;
     const t = useTranslations('group');
+    const shouldReduceMotion = useReducedMotion() ?? false;
 
     useEffect(() => {
         // Skip the initial mount so we don't auto-scroll on first render / initial data load.
@@ -326,14 +327,12 @@ export function MemberList({
             requestAnimationFrame(() => {
                 const el = scrollContainerRef.current;
                 if (!el) return;
-                // 系统开启「减少动态效果」时直接跳到目标位置，不做平滑滚动。
-                const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                el.scrollTo({ top: el.scrollHeight, behavior: reduceMotion ? 'auto' : 'smooth' });
+                el.scrollTo({ top: el.scrollHeight, behavior: shouldReduceMotion ? 'auto' : 'smooth' });
             });
         }
 
         prevMemberCountRef.current = members.length;
-    }, [members.length, autoScrollOnAdd]);
+    }, [members.length, autoScrollOnAdd, shouldReduceMotion]);
 
     const handleDragEnd = (result: DropResult) => {
         try {

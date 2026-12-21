@@ -81,7 +81,13 @@ export const useAuthStore = create<AuthState>()(
                     });
                 } catch (error) {
                     logger.error('认证验证失败:', error);
-                    get().logout();
+                    setAPIKey(null);
+                    set({
+                        isAuthenticated: false,
+                        isAPIKeyAuth: false,
+                        token: null,
+                        isLoading: false,
+                    });
                 }
             },
 

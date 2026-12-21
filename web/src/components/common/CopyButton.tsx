@@ -65,7 +65,7 @@ export function CopyIconButton({
             type="button"
             onClick={handleClick}
             aria-label={t('copy')}
-            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", className)}
+            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring transition-[color,background-color,transform] motion-safe:active:scale-[0.95] motion-reduce:transition-none", className)}
         >
             <AnimatePresence mode="wait" initial={false}>
                 {copied ? (
@@ -74,6 +74,7 @@ export function CopyIconButton({
                         initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.96 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.96 }}
+                        transition={{ duration: 0.14, ease: 'easeOut' }}
                     >
                         <Check className={cn(checkIconClassName)} />
                     </motion.div>
@@ -83,6 +84,7 @@ export function CopyIconButton({
                         initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.96 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.96 }}
+                        transition={{ duration: 0.14, ease: 'easeOut' }}
                     >
                         <Copy className={cn(copyIconClassName)} />
                     </motion.div>

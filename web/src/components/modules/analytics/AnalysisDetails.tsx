@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { usePrefersReducedMotion } from '@/hooks/use-prefers-reduced-motion';
+import { useReducedMotion } from 'motion/react';
 import { DURATION } from '@/lib/animations/fluid-transitions';
 import { useLocale, useTranslations } from 'use-intl';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
@@ -63,7 +63,7 @@ export function AnalysisDetails({ query }: Props) {
     const t = useTranslations('analytics.detail');
     const tFilter = useTranslations('analytics.filter');
     const locale = useLocale();
-    const shouldReduceMotion = usePrefersReducedMotion();
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const [view, setView] = useState<View>('efficiency');
     const [feature, setFeature] = useState<Feature>('stream');
     const [trafficMetric, setTrafficMetric] = useState<'requests' | 'cost'>('requests');

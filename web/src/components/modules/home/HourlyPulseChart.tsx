@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { usePrefersReducedMotion } from '@/hooks/use-prefers-reduced-motion';
+import { useReducedMotion } from 'motion/react';
 import { DURATION } from '@/lib/animations/fluid-transitions';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { ArrowRight, Loader2 } from 'lucide-react';
@@ -22,7 +22,7 @@ interface HourlyPoint {
 export function HourlyPulseChart() {
     const t = useTranslations('home.chart');
     const tHome = useTranslations('home');
-    const shouldReduceMotion = usePrefersReducedMotion();
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const { setActiveItem } = useNavStore();
 
     const hourlyQuery = useStatsHourly();

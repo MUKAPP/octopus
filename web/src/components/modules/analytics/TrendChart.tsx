@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { usePrefersReducedMotion } from '@/hooks/use-prefers-reduced-motion';
+import { useReducedMotion } from 'motion/react';
 import { DURATION } from '@/lib/animations/fluid-transitions';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { useTranslations } from 'use-intl';
@@ -22,7 +22,7 @@ const METRIC_OPTIONS = Object.keys(TREND_METRIC_KEYS) as AnalyticsChartMetric[];
 export function TrendChart({ query }: TrendChartProps) {
     const t = useTranslations('analytics.chart');
     const tFeedback = useTranslations('analytics.feedback');
-    const shouldReduceMotion = usePrefersReducedMotion();
+    const shouldReduceMotion = useReducedMotion() ?? false;
     const data = query.data;
     const chartMetric = useAnalyticsViewStore((state) => state.chartMetric);
     const setChartMetric = useAnalyticsViewStore((state) => state.setChartMetric);

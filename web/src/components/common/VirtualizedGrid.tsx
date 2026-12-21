@@ -213,7 +213,7 @@ export function VirtualizedGrid<T>({
         <div ref={containerRef} className="relative flex w-full flex-1 flex-col">
             {isLoading && items.length === 0 ? (
                 <div className="flex flex-1 items-center justify-center px-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
-                    <Loader2 className="size-8 animate-spin text-muted-foreground" role="status" aria-label={t('loading')} />
+                    <Loader2 className="size-8 animate-spin motion-reduce:animate-none text-muted-foreground" role="status" aria-label={t('loading')} />
                 </div>
             ) : rowCount === 0 ? (
                 <div className="flex flex-1 items-center justify-center px-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
