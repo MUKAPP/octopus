@@ -35,16 +35,17 @@ function reorderList<T>(list: T[], startIndex: number, endIndex: number): T[] {
     return result;
 }
 
-const TOUCH_DRAG_THRESHOLD_PX = 3;
-const TOUCH_LONG_PRESS_MS = 120;
+const TOUCH_SCROLL_CANCEL_PX = 6;
+const TOUCH_LONG_PRESS_MS = 180;
 
 /**
- * 面向独立拖拽手柄（touch-none）的触控 Sensor：
- * 1. @hello-pangea/dnd 内置 useTouchSensor 在 120ms 长按期内移动即取消，且把 touchmove/touchend
- *    绑在 window 上；配合 Droppable 的 renderClone 使用时，起拖瞬间原 Draggable 会被卸载，
- *    后续发往原 touchstart target 的 touchmove/touchend 无法再冒泡到 window，导致浮层僵住、页面滚动。
- * 2. 这里在命中拖拽柄时把 touchmove/touchend/touchcancel 直接绑定到原始 event.target（离屏节点仍可
- *    接收同一次触摸的后续事件），并在命中拖拽柄时阻止默认滚动。
+ * 面向独立拖拽手柄的长按触控 Sensor：
+ * 1. 按下时不立即 preventDefault()，让经过手柄的普通纵向滑动仍可原生滚动；
+ *    若在 180ms 长按期内移动达到阈值或发生滚动，则立即放弃拖拽并交给原生滚动。
+ * 2. @hello-pangea/dnd 内置 useTouchSensor 把 touchmove/touchend 绑在 window 上；
+ *    配合 Droppable 的 renderClone 使用时，起拖瞬间原 Draggable 会被卸载，
+ *    后续发往原 touchstart target 的事件无法再冒泡到 window，导致浮层僵住、页面滚动。
+ *    这里将 touchmove/touchend/touchcancel 直接绑到原始 event.target，保证离屏后仍可持续接收事件。
  */
 function useHandleTouchSensor(api: SensorAPI) {
     useEffect(() => {
@@ -82,14 +83,22 @@ function useHandleTouchSensor(api: SensorAPI) {
             }
         };
 
-        const lift = (targetPoint?: { x: number; y: number }) => {
+        const lift = () => {
             if (phase.type !== 'PENDING') return;
             window.clearTimeout(phase.timerId);
             const { actions, point } = phase;
             const fluid = actions.fluidLift(point);
             phase = { type: 'DRAGGING', actions: fluid };
-            if (targetPoint) {
-                fluid.move(targetPoint);
+            try {
+                navigator.vibrate?.(10);
+            } catch {
+                // ignore unsupported vibrate environments
+            }
+        };
+
+        const onScrollPending = () => {
+            if (phase.type === 'PENDING') {
+                cancel();
             }
         };
 
@@ -100,19 +109,21 @@ function useHandleTouchSensor(api: SensorAPI) {
                 cancel();
                 return;
             }
-            if (touchEvent.cancelable) {
-                touchEvent.preventDefault();
-            }
             const nextPoint = { x: touch.clientX, y: touch.clientY };
             if (phase.type === 'PENDING') {
                 const dx = nextPoint.x - phase.point.x;
                 const dy = nextPoint.y - phase.point.y;
-                if (Math.hypot(dx, dy) >= TOUCH_DRAG_THRESHOLD_PX) {
-                    lift(nextPoint);
+                if (Math.hypot(dx, dy) >= TOUCH_SCROLL_CANCEL_PX) {
+                    cancel();
                 }
                 return;
             }
             if (phase.type === 'DRAGGING') {
+                if (!touchEvent.cancelable) {
+                    cancel();
+                    return;
+                }
+                touchEvent.preventDefault();
                 phase.actions.move(nextPoint);
             }
         };
@@ -148,20 +159,16 @@ function useHandleTouchSensor(api: SensorAPI) {
             const actions = api.tryGetLock(draggableId, reset, { sourceEvent: event });
             if (!actions) return;
 
-            // 命中独立拖拽柄时立刻阻止原生滚动手势与合成鼠标事件。
-            if (event.cancelable) {
-                event.preventDefault();
-            }
-
             const touch = event.touches[0];
             const point = { x: touch.clientX, y: touch.clientY };
-            const timerId = window.setTimeout(() => lift(), TOUCH_LONG_PRESS_MS);
+            const timerId = window.setTimeout(lift, TOUCH_LONG_PRESS_MS);
             phase = { type: 'PENDING', actions, point, timerId };
 
             const targetOptions: AddEventListenerOptions = { passive: false };
             target.addEventListener('touchmove', onTouchMove, targetOptions);
             target.addEventListener('touchend', onTouchEnd, targetOptions);
             target.addEventListener('touchcancel', onTouchCancel, targetOptions);
+            window.addEventListener('scroll', onScrollPending, { capture: true, passive: true });
             window.addEventListener('contextmenu', onContextMenu, { capture: true, passive: false });
             window.addEventListener('orientationchange', onTouchCancel);
             window.addEventListener('resize', onTouchCancel);
@@ -170,6 +177,7 @@ function useHandleTouchSensor(api: SensorAPI) {
                 target.removeEventListener('touchmove', onTouchMove, targetOptions);
                 target.removeEventListener('touchend', onTouchEnd, targetOptions);
                 target.removeEventListener('touchcancel', onTouchCancel, targetOptions);
+                window.removeEventListener('scroll', onScrollPending, { capture: true });
                 window.removeEventListener('contextmenu', onContextMenu, { capture: true });
                 window.removeEventListener('orientationchange', onTouchCancel);
                 window.removeEventListener('resize', onTouchCancel);
@@ -250,9 +258,10 @@ function MemberItem({
                 ...(isDragging ? { zIndex: 70, boxShadow: '0 8px 32px rgba(0,0,0,0.15)' } : null),
             }}
         >
-            <div className={cn('flex items-center gap-1.5 sm:gap-2 rounded-lg bg-background border border-border/50 px-2 sm:px-2.5 py-2 select-none transition-opacity duration-200 motion-reduce:transition-none relative overflow-hidden',
+            <div className={cn('flex items-center gap-1.5 sm:gap-2 rounded-lg bg-background border border-border/50 px-2 sm:px-2.5 py-2 select-none transition-[opacity,transform,border-color,box-shadow] duration-150 motion-reduce:transition-none relative overflow-hidden',
                 isRemoving && 'opacity-0',
-                isDisabled && 'opacity-60 grayscale'
+                isDisabled && 'opacity-60 grayscale',
+                isDragging && 'border-primary/50 ring-2 ring-primary/25 scale-[1.02] motion-reduce:scale-100'
             )}>
                 <span className={cn( 'size-5 rounded-md text-xs font-bold grid place-items-center shrink-0',
                     isDisabled ? 'bg-muted text-muted-foreground' : 'bg-primary/10 text-primary'
@@ -261,7 +270,7 @@ function MemberItem({
                 </span>
 
                 <div
-                    className={cn( 'flex size-8 -my-1 -ml-1 sm:size-6 sm:my-0 sm:ml-0 shrink-0 items-center justify-center rounded-md touch-none select-none transition-colors',
+                    className={cn( 'flex size-8 -my-1 -ml-1 sm:size-6 sm:my-0 sm:ml-0 shrink-0 items-center justify-center rounded-md select-none [-webkit-touch-callout:none] transition-colors',
                         isDisabled
                             ? 'cursor-grab active:cursor-grabbing hover:bg-muted/60'
                             : 'cursor-grab active:cursor-grabbing hover:bg-muted'
