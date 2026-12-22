@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
 import { Activity, DollarSign, Loader2, Radio, Zap } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { useAPIKeyList } from '@/api/apikey';
@@ -9,7 +8,6 @@ import { useStatsAPIKey, useStatsToday, useStatsTotal } from '@/api/stats';
 import { AnimatedNumber } from '@/components/common/AnimatedNumber';
 import { InlineRetry } from '@/components/common/InlineRetry';
 import { Badge } from '@/components/ui/badge';
-import { DURATION, EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 import { cn, formatCount } from '@/lib/utils';
 import { formatDuration } from '@/components/modules/log/format';
 import {
@@ -27,7 +25,6 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
     const t = useTranslations('home.pulse');
     const tHome = useTranslations('home');
     const locale = useLocale();
-    const shouldReduceMotion = useReducedMotion() ?? false;
 
     const todayQuery = useStatsToday();
     const totalQuery = useStatsTotal();
@@ -137,10 +134,6 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
                 ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30'
                 : 'bg-destructive/15 text-destructive border-destructive/30';
 
-    const cardVariants = shouldReduceMotion
-        ? { initial: { opacity: 0 }, animate: { opacity: 1 } }
-        : { initial: { opacity: 0, y: 12, filter: 'blur(8px)' }, animate: { opacity: 1, y: 0, filter: 'blur(0px)' } };
-
     return (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {todayQuery.isError && today && (
@@ -151,11 +144,8 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
             )}
 
             {/* 1. 今日请求 */}
-            <motion.section
+            <section
                 className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
-                initial={cardVariants.initial}
-                animate={cardVariants.animate}
-                transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutExpo, delay: 0 }}
             >
                 <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-medium text-muted-foreground">{t('todayRequests')}</span>
@@ -187,14 +177,11 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
                         </>
                     )}
                 </div>
-            </motion.section>
+            </section>
 
             {/* 2. 今日消耗 */}
-            <motion.section
+            <section
                 className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
-                initial={cardVariants.initial}
-                animate={cardVariants.animate}
-                transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutExpo, delay: 0.04 }}
             >
                 <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-medium text-muted-foreground">{t('todaySpend')}</span>
@@ -224,14 +211,11 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
                         </>
                     )}
                 </div>
-            </motion.section>
+            </section>
 
             {/* 3. 实时并发 */}
-            <motion.section
+            <section
                 className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
-                initial={cardVariants.initial}
-                animate={cardVariants.animate}
-                transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutExpo, delay: 0.08 }}
             >
                 <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-medium text-muted-foreground">{t('liveConcurrency')}</span>
@@ -266,14 +250,11 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
                             ? t('processingLatency')
                             : t('noLatencyToday')}
                 </div>
-            </motion.section>
+            </section>
 
             {/* 4. 网关状态 */}
-            <motion.section
+            <section
                 className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
-                initial={cardVariants.initial}
-                animate={cardVariants.animate}
-                transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutExpo, delay: 0.12 }}
             >
                 <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-medium text-muted-foreground">{t('gatewayStatus')}</span>
@@ -316,7 +297,7 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
                         </div>
                     </>
                 )}
-            </motion.section>
+            </section>
         </div>
     );
 }

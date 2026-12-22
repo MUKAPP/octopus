@@ -19,7 +19,7 @@ import type { LLMChannel } from '@/api/model';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 import { Button } from '@/components/ui/button';
 import { useTranslations } from 'use-intl';
-import { SPRING } from '@/lib/animations/fluid-transitions';
+import { useSharedMorph } from '@/hooks/use-shared-morph';
 
 export interface SelectedMember extends LLMChannel {
     id: string;
@@ -208,7 +208,6 @@ function MemberItem({
     isLast,
     onMoveToTop,
     onMoveToBottom,
-    layoutScope,
     dnd,
     isDragging,
 }: {
@@ -225,15 +224,14 @@ function MemberItem({
     isLast: boolean;
     onMoveToTop: () => void;
     onMoveToBottom: () => void;
-    layoutScope?: string;
     isDragging: boolean;
     dnd: MemberItemDnd;
 }) {
     const t = useTranslations('group');
-    const shouldReduceMotion = useReducedMotion() ?? false;
     const { Icon: ModelIcon, className: iconClassName } = getModelIcon(member.name);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [weightDraft, setWeightDraft] = useState<string | null>(null);
+    const deleteMorph = useSharedMorph(confirmDelete, showConfirmDelete);
     const isDisabled = member.enabled === false;
 
     return (
@@ -357,14 +355,11 @@ function MemberItem({
 
                 {(!showConfirmDelete || !confirmDelete) && (
                     <motion.button
-                        layoutId={shouldReduceMotion ? undefined : `delete-btn-member-${layoutScope ?? 'default'}-${member.id}`}
+                        {...deleteMorph}
                         type="button"
                         aria-label={t('detail.actions.delete')}
                         onClick={() => showConfirmDelete ? setConfirmDelete(true) : onRemove(member.id)}
                         className="inline-flex size-7 sm:size-6 shrink-0 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                        initial={false}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={shouldReduceMotion ? { duration: 0.12 } : { duration: 0.15 }}
                         style={{ pointerEvents: 'auto' }}
                     >
                         <X className="size-3" />
@@ -374,9 +369,8 @@ function MemberItem({
                 <AnimatePresence>
                     {showConfirmDelete && confirmDelete && (
                         <motion.div
-                            layoutId={shouldReduceMotion ? undefined : `delete-btn-member-${layoutScope ?? 'default'}-${member.id}`}
+                            {...deleteMorph}
                             className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-1.5 rounded-lg"
-                            transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                         >
                             <button
                                 type="button"
@@ -549,7 +543,6 @@ export function MemberList({
                                 isLast={rubric.source.index === members.length - 1}
                                 onMoveToTop={() => onReorder(reorderList(members, rubric.source.index, 0))}
                                 onMoveToBottom={() => onReorder(reorderList(members, rubric.source.index, members.length - 1))}
-                                layoutScope={layoutScope}
                                 isDragging={snapshot.isDragging}
                                 dnd={{
                                     innerRef: draggableProvided.innerRef,
@@ -587,7 +580,6 @@ export function MemberList({
                                                 isLast={index === members.length - 1}
                                                 onMoveToTop={() => onReorder(reorderList(members, index, 0))}
                                                 onMoveToBottom={() => onReorder(reorderList(members, index, members.length - 1))}
-                                                layoutScope={layoutScope}
                                                 isDragging={snapshot.isDragging}
                                                 dnd={{
                                                     innerRef: draggableProvided.innerRef,

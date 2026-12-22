@@ -7,8 +7,6 @@ import {
     useRef,
     useState,
 } from 'react';
-import { Loader2 } from 'lucide-react';
-import { useTranslations } from 'use-intl';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 
 const BREAKPOINTS = {
@@ -32,7 +30,6 @@ interface VirtualizedGridProps<T> {
     getItemKey: (item: T, index: number) => string | number;
     renderItem: (item: T, index: number) => ReactNode;
     emptyState?: ReactNode;
-    isLoading?: boolean;
     footer?: ReactNode;
     onReachEnd?: () => void;
     reachEndEnabled?: boolean;
@@ -61,14 +58,11 @@ export function VirtualizedGrid<T>({
     getItemKey,
     renderItem,
     emptyState = null,
-    isLoading = false,
     footer = null,
     onReachEnd,
     reachEndEnabled = false,
     reachEndOffset = 1,
 }: VirtualizedGridProps<T>) { 'use no memo';
-
-    const t = useTranslations('common');
 
     const [containerWidth, setContainerWidth] = useState(() =>
         typeof window === 'undefined' ? 1024 : window.innerWidth
@@ -211,11 +205,7 @@ export function VirtualizedGrid<T>({
 
     return (
         <div ref={containerRef} className="relative flex w-full flex-1 flex-col">
-            {isLoading && items.length === 0 ? (
-                <div className="flex flex-1 items-center justify-center px-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
-                    <Loader2 className="size-8 animate-spin motion-reduce:animate-none text-muted-foreground" role="status" aria-label={t('loading')} />
-                </div>
-            ) : rowCount === 0 ? (
+            {rowCount === 0 ? (
                 <div className="flex flex-1 items-center justify-center px-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
                     {emptyState}
                 </div>

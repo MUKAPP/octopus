@@ -292,6 +292,7 @@ export function SettingAccount() {
                     <motion.button
                         type="button"
                         layoutId={shouldReduceMotion ? undefined : 'account-username'}
+                        layoutDependency={false}
                         transition={SPRING.morph}
                         onClick={() => setEditing('username')}
                         disabled={editing !== null}
@@ -315,6 +316,7 @@ export function SettingAccount() {
                     <motion.button
                         type="button"
                         layoutId={shouldReduceMotion ? undefined : 'account-password'}
+                        layoutDependency={false}
                         transition={SPRING.morph}
                         onClick={() => setEditing('password')}
                         disabled={editing !== null}

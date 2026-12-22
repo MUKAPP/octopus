@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 import { useChannelList } from '@/api/channel';
 import { Card } from './Card';
 import { useSearchStore, useToolbarViewOptionsStore } from '@/components/modules/toolbar';
+import { PageContent } from '@/components/common/PageContent';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListRequestError } from '@/components/common/ListRequestError';
 
@@ -39,7 +40,7 @@ export function Channel() {
     }, [sortedChannels, searchTerm, filter]);
 
     return (
-        <div className="relative flex flex-1 flex-col">
+        <PageContent isLoading={isLoading}>
             {isError && channelsData !== undefined && (
                 <ListRequestError
                     variant="banner"
@@ -51,7 +52,6 @@ export function Channel() {
             )}
             <VirtualizedGrid
                 items={visibleChannels}
-                isLoading={isLoading}
                 layout={layout}
                 columns={{ default: 1, md: 2, lg: 3 }}
                 estimateItemHeight={216}
@@ -73,6 +73,6 @@ export function Channel() {
                 getItemKey={(item) => `channel-${item.raw.id}`}
                 renderItem={(item) => <Card channel={item.raw} stats={item.formatted} layout={layout} />}
             />
-        </div>
+        </PageContent>
     );
 }

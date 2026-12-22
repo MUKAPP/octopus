@@ -600,7 +600,7 @@ export function GroupEditor({
                     </div>
 
                     {/* Mode */}
-                    <div className="isolate grid shrink-0 min-w-0 grid-cols-5 gap-1">
+                    <div className="isolate flex shrink-0 min-w-0 items-center gap-1">
                         {([1, 2, 3, 4, 5] as const).map((m) => (
                             <button
                                 key={m}
@@ -608,13 +608,14 @@ export function GroupEditor({
                                 aria-pressed={mode === m}
                                 onClick={() => setMode(m)}
                                 className={cn(
-                                    'relative min-w-0 md:overflow-hidden rounded-lg bg-muted px-1 py-1.5 text-center text-[11px] whitespace-nowrap transition-colors motion-reduce:transition-none hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs md:py-1',
+                                    'relative flex-auto min-w-0 rounded-lg bg-muted px-1.5 py-1.5 text-center text-[11px] whitespace-nowrap transition-colors motion-reduce:transition-none hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs md:py-1',
                                     mode === m && 'text-primary-foreground'
                                 )}
                             >
                                 {mode === m && (
                                     <motion.span
                                         layoutId={shouldReduceMotion ? undefined : `group-editor-mode-${editorId}`}
+                                        layoutDependency={mode}
                                         transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                                         className="pointer-events-none absolute inset-0 z-1 rounded-lg bg-primary"
                                     />

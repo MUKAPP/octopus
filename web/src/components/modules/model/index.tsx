@@ -7,6 +7,7 @@ import { useTranslations } from 'use-intl';
 import { useModelList, rateKeys, type RateKey } from '@/api/model';
 import { ModelItem } from './Item';
 import { useSearchStore, useToolbarViewOptionsStore } from '@/components/modules/toolbar';
+import { PageContent } from '@/components/common/PageContent';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListRequestError } from '@/components/common/ListRequestError';
 
@@ -59,7 +60,7 @@ export function Model() {
     const selected = visibleModels.filter(row => selection?.includes(row.name));
 
     return (
-        <div className="relative flex flex-1 flex-col">
+        <PageContent isLoading={isLoading}>
             {isError && models !== undefined && (
                 <ListRequestError
                     description={commonT('listRequestError')}
@@ -109,7 +110,6 @@ export function Model() {
             </div>}
             <VirtualizedGrid
                 items={visibleModels}
-                isLoading={isLoading}
                 layout={layout}
                 columns={{ default: 1, md: 2, lg: 3 }}
                 estimateItemHeight={layout === 'list' ? 84 : 172}
@@ -133,6 +133,6 @@ export function Model() {
                 renderItem={(model) => <ModelItem model={model} models={sortedModels} layout={layout} selected={selection?.includes(model.name)}
                     toggle={selection ? () => setSelection(selection.includes(model.name) ? selection.filter(n => n !== model.name) : [...selection, model.name]) : undefined} />}
             />
-        </div>
+        </PageContent>
     );
 }

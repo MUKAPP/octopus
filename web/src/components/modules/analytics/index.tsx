@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { PageWrapper } from '@/components/common/PageWrapper';
-import { useAnalytics, type AnalyticsFilters } from '@/api/endpoints/analytics';
+import { PageContent } from '@/components/common/PageContent';
+import { useAnalytics, useAnalyticsDimensions, type AnalyticsFilters } from '@/api/endpoints/analytics';
 import { useAnalyticsViewStore } from './store';
 import { FilterBar } from './FilterBar';
 import { SummaryCards } from './SummaryCards';
@@ -36,14 +36,15 @@ export function Analytics() {
     }), [period, customStartDate, customEndDate, model, actualModel, apiKey, channel, status, stream, reasoningEffort, taskType, clientProtocol, errorCategory]);
 
     const analyticsQuery = useAnalytics(filters);
+    const dimensionsQuery = useAnalyticsDimensions({ period, customStartDate, customEndDate });
 
     return (
-        <PageWrapper className="space-y-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
-            <FilterBar query={analyticsQuery} />
+        <PageContent isLoading={analyticsQuery.isLoading || dimensionsQuery.isLoading} className="space-y-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
+            <FilterBar query={analyticsQuery} dimensionsQuery={dimensionsQuery} />
             <SummaryCards query={analyticsQuery} />
             <TrendChart query={analyticsQuery} />
             <AnalysisDetails query={analyticsQuery} />
             <BreakdownTable query={analyticsQuery} />
-        </PageWrapper>
+        </PageContent>
     );
 }

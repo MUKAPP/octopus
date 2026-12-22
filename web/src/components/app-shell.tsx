@@ -30,14 +30,17 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
             initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page }}
-            className="mx-auto flex min-h-dvh max-w-6xl flex-col pl-[calc(0.75rem+var(--safe-area-left))] pr-[calc(0.75rem+var(--safe-area-right))] md:grid md:grid-cols-[auto_1fr] md:gap-6 md:pl-[calc(1.5rem+var(--safe-area-left))] md:pr-[calc(1.5rem+var(--safe-area-right))]"
+            // popLayout 退场页不参与布局，也不应在短页下方留下可滚动区域。clip 不会接管 sticky 的滚动容器。
+            className="mx-auto flex min-h-dvh max-w-6xl flex-col pl-[calc(0.75rem+var(--safe-area-left))] pr-[calc(0.75rem+var(--safe-area-right))] md:grid md:overflow-y-clip md:grid-cols-[auto_1fr] md:gap-6 md:pl-[calc(1.5rem+var(--safe-area-left))] md:pr-[calc(1.5rem+var(--safe-area-right))]"
         >
             <NavBar />
             <main className="flex min-h-dvh w-full min-w-0 flex-1 flex-col">
-                <header className={cn(
-                    'sticky top-0 z-30 -ml-[calc(0.75rem+var(--safe-area-left))] -mr-[calc(0.75rem+var(--safe-area-right))] flex flex-none items-center pl-[calc(1.25rem+var(--safe-area-left))] pr-[calc(1.25rem+var(--safe-area-right))] pt-[calc(0.75rem+var(--safe-area-top))] pb-4 md:-mx-3 md:px-5 md:pt-[calc(1.5rem+var(--safe-area-top))] md:pb-6',
-                    isMobileSearchExpanded ? 'gap-x-0 sm:gap-x-2' : 'gap-x-2'
-                )}>
+                <header
+                    className={cn(
+                        'sticky top-0 z-30 -ml-[calc(0.75rem+var(--safe-area-left))] -mr-[calc(0.75rem+var(--safe-area-right))] flex flex-none items-center pl-[calc(1.25rem+var(--safe-area-left))] pr-[calc(1.25rem+var(--safe-area-right))] pt-[calc(0.75rem+var(--safe-area-top))] pb-4 md:-mx-3 md:px-5 md:pt-[calc(1.5rem+var(--safe-area-top))] md:pb-6',
+                        isMobileSearchExpanded ? 'gap-x-0 sm:gap-x-2' : 'gap-x-2'
+                    )}
+                >
                     <div aria-hidden="true" className="progressive-blur-top">
                         <span />
                         <span />
@@ -68,7 +71,8 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                             </AnimatePresence>
                         </div>
                     </div>
-                    {actions && <div className={cn('ml-auto min-w-0', isMobileSearchExpanded ? 'flex-1 sm:flex-none' : 'shrink-0')}>{actions}</div>}
+                    {/* 收起时标题先恢复 flex 布局，保留搜索框完整宽度直到 Motion 量完退出起点。 */}
+                    {actions && <div className={cn('ml-auto min-w-0', isMobileSearchExpanded ? 'w-full shrink-0 sm:w-auto' : 'shrink-0')}>{actions}</div>}
                 </header>
                 {children}
             </main>

@@ -1,4 +1,7 @@
-import { PageWrapper } from '@/components/common/PageWrapper';
+import { useAPIKeyList } from '@/api/apikey';
+import { useSettingList } from '@/api/setting';
+import { useNowVersion } from '@/api/update';
+import { PageContent } from '@/components/common/PageContent';
 import { SettingAppearance } from './Appearance';
 import { SettingSystem } from './System';
 import { SettingAPIKey } from './APIKey';
@@ -11,8 +14,11 @@ import { SettingBackup } from './Backup';
 import { SettingCircuitBreaker } from './CircuitBreaker';
 
 export function Setting() {
+    const settings = useSettingList();
+    const apiKeys = useAPIKeyList();
+    const version = useNowVersion();
     return (
-        <PageWrapper className="grid grid-cols-1 gap-4 pb-nav-clearance md:grid-cols-2 md:items-start md:pb-[calc(1rem+var(--safe-area-bottom))]">
+        <PageContent isLoading={settings.isLoading || apiKeys.isLoading || version.isLoading} className="grid grid-cols-1 gap-4 pb-nav-clearance md:grid-cols-2 md:items-start md:pb-[calc(1rem+var(--safe-area-bottom))]">
             <div className="flex min-w-0 flex-col gap-4">
                 <SettingInfo />
                 <SettingAppearance />
@@ -27,6 +33,6 @@ export function Setting() {
                 <SettingLog />
                 <SettingBackup />
             </div>
-        </PageWrapper>
+        </PageContent>
     );
 }

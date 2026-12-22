@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
     analyticsEntityKey,
-    useAnalyticsDimensions,
+    type AnalyticsDimensions,
     type AnalyticsPeriod,
     type AnalyticsResponseFormatted,
 } from '@/api/endpoints/analytics';
@@ -44,10 +44,11 @@ function formatLocalDate(date: Date): string {
 }
 
 interface FilterBarProps {
+    dimensionsQuery: UseQueryResult<AnalyticsDimensions>;
     query: UseQueryResult<AnalyticsResponseFormatted>;
 }
 
-export function FilterBar({ query }: FilterBarProps) {
+export function FilterBar({ query, dimensionsQuery }: FilterBarProps) {
     const data = query.data;
 
     const showResolvedRange = Boolean(data?.resolved_start_date && data.resolved_end_date);
@@ -87,7 +88,6 @@ export function FilterBar({ query }: FilterBarProps) {
     const clientProtocol = useAnalyticsViewStore((state) => state.clientProtocol);
     const errorCategory = useAnalyticsViewStore((state) => state.errorCategory);
 
-    const dimensionsQuery = useAnalyticsDimensions({ period, customStartDate, customEndDate });
     const dimensions = dimensionsQuery.data;
     const dimensionsFailed = dimensionsQuery.isError && !dimensions;
 

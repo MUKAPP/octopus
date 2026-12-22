@@ -208,6 +208,7 @@ function GeneratedImage({ src, number }: { src: string; number: number }) {
                 <motion.button
                     type="button"
                     layoutId={viewerId}
+                    layoutDependency={false}
                     transition={viewerTransition}
                     aria-label={t('zoomImage', { number })}
                     aria-hidden={viewerOpen}
@@ -222,6 +223,7 @@ function GeneratedImage({ src, number }: { src: string; number: number }) {
                 >
                     <motion.img
                         layoutId={`${viewerId}-image`}
+                        layoutDependency={false}
                         transition={viewerTransition}
                         src={src}
                         alt={t('generatedImage', { number })}
@@ -280,6 +282,7 @@ function GeneratedImage({ src, number }: { src: string; number: number }) {
                                     ) : (
                                         <motion.img
                                             layoutId={`${viewerLayoutId}-image`}
+                                            layoutDependency={true}
                                             transition={viewerTransition}
                                             src={src}
                                             alt={t('generatedImage', { number })}

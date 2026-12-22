@@ -3,6 +3,7 @@ import { useLogs } from '@/api/endpoints/log';
 import { LogCard } from './Item';
 import { FileClock, Loader2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
+import { PageContent } from '@/components/common/PageContent';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListRequestError } from '@/components/common/ListRequestError';
 
@@ -42,7 +43,7 @@ export function Log() {
         return null;
     }, [hasMore, isLoading, isLoadingMore, logs.length, t, commonT]);
     return (
-        <div className="flex flex-1 flex-col gap-2">
+        <PageContent isLoading={isLoading && logs.length === 0 && !isOverview}>
             <div className="relative flex flex-1 flex-col">
                 {hasListError && logs.length > 0 && (
                     <ListRequestError
@@ -55,7 +56,6 @@ export function Log() {
                 )}
                 <VirtualizedGrid
                     items={logs}
-                    isLoading={isLoading && logs.length === 0}
                     layout="list"
                     columns={{ default: 1 }}
                     estimateItemHeight={80}
@@ -83,6 +83,6 @@ export function Log() {
                     reachEndOffset={2}
                 />
             </div>
-        </div>
+        </PageContent>
     );
 }

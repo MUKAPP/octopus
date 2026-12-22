@@ -1,6 +1,17 @@
 import { useEffect } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import {
+    apiKeyListQueryOptions,
+    channelListQueryOptions,
+    modelListQueryOptions,
+    statsAPIKeyQueryOptions,
+    statsDailyQueryOptions,
+    statsHourlyQueryOptions,
+    statsTodayQueryOptions,
+    statsTotalQueryOptions,
+} from '@/api/queries';
 import { useLogOverview } from '@/api/endpoints/log';
-import { PageWrapper } from '@/components/common/PageWrapper';
+import { PageContent } from '@/components/common/PageContent';
 import { Activity } from './activity';
 import { HourlyPulseChart } from './HourlyPulseChart';
 import { LiveActivityCard } from './LiveActivityCard';
@@ -9,6 +20,14 @@ import { PulseCards } from './PulseCards';
 import { useHomeLiveStore } from './store';
 
 export function Home() {
+    // 只等待首屏快照，不等待实时日志流建立连接。
+    const isLoading = useQueries({
+        queries: [
+            statsTodayQueryOptions, statsTotalQueryOptions, statsHourlyQueryOptions, statsDailyQueryOptions,
+            channelListQueryOptions, apiKeyListQueryOptions, statsAPIKeyQueryOptions, modelListQueryOptions,
+        ],
+        combine: (results) => results.some((query) => query.isLoading),
+    });
     const { activeLogs, recentLogs, status, refresh } = useLogOverview();
     const setLiveSnapshot = useHomeLiveStore((s) => s.setLiveSnapshot);
     const setRefreshStream = useHomeLiveStore((s) => s.setRefreshStream);
@@ -26,7 +45,7 @@ export function Home() {
     }, [refresh, setRefreshStream, resetLiveState]);
 
     return (
-        <PageWrapper className="space-y-4 md:space-y-5 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
+        <PageContent isLoading={isLoading} className="space-y-4 md:space-y-5 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
             <PulseCards activeCount={activeLogs.length} />
             <HourlyPulseChart />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -38,6 +57,6 @@ export function Home() {
                 />
             </div>
             <Activity />
-        </PageWrapper>
+        </PageContent>
     );
 }

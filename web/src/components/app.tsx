@@ -12,8 +12,6 @@ import { AppShell } from '@/components/app-shell';
 import {
     DURATION,
     EASING,
-    ENTRANCE_VARIANTS,
-    REDUCED_MOTION_ENTRANCE_VARIANTS,
     REDUCED_MOTION_TRANSITION,
 } from '@/lib/animations/fluid-transitions';
 import {
@@ -42,7 +40,6 @@ export function AppContainer() {
     const { activeItem } = useNavStore();
     const queryClient = useQueryClient();
     const shouldReduceMotion = useReducedMotion() ?? false;
-    const entranceVariants = shouldReduceMotion ? REDUCED_MOTION_ENTRANCE_VARIANTS : ENTRANCE_VARIANTS;
 
     const [bootstrapComplete, setBootstrapComplete] = useState(false);
     const bootstrapStartedRef = useRef(false);
@@ -135,13 +132,6 @@ export function AppContainer() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [authLoading, isAuthenticated]);
 
-    const prevActiveItemRef = useRef(activeItem);
-    useEffect(() => {
-        if (prevActiveItemRef.current === activeItem) return;
-        prevActiveItemRef.current = activeItem;
-        window.scrollTo({ top: 0, behavior: 'instant' });
-    }, [activeItem]);
-
     // 加载状态
     const isLoading =
         authLoading ||
@@ -173,9 +163,8 @@ export function AppContainer() {
                 <AnimatePresence mode="popLayout" initial={false}>
                     <motion.div
                         key={activeItem}
-                        variants={entranceVariants.content}
-                        initial="initial"
-                        animate="animate"
+                        initial={false}
+                        animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1, filter: 'none' }}
                         exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, filter: 'blur(6px)' }}
                         transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutCubic }}
                         className="flex w-full flex-1 flex-col origin-top"

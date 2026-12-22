@@ -2,7 +2,6 @@ import * as React from 'react';
 import {
   motion,
   useReducedMotion,
-  LayoutGroup,
   type Transition,
   type HTMLMotionProps,
 } from 'motion/react';
@@ -206,7 +205,8 @@ function TooltipProvider({
         referenceElRef,
       }}
     >
-      <LayoutGroup>{children}</LayoutGroup>
+      {/* 虚拟行卸载不应触发全站布局测量；提示浮层在子树外独立渲染。 */}
+      {children}
       <TooltipOverlay />
     </GlobalTooltipProvider>
   );

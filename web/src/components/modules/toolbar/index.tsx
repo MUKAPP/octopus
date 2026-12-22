@@ -26,7 +26,8 @@ import {
     type ToolbarSortField,
     type ToolbarSortOrder,
 } from './view-options-store';
-import { DURATION, SPRING } from '@/lib/animations/fluid-transitions';
+import { DURATION } from '@/lib/animations/fluid-transitions';
+import { useSharedMorph } from '@/hooks/use-shared-morph';
 
 const CHANNEL_FILTER_OPTIONS: ChannelFilter[] = ['all', 'enabled', 'disabled'];
 const GROUP_FILTER_OPTIONS: GroupFilter[] = ['all', 'with-members', 'empty'];
@@ -83,6 +84,7 @@ export function Toolbar() {
     const setExpandedPage = useSearchStore((s) => s.setExpandedPage);
     const shouldReduceMotion = useReducedMotion() ?? false;
     const searchExpanded = expandedPage === toolbarItem;
+    const searchMorph = useSharedMorph(searchExpanded);
 
     if (activeItem === 'home') return <HomeHeaderActions />;
     if (!toolbarItem) return null;
@@ -154,21 +156,20 @@ export function Toolbar() {
                 <div className={cn('relative h-9', searchExpanded ? 'min-w-0 flex-1 sm:w-9 sm:flex-none' : 'w-9 shrink-0')}>
                     {!searchExpanded ? (
                         <motion.button
-                            layoutId={shouldReduceMotion ? undefined : "search-box"}
+                            {...searchMorph}
                             type="button"
                             aria-label={t('search')}
                             onClick={() => setExpandedPage(toolbarItem)}
                             className={buttonVariants({ variant: "ghost", size: "icon", className: "absolute inset-0 rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground" })}
                         >
-                            <motion.span layout={shouldReduceMotion ? false : "position"}><Search className="size-4 transition-colors duration-300 motion-reduce:transition-none" aria-hidden="true" /></motion.span>
+                            <motion.span layout={shouldReduceMotion ? false : "position"} layoutDependency={false}><Search className="size-4 transition-colors duration-300 motion-reduce:transition-none" aria-hidden="true" /></motion.span>
                         </motion.button>
                     ) : (
                         <motion.div
-                            layoutId={shouldReduceMotion ? undefined : "search-box"}
+                            {...searchMorph}
                             className="flex h-9 w-full items-center gap-1.5 rounded-xl border border-border bg-card px-3 shadow-sm focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px] sm:absolute sm:right-0 sm:top-0 sm:z-10 sm:w-auto"
-                            transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                         >
-                            <motion.span layout={shouldReduceMotion ? false : "position"}><Search className="size-4 text-muted-foreground shrink-0" aria-hidden="true" /></motion.span>
+                            <motion.span layout={shouldReduceMotion ? false : "position"} layoutDependency={true}><Search className="size-4 text-muted-foreground shrink-0" aria-hidden="true" /></motion.span>
                             <input
                                 type="search"
                                 value={searchTerm}

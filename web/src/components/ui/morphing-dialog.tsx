@@ -119,10 +119,10 @@ function MorphingDialogTrigger({
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        setIsOpen(!isOpen);
+        handleClick();
       }
     },
-    [isOpen, setIsOpen]
+    [handleClick]
   );
 
   // Important: when dialog is open, framer-motion shared-layout can temporarily
@@ -142,14 +142,17 @@ function MorphingDialogTrigger({
     );
   }
 
+  const triggerClassName = cn(
+    'relative cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+    className
+  );
+
   return (
     <motion.div
       ref={triggerRefProp ?? triggerRef}
       layoutId={`dialog-${uniqueId}`}
-      className={cn(
-        'relative cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-        className
-      )}
+      layoutDependency={isOpen}
+      className={triggerClassName}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       style={style}
@@ -351,11 +354,11 @@ function MorphingDialogContent({
   useEffect(() => {
     if (isOpen) {
       const unlockBodyScroll = lockBodyScroll();
-      collectFocusables(containerRef.current)[0]?.focus();
+      collectFocusables(containerRef.current)[0]?.focus({ preventScroll: true });
       // 日志更新或虚拟列表可直接卸载弹窗，不一定先进入关闭状态。
       return unlockBodyScroll;
     }
-    triggerRef.current?.focus();
+    triggerRef.current?.focus({ preventScroll: true });
   }, [isOpen, triggerRef]);
 
   useClickOutside(
@@ -381,6 +384,7 @@ function MorphingDialogContent({
         ref={containerRef}
         id={`motion-ui-morphing-dialog-content-${uniqueId}`}
         layoutId={`dialog-${uniqueId}`}
+        layoutDependency={true}
         className={cn('overflow-hidden border border-border shadow-xl', className)}
         style={style}
         role='dialog'
@@ -516,6 +520,7 @@ function MorphingDialogOverlayLayer({
         <motion.div
           ref={panelRef}
           layoutId={layoutId}
+          layoutDependency={layoutId ? true : undefined}
           initial={
             layoutId
               ? undefined
@@ -563,18 +568,6 @@ export type MorphingDialogContainerProps = {
 
 function MorphingDialogContainer({ children, className, style }: MorphingDialogContainerProps) {
   const { isOpen, uniqueId } = useMorphingDialog();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    // Schedule state update for next tick to avoid synchronous update warning
-    const timer = setTimeout(() => setMounted(true), 0);
-    return () => {
-      clearTimeout(timer);
-      setMounted(false);
-    };
-  }, []);
-
-  if (!mounted) return null;
 
   return createPortal(
     <AnimatePresence initial={false} mode='sync'>
@@ -621,6 +614,7 @@ function MorphingDialogTitle({
     <motion.div
       id={`motion-ui-morphing-dialog-title-${uniqueId}`}
       layoutId={`dialog-title-container-${uniqueId}`}
+      layoutDependency={true}
       className={className}
       style={style}
       layout
@@ -646,6 +640,7 @@ function MorphingDialogSubtitle({
   return (
     <motion.div
       layoutId={`dialog-subtitle-container-${uniqueId}`}
+      layoutDependency={true}
       className={className}
       style={style}
     >
@@ -687,6 +682,7 @@ function MorphingDialogDescription({
           ? undefined
           : `dialog-description-content-${uniqueId}`
       }
+      layoutDependency={disableLayoutAnimation ? undefined : true}
       variants={variants}
       className={className}
       initial='initial'
@@ -720,6 +716,7 @@ function MorphingDialogImage({
       alt={alt}
       className={cn(className)}
       layoutId={`dialog-img-${uniqueId}`}
+      layoutDependency={true}
       style={style}
     />
   );

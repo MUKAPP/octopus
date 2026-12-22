@@ -1,8 +1,8 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { Trash2, X, Pencil } from 'lucide-react';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { type Group, useDeleteGroup, useUpdateGroup } from '@/api/group';
-import { useModelChannelList } from '@/api/model';
+import type { LLMChannel } from '@/api/model';
 import { useTranslations } from 'use-intl';
 import { cn } from '@/lib/utils';
 import { toast } from '@/components/common/Toast';
@@ -23,7 +23,7 @@ import {
     MorphingDialogTrigger,
     useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
-import { SPRING } from '@/lib/animations/fluid-transitions';
+import { useSharedMorph } from '@/hooks/use-shared-morph';
 
 interface EditDialogContentProps {
     group: Group;
@@ -67,12 +67,10 @@ function EditDialogContent({ group, displayMembers, isSubmitting, onSubmit }: Ed
     );
 }
 
-export function GroupCard({ group }: { group: Group }) {
+export function GroupCard({ group, modelChannels }: { group: Group; modelChannels: LLMChannel[] }) {
     const t = useTranslations('group');
-    const shouldReduceMotion = useReducedMotion() ?? false;
     const updateGroup = useUpdateGroup();
     const deleteGroup = useDeleteGroup();
-    const { data: modelChannels = [] } = useModelChannelList();
 
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [members, setMembers] = useState<SelectedMember[]>([]);
@@ -139,6 +137,8 @@ export function GroupCard({ group }: { group: Group }) {
         if (typeof v !== 'object' || v === null) return false;
         return 'mode' in v && typeof (v as { mode?: unknown }).mode === 'number';
     })();
+    const deleteMorph = useSharedMorph(confirmDelete);
+    const modeMorph = useSharedMorph(group.mode);
 
     const priorityByItemId = useMemo(() => {
         const map = new Map<number, number>();
@@ -314,7 +314,7 @@ export function GroupCard({ group }: { group: Group }) {
                         <Tooltip side="top" sideOffset={10} align="center">
                             <TooltipTrigger>
                                 <motion.button
-                                    layoutId={shouldReduceMotion ? undefined : `delete-btn-group-${group.id}`}
+                                    {...deleteMorph}
                                     type="button"
                                     aria-label={t('detail.actions.delete')}
                                     onClick={() => setConfirmDelete(true)}
@@ -331,9 +331,8 @@ export function GroupCard({ group }: { group: Group }) {
                 <AnimatePresence>
                     {confirmDelete && (
                         <motion.div
-                            layoutId={shouldReduceMotion ? undefined : `delete-btn-group-${group.id}`}
+                            {...deleteMorph}
                             className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-2 rounded-xl"
-                            transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                         >
                             <button type="button" aria-label={t('detail.actions.cancel')} onClick={() => setConfirmDelete(false)} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-7 w-7 items-center justify-center rounded-lg bg-destructive-foreground/20 text-destructive-foreground transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-95 motion-reduce:transform-none">
                                 <X className="size-4" />
@@ -356,7 +355,7 @@ export function GroupCard({ group }: { group: Group }) {
             </header>
 
             {/* Mode: quick switch (no need to enter Edit) */}
-            <div className="grid grid-cols-5 gap-1 mb-3">
+            <div className="isolate mb-3 flex min-w-0 items-center gap-1">
                 {([GroupMode.RoundRobin, GroupMode.Random, GroupMode.Failover, GroupMode.Weighted, GroupMode.RatePriority] as const).map((m) => (
                     <button
                         key={m}
@@ -368,13 +367,21 @@ export function GroupCard({ group }: { group: Group }) {
                             if (m === group.mode) return;
                             updateGroup.mutate({ id: group.id!, mode: m }, { onSuccess, onError });
                         }}
-                        className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'min-w-0 truncate px-1 py-1 text-center text-[11px] sm:text-xs whitespace-nowrap rounded-lg transition-colors motion-reduce:transition-none',
-                            group.mode === m ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80',
+                        className={cn(
+                            'relative flex-auto min-w-0 rounded-lg bg-muted px-1.5 py-1 text-center text-[11px] whitespace-nowrap transition-colors motion-reduce:transition-none hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs',
+                            group.mode === m && 'text-primary-foreground',
                             // Keep visuals stable (no opacity/disabled flicker) while still preventing double-submit via onClick guard.
                             (!group.id) && 'cursor-not-allowed opacity-50'
                         )}
                     >
-                        {t(`mode.${MODE_LABELS[m]}`)}
+                        {group.mode === m && (
+                            <motion.span
+                                {...modeMorph}
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 z-1 rounded-lg bg-primary"
+                            />
+                        )}
+                        <span className="relative z-10 block truncate">{t(`mode.${MODE_LABELS[m]}`)}</span>
                     </button>
                 ))}
             </div>

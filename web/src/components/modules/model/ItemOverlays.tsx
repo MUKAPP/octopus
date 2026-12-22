@@ -23,7 +23,7 @@ import { PriceScheduleEditor } from './PriceScheduleEditor';
 import { fromScheduleDraft, toScheduleDraft, type PriceScheduleDraft } from './price-schedule';
 
 type ModelDeleteOverlayProps = {
-    layoutId: string;
+    layoutId?: string;
     isPending: boolean;
     onCancel: () => void;
     onConfirm: () => void;
@@ -39,6 +39,7 @@ export function ModelDeleteOverlay({
     return (
         <motion.div
             layoutId={layoutId}
+            layoutDependency={true}
             className="absolute inset-0 flex items-center justify-center gap-3 bg-destructive p-4 rounded-3xl"
             transition={SPRING.morph}
         >

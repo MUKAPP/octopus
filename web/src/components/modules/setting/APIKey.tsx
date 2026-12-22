@@ -670,6 +670,7 @@ function APIKeyKeyItem({
                     <motion.button
                         type="button"
                         layoutId={shouldReduceMotion ? undefined : statsLayoutId}
+                        layoutDependency={false}
                         transition={SPRING.morph}
                         onClick={onViewStats}
                         className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
@@ -685,6 +686,7 @@ function APIKeyKeyItem({
                     <motion.button
                         type="button"
                         layoutId={shouldReduceMotion ? undefined : editLayoutId}
+                        layoutDependency={false}
                         transition={SPRING.morph}
                         onClick={onEdit}
                         className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
@@ -704,7 +706,8 @@ function APIKeyKeyItem({
                 {!confirmDelete && (
                     <motion.button
                         type="button"
-                        layoutId={deleteLayoutId}
+                        layoutId={shouldReduceMotion ? undefined : deleteLayoutId}
+                        layoutDependency={false}
                         onClick={() => setConfirmDelete(true)}
                         className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-destructive/10 text-destructive transition-colors motion-reduce:transition-none hover:bg-destructive hover:text-destructive-foreground"
                         aria-label={t('apiKey.form.delete')}
@@ -719,6 +722,7 @@ function APIKeyKeyItem({
                 {confirmDelete && (
                     <motion.div
                         layoutId={shouldReduceMotion ? undefined : deleteLayoutId}
+                        layoutDependency={true}
                         className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-3 rounded-xl"
                         transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
                     >
@@ -848,6 +852,7 @@ function APIKeyPanelBase({
                     ) : (
                         <motion.button
                             layoutId={shouldReduceMotion ? undefined : addLayoutId}
+                            layoutDependency={false}
                             transition={SPRING.morph}
                             type="button"
                             onClick={() => setIsAdding(true)}

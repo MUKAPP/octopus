@@ -1,7 +1,8 @@
-import { memo, useId, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Pencil, Trash2, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useLocale, useTranslations } from 'use-intl';
+import { useSharedMorph } from '@/hooks/use-shared-morph';
 import { rateKeys, useDeleteModel, type LLMInfo } from '@/api/model';
 import { getModelIcon } from '@/lib/model-icons';
 import { toast } from '@/components/common/Toast';
@@ -38,8 +39,7 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
     const locale = useLocale();
     const isListLayout = layout === 'list';
     const [confirmDelete, setConfirmDelete] = useState(false);
-    const instanceId = useId();
-    const deleteLayoutId = `delete-btn-${model.name}-${instanceId}`;
+    const deleteMorph = useSharedMorph(confirmDelete);
     const deleteModel = useDeleteModel();
 
     const { Icon: ModelIcon, className: iconClassName } = useMemo(() => getModelIcon(model.name), [model.name]);
@@ -120,21 +120,22 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
                         <TooltipContent>{t('card.edit')}</TooltipContent>
                     </Tooltip>
 
-                    <Tooltip side="top" sideOffset={8} align="center">
-                        <TooltipTrigger asChild>
-                            <motion.button
-                                layoutId={deleteLayoutId}
-                                type="button"
-                                onClick={handleDeleteClick}
-                                disabled={confirmDelete}
-                                className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-                                aria-label={t('card.delete')}
-                            >
-                                <Trash2 className="size-4" aria-hidden="true" />
-                            </motion.button>
-                        </TooltipTrigger>
-                        <TooltipContent>{t('card.delete')}</TooltipContent>
-                    </Tooltip>
+                    {confirmDelete ? <span className="size-9" /> : (
+                        <Tooltip side="top" sideOffset={8} align="center">
+                            <TooltipTrigger asChild>
+                                <motion.button
+                                    {...deleteMorph}
+                                    type="button"
+                                    onClick={handleDeleteClick}
+                                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    aria-label={t('card.delete')}
+                                >
+                                    <Trash2 className="size-4" aria-hidden="true" />
+                                </motion.button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('card.delete')}</TooltipContent>
+                        </Tooltip>
+                    )}
                 </div>}
                 <div className={cn('w-full self-end border-t border-border/60 pt-3', isListLayout && 'lg:hidden')}>
                     {unpriced ? <p className="text-sm text-muted-foreground">{t('noPreset')}</p> : (
@@ -149,7 +150,7 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
                 <AnimatePresence>
                     {confirmDelete && (
                         <ModelDeleteOverlay
-                            layoutId={deleteLayoutId}
+                            layoutId={deleteMorph.layoutId}
                             isPending={deleteModel.isPending}
                             onCancel={handleCancelDelete}
                             onConfirm={handleConfirmDelete}
