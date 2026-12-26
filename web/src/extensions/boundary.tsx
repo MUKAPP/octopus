@@ -74,6 +74,7 @@ export function ExtensionBoundary<P extends object>({
     wrapperClassName?: string;
     wrapElement?: boolean;
 }) {
+    'use no memo'; // resolveComponent 已按注册表修订缓存，不能只按组件与 ID 缓存。
     const rev = useExtensionRevision();
     const resolved = extensionRegistry.resolveComponent(id, DefaultComponent);
     if (resolved.hidden || !resolved.component) {

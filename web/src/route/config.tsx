@@ -51,6 +51,7 @@ export interface ResolvedRoute {
 }
 
 export function useResolvedRoutes(): ResolvedRoute[] {
+    'use no memo'; // 注册表是外部可变状态，保留以修订号为依赖的手动缓存。
     const rev = useExtensionRevision();
     return useMemo(() => {
         void rev;

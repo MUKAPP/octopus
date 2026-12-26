@@ -579,6 +579,12 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		}).Create(&saved).Error; err != nil {
 			return err
 		}
+		// 旧版卸载可能遗留授权，重新安装不能恢复这些授权。
+		if errors.Is(findErr, gorm.ErrRecordNotFound) {
+			if err := revokeAllUIGrants(tx, pkg.ID); err != nil {
+				return err
+			}
+		}
 
 		release := model.ExtensionRelease{
 			ExtensionID:            pkg.ID,
@@ -748,9 +754,14 @@ func (m *Manager) Rollback(ctx context.Context, id, targetVersion string) (*mode
 	return &rec, nil
 }
 
-// Uninstall 删除扩展记录（保留操作审计与配额账本，必要绑定将自动转为 fail-closed 阻断）。
+// Uninstall 删除扩展记录并撤销所有界面的授权，保留发布历史、审计、配额和绑定。
 func (m *Manager) Uninstall(ctx context.Context, id string) error {
-	if err := m.db.WithContext(ctx).Where("id = ?", id).Delete(&model.Extension{}).Error; err != nil {
+	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("id = ?", id).Delete(&model.Extension{}).Error; err != nil {
+			return err
+		}
+		return revokeAllUIGrants(tx, id)
+	}); err != nil {
 		return err
 	}
 	return m.Reload(ctx)

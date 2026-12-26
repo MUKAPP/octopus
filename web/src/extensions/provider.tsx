@@ -1,8 +1,8 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'use-intl';
 import { ShieldAlert, RotateCcw } from 'lucide-react';
-import { fetchExtensionUIManifest } from '@/api/extensions';
+import { useAdminUIManifest, type UIManifestItem } from '@/api/extensions';
 import { useAuthStore } from '@/api/user';
 import { resolveAppURL } from '@/lib/base-url';
 import { logger } from '@/lib/logger';
@@ -13,6 +13,38 @@ import { createExtensionSDKContext, ensureGlobalExtensionHost } from './sdk';
 import { exitSafeUIMode, isSafeUIMode } from './safe-mode';
 import { UITargetInspector } from './inspector';
 import { IsolatedExtensionFrame } from './isolated-frame';
+
+function reportPlugin(item: UIManifestItem, error?: string) {
+    extensionRegistry.setPluginInfo({
+        id: item.id,
+        name: item.name,
+        version: item.version,
+        digest: item.asset_digest,
+        trustMode: item.trust_mode,
+        status: error === undefined ? 'active' : 'failed',
+        error,
+    });
+}
+
+function supportsSDK(item: UIManifestItem) {
+    return item.sdk_major_version === 1 && (!item.client || item.client.apiVersion === 1);
+}
+
+function registerHostedUI(item: UIManifestItem) {
+    if (item.trust_mode === 'isolated' && item.client_entry_url) {
+        if (!supportsSDK(item)) return reportPlugin(item, 'Incompatible SDK version');
+        const staging = extensionRegistry.createStaging(item.id, item.version);
+        staging.pages.push({
+            id: `isolated:${item.id}`,
+            extensionId: item.id,
+            extensionVersion: item.version,
+            label: item.name || item.id,
+            component: () => <IsolatedExtensionFrame item={item} />,
+        });
+        extensionRegistry.commitStaging(staging);
+    }
+    reportPlugin(item);
+}
 
 function ContextMenuPortal() {
     const menu = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.getMenuRequest);
@@ -85,14 +117,41 @@ export function ExtensionHostProvider({
     const setActiveItem = useNavStore((s) => s.setActiveItem);
     const safeMode = isSafeUIMode();
     const [ready, setReady] = useState(safeMode || !enabled);
+    const importedModule = useRef(false);
+    const { data, error, isFetchedAfterMount } = useAdminUIManifest(enabled && !safeMode);
+    // 重新登录时只执行本次挂载后获取的清单，不能从上一身份的缓存启动。
+    const current = isFetchedAfterMount && !error ? data : undefined;
+    const hosted = current?.hosted;
+    const trusted = current?.trusted;
 
     useEffect(() => {
         extensionRegistry.setSafeMode(safeMode);
-    }, [safeMode]);
+        return () => extensionRegistry.disposeAll();
+    }, [enabled, safeMode]);
+
+    useEffect(() => {
+        if (error) logger.warn('failed to fetch extension UI manifest:', error);
+    }, [error]);
+
+    // 隔离页和声明式贡献不需要导入同页模块，可以单独热更新。
+    useEffect(() => {
+        if (!enabled || safeMode || !hosted) return;
+        for (const item of hosted) registerHostedUI(item);
+        return () => {
+            for (const item of hosted) extensionRegistry.disposePlugin(item.id);
+        };
+    }, [enabled, safeMode, hosted]);
 
     useEffect(() => {
         if (!enabled || safeMode) {
             onReady?.();
+            return;
+        }
+        if (!isFetchedAfterMount) return;
+        // import 一旦开始，模块顶层副作用就无法靠 SDK 清理。旧贡献已在上轮清理，
+        // 在新文档中应用变更，避免在同一文档里再次运行 setup。
+        if (importedModule.current) {
+            window.location.reload();
             return;
         }
 
@@ -102,68 +161,10 @@ export function ExtensionHostProvider({
 
         (async () => {
             try {
-                const manifest = await fetchExtensionUIManifest('admin');
-                if (cancelled || manifest.disabled) return;
-
-                for (const item of manifest.extensions) {
+                for (const item of trusted ?? []) {
                     if (cancelled) break;
-                    if (item.trust_mode === 'isolated' && item.client_entry_url) {
-                        if (item.sdk_major_version !== 1 || (item.client && item.client.apiVersion !== 1)) {
-                            extensionRegistry.setPluginInfo({
-                                id: item.id,
-                                name: item.name,
-                                version: item.version,
-                                digest: item.asset_digest,
-                                trustMode: item.trust_mode,
-                                status: 'failed',
-                                error: 'Incompatible SDK version',
-                            });
-                            continue;
-                        }
-                        const staging = extensionRegistry.createStaging(item.id, item.version);
-                        const pageItem = item;
-                        const IsolatedPageComponent = function IsolatedPageView() {
-                            return <IsolatedExtensionFrame item={pageItem} />;
-                        };
-                        staging.pages.push({
-                            id: item.id,
-                            extensionId: item.id,
-                            extensionVersion: item.version,
-                            label: item.name || item.id,
-                            component: IsolatedPageComponent,
-                        });
-                        extensionRegistry.commitStaging(staging);
-                        extensionRegistry.setPluginInfo({
-                            id: item.id,
-                            name: item.name,
-                            version: item.version,
-                            digest: item.asset_digest,
-                            trustMode: item.trust_mode,
-                            status: 'active',
-                        });
-                        continue;
-                    }
-                    if (item.trust_mode !== 'trusted-page' || !item.client_entry_url) {
-                        extensionRegistry.setPluginInfo({
-                            id: item.id,
-                            name: item.name,
-                            version: item.version,
-                            digest: item.asset_digest,
-                            trustMode: item.trust_mode,
-                            status: 'active',
-                        });
-                        continue;
-                    }
-                    if (item.sdk_major_version !== 1 || (item.client && item.client.apiVersion !== 1)) {
-                        extensionRegistry.setPluginInfo({
-                            id: item.id,
-                            name: item.name,
-                            version: item.version,
-                            digest: item.asset_digest,
-                            trustMode: item.trust_mode,
-                            status: 'failed',
-                            error: `Incompatible SDK version`,
-                        });
+                    if (!item.client_entry_url || !supportsSDK(item)) {
+                        reportPlugin(item, !item.client_entry_url ? t('installed.missingEntry') : 'Incompatible SDK version');
                         continue;
                     }
 
@@ -171,6 +172,7 @@ export function ExtensionHostProvider({
                     pending = staging;
                     try {
                         releaseHost ??= ensureGlobalExtensionHost(queryClient);
+                        importedModule.current = true;
                         const mod = (await import(/* @vite-ignore */ resolveAppURL(item.client_entry_url))) as {
                             setup?: (ctx: ReturnType<typeof createExtensionSDKContext>) => void | (() => void) | Promise<void | (() => void)>;
                         };
@@ -187,34 +189,17 @@ export function ExtensionHostProvider({
                         if (typeof cleanup === 'function') staging.resources.add(cleanup);
                         if (cancelled) break;
                         extensionRegistry.commitStaging(staging, item.client?.requiredTargets);
-                        extensionRegistry.setPluginInfo({
-                            id: item.id,
-                            name: item.name,
-                            version: item.version,
-                            digest: item.asset_digest,
-                            trustMode: item.trust_mode,
-                            status: 'active',
-                        });
+                        reportPlugin(item);
                     } catch (err) {
                         staging.resources.dispose();
                         if (cancelled) break;
                         const message = err instanceof Error ? err.message : String(err);
                         logger.warn(`UI extension ${item.id}@${item.version} failed to load:`, err);
-                        extensionRegistry.setPluginInfo({
-                            id: item.id,
-                            name: item.name,
-                            version: item.version,
-                            digest: item.asset_digest,
-                            trustMode: item.trust_mode,
-                            status: 'failed',
-                            error: message,
-                        });
+                        reportPlugin(item, message);
                     } finally {
                         pending = undefined;
                     }
                 }
-            } catch (err) {
-                logger.warn('failed to fetch extension UI manifest:', err);
             } finally {
                 if (!cancelled) {
                     setReady(true);
@@ -226,7 +211,7 @@ export function ExtensionHostProvider({
         return () => {
             cancelled = true;
             pending?.resources.dispose();
-            extensionRegistry.disposeAll();
+            for (const item of trusted ?? []) extensionRegistry.disposePlugin(item.id);
             if (!releaseHost) return;
             releaseHost();
             // 同页模块不能真正卸载。等退出请求清除认证 Cookie 后再重载，避免中断注销。
@@ -240,7 +225,7 @@ export function ExtensionHostProvider({
             }
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [enabled, safeMode]);
+    }, [enabled, safeMode, trusted, isFetchedAfterMount]);
 
     if (!ready && enabled && !safeMode) {
         return null;

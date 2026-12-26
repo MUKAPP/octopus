@@ -1231,7 +1231,8 @@
             "permissions": "已授予权限",
             "dangerousBadge": "高风险",
             "uiGrantTitle": "界面执行授权",
-            "uiGrantWarning": "trusted-page 扩展与管理端同源运行，具备完整的 DOM 与会话访问能力，请仅向可信包授权。",
+            "uiGrantWarning": "trusted-page 扩展与管理端同源运行，具备完整的 DOM 与会话访问能力，请仅向可信包授权。撤销或更新已加载的同页模块时，页面会自动重载。",
+            "missingEntry": "缺少扩展界面入口地址。",
             "uiGrantIsolatedHint": "isolated 扩展在无同源权限的沙箱 iframe 中运行，无法读取管理端凭据或 DOM。",
             "uiSurface": "界面范围",
             "uiApprove": "批准界面",
@@ -1245,7 +1246,7 @@
             "rollbackTitle": "回滚版本",
             "rollback": "回滚",
             "uninstall": "卸载",
-            "uninstallConfirm": "确认卸载",
+            "uninstallConfirm": "确认卸载并撤销界面授权",
             "toast": {
                 "enabled": "扩展已启用",
                 "disabled": "扩展已禁用",

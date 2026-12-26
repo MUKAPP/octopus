@@ -210,18 +210,38 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 		ApprovedAt:       now,
 		UpdatedAt:        now,
 	}
-	if err := m.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "extension_id"}, {Name: "surface"}},
-		DoUpdates: clause.AssignmentColumns([]string{
-			"version", "asset_digest", "sdk_major_version", "trust_mode",
-			"capabilities_json", "enabled", "approved_by", "approved_at", "updated_at",
-		}),
-	}).Create(&grant).Error; err != nil {
+	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 与卸载按同一顺序锁定实例和授权。后端是否启用不影响独立的 UI 授权。
+		var installed model.Extension
+		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+			Select("id").Where("id = ?", pkg.ID).Take(&installed).Error; err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "extension_id"}, {Name: "surface"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"version", "asset_digest", "sdk_major_version", "trust_mode",
+				"capabilities_json", "enabled", "approved_by", "approved_at", "updated_at",
+			}),
+		}).Create(&grant).Error; err != nil {
+			return err
+		}
+		return tx.Where("extension_id = ? AND surface = ?", pkg.ID, surface).First(&grant).Error
+	})
+	if err != nil {
 		return nil, err
 	}
-	_ = m.db.WithContext(ctx).Where("extension_id = ? AND surface = ?", pkg.ID, surface).First(&grant).Error
 	_ = m.Reload(ctx)
 	return &grant, nil
+}
+
+func revokeAllUIGrants(tx *gorm.DB, extID string) error {
+	return tx.Model(&model.ExtensionUIGrant{}).Where("extension_id = ? AND enabled = ?", extID, true).
+		Updates(map[string]any{
+			"enabled":          false,
+			"revoked_revision": gorm.Expr("revoked_revision + 1"),
+			"updated_at":       time.Now().Unix(),
+		}).Error
 }
 
 // RevokeUIGrant 撤销指定扩展在指定界面上的前端授权并递增修订号。
@@ -286,6 +306,13 @@ func loadPackageLocales(rootDir, extID, version string) map[string]map[string]an
 	return out
 }
 
+// 清单与资源使用相同的安装条件，排除旧版卸载遗留的孤立授权。
+func (m *Manager) activeUIGrants(ctx context.Context) *gorm.DB {
+	return m.db.WithContext(ctx).Model(&model.ExtensionUIGrant{}).
+		Joins("JOIN extensions ON extensions.id = extension_ui_grants.extension_id").
+		Where("extension_ui_grants.enabled = ?", true)
+}
+
 // BuildUIManifest 生成当前界面已核准且摘要仍匹配的动态 UI 清单。
 func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManifestResponse, error) {
 	s, err := validateUISurface(surface)
@@ -306,8 +333,12 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 		return resp, nil
 	}
 
-	var grants []model.ExtensionUIGrant
-	if err := m.db.WithContext(ctx).Where("surface = ? AND enabled = ?", s, true).Find(&grants).Error; err != nil {
+	var grants []struct {
+		model.ExtensionUIGrant
+		ConfigJSON string
+	}
+	if err := m.activeUIGrants(ctx).Select("extension_ui_grants.*, extensions.config_json").
+		Where("surface = ?", s).Find(&grants).Error; err != nil {
 		return nil, err
 	}
 	for _, grant := range grants {
@@ -323,12 +354,9 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 		if grant.CapabilitiesJSON != "" {
 			_ = json.Unmarshal([]byte(grant.CapabilitiesJSON), &caps)
 		}
-		var extRec model.Extension
 		var instCfg map[string]any
-		if err := m.db.WithContext(ctx).Where("id = ?", grant.ExtensionID).First(&extRec).Error; err == nil {
-			if extRec.ConfigJSON != "" {
-				_ = json.Unmarshal([]byte(extRec.ConfigJSON), &instCfg)
-			}
+		if grant.ConfigJSON != "" {
+			_ = json.Unmarshal([]byte(grant.ConfigJSON), &instCfg)
 		}
 		mergedCfg := MergeConfig(pkg.Manifest.Config, instCfg, nil)
 		client := parseUIClientManifest(pkg.Manifest.UI)
@@ -405,8 +433,8 @@ func (m *Manager) ReadApprovedUIAsset(ctx context.Context, extID, digest, relPat
 	}
 
 	var grant model.ExtensionUIGrant
-	if err := m.db.WithContext(ctx).
-		Where("extension_id = ? AND asset_digest = ? AND enabled = ?", extID, digest, true).
+	if err := m.activeUIGrants(ctx).
+		Where("extension_id = ? AND asset_digest = ?", extID, digest).
 		First(&grant).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, "", os.ErrNotExist

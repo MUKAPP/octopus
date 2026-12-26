@@ -1231,7 +1231,8 @@
             "permissions": "Granted permissions",
             "dangerousBadge": "High risk",
             "uiGrantTitle": "UI Execution Grant",
-            "uiGrantWarning": "trusted-page extensions run in the same origin as the admin console and have full DOM/session access. Grant only to packages you trust.",
+            "uiGrantWarning": "trusted-page extensions run in the same origin as the admin console and have full DOM/session access. Grant only to packages you trust. Revoking or updating a loaded module reloads the page.",
+            "missingEntry": "The extension UI entry URL is missing.",
             "uiGrantIsolatedHint": "isolated extensions run inside a sandboxed iframe without same-origin cookies or admin DOM access.",
             "uiSurface": "UI surface",
             "uiApprove": "Approve UI",
@@ -1245,7 +1246,7 @@
             "rollbackTitle": "Rollback version",
             "rollback": "Rollback",
             "uninstall": "Uninstall",
-            "uninstallConfirm": "Confirm uninstall",
+            "uninstallConfirm": "Uninstall and revoke UI grants",
             "toast": {
                 "enabled": "Extension enabled",
                 "disabled": "Extension disabled",

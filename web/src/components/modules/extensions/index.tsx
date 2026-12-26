@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
 import {
     AlertTriangle,
@@ -17,6 +18,7 @@ import {
 import { ChannelType } from '@/api/channel';
 import {
     DANGEROUS_PERMISSIONS,
+    extensionQueryKeys,
     type DryRunResult,
     type ExtensionBinding,
     type ExtensionListItem,
@@ -132,7 +134,8 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const [rollbackVersion, setRollbackVersion] = useState('');
     const [confirmUninstall, setConfirmUninstall] = useState(false);
 
-    const activeGrant = (grantsQuery.data ?? []).find((g) => g.surface === surface && g.enabled);
+    const grants = grantsQuery.data ?? [];
+    const activeGrant = grants.find((g) => g.surface === surface && g.enabled);
     const releases = detailQuery.data?.releases ?? [];
     const pluginRuntime = useSyncExternalStore(extensionRegistry.subscribeUI, () => extensionRegistry.getPluginInfo(ext.id));
 
@@ -311,7 +314,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                 </div>
             )}
 
-            {hasUIClient && (
+            {(hasUIClient || grants.some((g) => g.enabled)) && (
                 <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs font-semibold">
@@ -322,7 +325,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                             )}
                             <span>{t('installed.uiGrantTitle')}</span>
                             <Badge variant="outline" className="text-[10px]">
-                                {uiTrust}
+                                {hasUIClient ? uiTrust : activeGrant?.trust_mode}
                             </Badge>
                             <Badge variant={activeGrant ? 'secondary' : 'outline'} className="text-[10px]">
                                 {activeGrant ? t('installed.uiGranted') : t('installed.uiNotGranted')}
@@ -338,15 +341,17 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                                     <SelectItem value="apikey">apikey</SelectItem>
                                 </SelectContent>
                             </Select>
-                            <Button
-                                type="button"
-                                size="sm"
-                                className="h-8 rounded-xl text-xs"
-                                disabled={approveUIGrant.isPending}
-                                onClick={handleApproveUI}
-                            >
-                                {t('installed.uiApprove')}
-                            </Button>
+                            {hasUIClient && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-8 rounded-xl text-xs"
+                                    disabled={approveUIGrant.isPending}
+                                    onClick={handleApproveUI}
+                                >
+                                    {t('installed.uiApprove')}
+                                </Button>
+                            )}
                             {activeGrant && (
                                 <Button
                                     type="button"
@@ -1020,6 +1025,7 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
 
 export function Extensions() {
     const t = useTranslations('extensions');
+    const queryClient = useQueryClient();
 
     const listQuery = useExtensionList();
     const providersQuery = useExtensionProviders();
@@ -1052,7 +1058,7 @@ export function Extensions() {
                         variant="outline"
                         size="sm"
                         className="h-9 gap-1.5 rounded-xl text-xs"
-                        onClick={() => void listQuery.refetch()}
+                        onClick={() => void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all })}
                     >
                         <RefreshCw className="size-3.5" />
                         {t('refresh')}

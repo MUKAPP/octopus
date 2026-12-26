@@ -361,7 +361,8 @@ Billing and statistics use upstream usage captured before any response rewrite. 
 
 - The manifest's `priority` defaults to `100`. Lower values run first, including an explicit `0`.
 - `POST /api/v1/extensions/bindings` enables a binding by default. Set `enabled: false` to create an inactive binding, even when `required: true`.
-- Uninstalling an extension preserves its release history. To reinstall the same ID and version, use the original package. If the contents change, publish a new version.
+- UI grants require an installed extension and are independent of the backend enable switch. Uninstalling revokes UI grants on all surfaces but preserves release history. Reinstalling the same ID and version requires the original package and fresh UI approval. Publish a new version if the contents change.
+- The admin console syncs UI grants and configuration after changes and when you click **Refresh** in the extension center. Isolated pages use `isolated:<extension-id>` and update in place. Changing the set or configuration of loaded `trusted-page` modules reloads the page. Open `?safe-ui=1` to manage extensions without loading their UI.
 
 ---
 

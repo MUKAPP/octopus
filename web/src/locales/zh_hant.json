@@ -1231,7 +1231,8 @@
             "permissions": "已授予權限",
             "dangerousBadge": "高風險",
             "uiGrantTitle": "介面執行授權",
-            "uiGrantWarning": "trusted-page 擴充功能與管理端同源執行，具備完整的 DOM 與工作階段存取能力，請僅向可信套件授權。",
+            "uiGrantWarning": "trusted-page 擴充功能與管理端同源執行，具備完整的 DOM 與工作階段存取能力，請僅向可信套件授權。撤銷或更新已載入的同頁模組時，頁面會自動重新載入。",
+            "missingEntry": "缺少擴充功能的介面入口網址。",
             "uiGrantIsolatedHint": "isolated 擴充功能在無同源權限的沙箱 iframe 中執行，無法讀取管理端憑證或 DOM。",
             "uiSurface": "介面範圍",
             "uiApprove": "核准介面",
@@ -1245,7 +1246,7 @@
             "rollbackTitle": "回滾版本",
             "rollback": "回滾",
             "uninstall": "移除",
-            "uninstallConfirm": "確認移除",
+            "uninstallConfirm": "確認移除並撤銷介面授權",
             "toast": {
                 "enabled": "擴充功能已啟用",
                 "disabled": "擴充功能已停用",

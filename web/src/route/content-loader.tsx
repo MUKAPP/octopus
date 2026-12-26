@@ -13,6 +13,7 @@ type RetryState = {
 };
 
 export function ContentLoader({ activeRoute }: { activeRoute: string }) {
+    'use no memo'; // 同一路由的扩展组件会随外部注册表更新或移除。
     const t = useTranslations('route');
     const rev = useExtensionRevision();
     const setActiveItem = useNavStore((s) => s.setActiveItem);
@@ -20,10 +21,7 @@ export function ContentLoader({ activeRoute }: { activeRoute: string }) {
         routeId: activeRoute,
         attempt: 0,
     });
-    const extPage = useMemo(() => {
-        void rev;
-        return extensionRegistry.getPages().find((p) => p.id === activeRoute);
-    }, [activeRoute, rev]);
+    const extPage = extensionRegistry.getPages().find((p) => p.id === activeRoute);
     const routeComponent = CONTENT_MAP[activeRoute];
     const retryAttempt = retryState.routeId === activeRoute ? retryState.attempt : 0;
     const Component = useMemo(

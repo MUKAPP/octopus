@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
 
 export interface ExtensionRecord {
@@ -257,6 +257,7 @@ export const extensionQueryKeys = {
     detail: (id: string) => ['extensions', 'detail', id] as const,
     bindings: (extId?: string) => ['extensions', 'bindings', extId ?? ''] as const,
     uiGrants: (extId?: string) => ['extensions', 'ui-grants', extId ?? ''] as const,
+    adminUIManifest: ['extensions', 'ui-manifest', 'admin'] as const,
     audits: (extId?: string) => ['extensions', 'audits', extId ?? ''] as const,
     quotas: (extId?: string) => ['extensions', 'quotas', extId ?? ''] as const,
     providers: () => ['extensions', 'providers'] as const,
@@ -270,10 +271,37 @@ export interface ExtensionProviderInfo {
     overridden: boolean;
 }
 
-export function fetchExtensionUIManifest(surface: 'admin' | 'apikey' = 'admin') {
-    return apiRequest<UIManifestResponse>('/api/v1/extensions/ui/manifest', {
-        params: { surface },
+// 按实际贡献分组，利用 React Query 的结构共享忽略仅后端 revision 变化的刷新。
+function selectAdminUI(manifest: UIManifestResponse) {
+    const items = manifest.disabled ? [] : manifest.extensions;
+    return {
+        trusted: items.filter((item) => item.trust_mode === 'trusted-page'),
+        hosted: items.filter((item) => item.trust_mode !== 'trusted-page'),
+    };
+}
+
+export function useAdminUIManifest(enabled: boolean) {
+    return useQuery({
+        queryKey: extensionQueryKeys.adminUIManifest,
+        queryFn: ({ signal }) => apiRequest<UIManifestResponse>('/api/v1/extensions/ui/manifest', {
+            params: { surface: 'admin' },
+            signal,
+        }),
+        select: selectAdminUI,
+        enabled,
+        staleTime: 0,
+        gcTime: 0,
+        refetchOnWindowFocus: true,
+        retry: false,
+        networkMode: 'always',
     });
+}
+
+// 撤销已成功时立即移除，不能因后续清单请求缓慢或失败继续使用已撤销的授权。
+function removeAdminUI(queryClient: QueryClient, id: string) {
+    queryClient.setQueryData<UIManifestResponse>(extensionQueryKeys.adminUIManifest, (manifest) =>
+        manifest && { ...manifest, extensions: manifest.extensions.filter((item) => item.id !== id) },
+    );
 }
 
 export function useExtensionList() {
@@ -375,7 +403,8 @@ export function useUninstallExtension() {
     return useMutation({
         mutationFn: (id: string) =>
             apiRequest<null>(`/api/v1/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-        onSuccess: () => {
+        onSuccess: (_, id) => {
+            removeAdminUI(queryClient, id);
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
         },
     });
@@ -464,7 +493,8 @@ export function useRevokeUIGrant() {
                 `/api/v1/extensions/${encodeURIComponent(id)}/ui/revoke`,
                 { method: 'POST', body: { surface } },
             ),
-        onSuccess: () => {
+        onSuccess: (_, { id, surface }) => {
+            if (surface === 'admin') removeAdminUI(queryClient, id);
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
         },
     });
