@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bestruirui/octopus/internal/client"
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/utils/log"
@@ -152,8 +153,14 @@ func UpdateLLMPrice(ctx context.Context) error {
 }
 
 func GetLLMPrice(modelName string) *model.LLMPrice {
+	mgr := extension.DefaultManager()
+	return GetLLMPriceWithSnapshot(modelName, mgr, mgr.Snapshot())
+}
+
+// GetLLMPriceWithSnapshot 按请求开始时的扩展快照查询实际转发模型的价格。
+func GetLLMPriceWithSnapshot(modelName string, mgr *extension.Manager, snap *extension.Snapshot) *model.LLMPrice {
 	// 费用结算独立于客户端连接；扩展运行时仍执行自身的超时限制。
-	quoted, found, err := op.LLMQuotePrice(context.Background(), modelName, Preset)
+	quoted, found, err := op.LLMQuotePriceWithSnapshot(context.Background(), modelName, Preset, mgr, snap)
 	if err != nil {
 		log.Warnf("model price quote failed, using default price: %v", err)
 	}

@@ -716,7 +716,7 @@ func (m *Manager) RunOnOutboundResponse(ctx context.Context, snap *Snapshot, sco
 	currentBody := body
 	var mutatedPaths []string
 	opts := PatchOptions{
-		ProtectedPaths: []string{"/usage", "/model", "/id", "/error"},
+		ProtectedPaths: []string{"/usage", "/usageMetadata", "/message/usage", "/response/usage", "/model", "/id", "/error"},
 		RejectRootOp:   true,
 	}
 
@@ -777,7 +777,7 @@ func (m *Manager) RunOnStreamEvent(ctx context.Context, snap *Snapshot, scope Bi
 	currentData := data
 	var mutatedPaths []string
 	opts := PatchOptions{
-		ProtectedPaths: []string{"/usage", "/error", "/type", "/response/usage", "/response/id", "/response/status"},
+		ProtectedPaths: []string{"/usage", "/usageMetadata", "/message/usage", "/response/usage", "/error", "/type", "/response/id", "/response/status"},
 		RejectRootOp:   true,
 	}
 

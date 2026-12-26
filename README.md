@@ -326,7 +326,7 @@ Groups aggregate multiple channels into a unified external model name.
 
 Channel multipliers and priorities can be configured in channel settings. Channel priority defaults to `0` and only breaks ties between equal multipliers in Rate Priority mode; lower values run first. When automatic synchronization is enabled, Sub2API channels also fetch the effective multiplier for the selected API key; failures preserve the existing value. The channel list marks successfully synchronized multipliers inside the rate capsule; manually changing the multiplier clears that marker.
 
-Editing a channel accepts a multiplier of `0` or any positive value; negative values are rejected. In Rate Priority mode, `0` sorts before positive multipliers and remains `0` in group/log displays and backup export/import. New channels still default to `1`. Multipliers control selection and are recorded in logs; usage costs continue to use local model pricing, so setting a multiplier to `0` does not make billed usage free.
+Editing a channel accepts a multiplier of `0` or any positive value; negative values are rejected. In Rate Priority mode, `0` sorts before positive multipliers and remains `0` in group/log displays and backup export/import. New channels still default to `1`. Multipliers control selection and are recorded in logs; costs use the effective price of the upstream model, so setting a multiplier to `0` does not make billed usage free.
 
 > 💡 **Example**: Create a group named `gpt-4o`, add multiple providers' GPT-4o channels to it, then access all channels via a unified `model: gpt-4o`.
 
@@ -348,6 +348,10 @@ Manage model pricing information in the system.
 |:--------:|--------|-------------|
 | 🥇 High | This Page | Prices set by user in price management page |
 | 🥈 Low | models.dev | Auto-synced default prices |
+
+**Extension pricing and billing:** Each request keeps the `model.price_quote` extension version and configuration active at its start. Reloads affect only new requests. An extension can override the `input`, `output`, `cacheRead` and `cacheWrite` base rates. Omitted rates inherit their defaults, and channel, tier and time-based rules still apply. If no default price exists (including an unpriced placeholder), `ctx.defaultFound` is `false`, both input and output rates are required and omitted cache rates are zero. Explicit `0` is valid. If no rates are provided or any supplied rate is not a finite, non-negative number, the entire quote falls back to the default.
+
+Billing and statistics use upstream usage captured before any response rewrite. Streaming counts are cumulative: the latest value for each field within an attempt replaces earlier values. Response patches cannot modify `usage`, `response.usage`, `message.usage` or `usageMetadata`.
 
 > 💡 **Tip**: To override a model's default price, simply set a custom price for it in the price management page.
 

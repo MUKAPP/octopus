@@ -156,6 +156,8 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		extSnapshot:          extSnap,
 		originalRequestModel: originalModel,
 		metrics: &RelayMetrics{
+			extManager:      extMgr,
+			extSnapshot:     extSnap,
 			DebugEnabled:    debugEnabled,
 			ClientProtocol:  string(inboundType),
 			APIKeyID:        apiKeyID,
@@ -748,6 +750,8 @@ func (ra *relayAttempt) run() (bool, error) {
 	attemptModel := ra.effectiveRequest().Model
 
 	if fwdErr == nil {
+		// 流式与非流式统一结算，仅读取本次尝试在扩展改写前采集的上游用量。
+		ra.metrics.RecordUsage(ra.metrics.usageMetadata.billingUsage(ra.outboundFormat()))
 		ra.commitResponseChain()
 		op.ChannelKeyUpdate(ra.usedKey, ra.metrics.Stats.InputCost+ra.metrics.Stats.OutputCost)
 
@@ -1210,13 +1214,12 @@ func (ra *relayAttempt) writeStreamWithHeartbeatTicker(
 				}
 				// 客户端请求流式时，pipeline 只负责边转边写，不会自动生成完整响应体。
 				// 这里复用同一个 inbound 聚合器把已经写给客户端的事件合成最终 body，日志只落一次最终响应。
-				responseBody, meta, err := ra.inAdapter.AggregateStreamChunks(context.WithoutCancel(ctx), responseEvents)
+				responseBody, _, err := ra.inAdapter.AggregateStreamChunks(context.WithoutCancel(ctx), responseEvents)
 				if err != nil {
 					log.Warnf("failed to aggregate stream response for log: %v", err)
 					return nil
 				}
 				ra.metrics.InternalResponse = responseBody
-				ra.metrics.RecordUsage(meta.Usage)
 				return nil
 			}
 			if r.err != nil {
@@ -1293,9 +1296,8 @@ func (ra *relayAttempt) writeStreamWithHeartbeatTicker(
 // relayPipelineMiddleware 承接 octopus 自己的通道级副作用：
 // 1. 在 pipeline 发出上游请求前应用渠道参数覆盖和自定义 header；
 // 2. 在上游失败时保存 HTTP 状态码，供 key 冷却、熔断和后续选路使用；
-// 3. 在非流式响应转成 llm.Response 后记录 usage。
-// 4. 从最终出站请求和原始上游响应采集当前尝试的模型声明。
-// axonhub/llm 只提供了部分函数式 middleware 构造器，错误状态码和 llm 响应 usage 这两个回调没有公开构造器，
+// 3. 从最终出站请求和原始上游响应采集当前尝试的模型声明与计费用量，再执行响应改写。
+// axonhub/llm 只提供了部分函数式 middleware 构造器，错误状态码和 llm 响应错误这两个回调没有公开构造器，
 // 所以这里保留一个很薄的结构体实现完整接口，而不是在 relay 主流程里重复 pipeline 的执行逻辑。
 type relayPipelineMiddleware struct {
 	pipeline.DummyMiddleware
@@ -1420,12 +1422,8 @@ func (m *relayPipelineMiddleware) OnOutboundRawError(ctx context.Context, err er
 }
 
 func (m *relayPipelineMiddleware) OnOutboundLlmResponse(ctx context.Context, response *llm.Response) (*llm.Response, error) {
-	if response != nil {
-		if response.Error != nil {
-			return nil, pipeline.WrapUpstreamError(response.Error)
-		}
-		// 非流式 usage 已由 outbound transformer 标准化到 llm.Response；流式 usage 在最终聚合时记录，避免重复计数。
-		m.attempt.metrics.RecordUsage(response.Usage)
+	if response != nil && response.Error != nil {
+		return nil, pipeline.WrapUpstreamError(response.Error)
 	}
 	return response, nil
 }

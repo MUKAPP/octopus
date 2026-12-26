@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/price"
@@ -18,6 +19,8 @@ import (
 // RelayMetrics 负责最终的日志收集与持久化
 type RelayMetrics struct {
 	pricingChannelID int
+	extManager       *extension.Manager
+	extSnapshot      *extension.Snapshot
 	DebugEnabled     bool
 	ID               int64 // Snowflake ID，进行中请求与最终日志共用
 	APIKeyID         int
@@ -55,7 +58,7 @@ func (m *RelayMetrics) RecordUsage(usage *llm.Usage) {
 	}
 
 	m.usageRecorded = true
-	// usage 已由 axonhub/llm 标准化；按实际转发模型的有效报价计算成本。
+	// 上游用量已按协议标准化；按实际转发模型的有效报价计算成本。
 	m.Stats.InputToken = usage.PromptTokens
 	m.Stats.OutputToken = usage.CompletionTokens
 
@@ -67,7 +70,7 @@ func (m *RelayMetrics) RecordUsage(usage *llm.Usage) {
 		m.CacheWriteTokens = tokenDetails.WriteCachedTokens
 	}
 
-	modelPrice := price.GetLLMPrice(m.ActualModel)
+	modelPrice := price.GetLLMPriceWithSnapshot(m.ActualModel, m.extManager, m.extSnapshot)
 	if modelPrice == nil {
 		return
 	}

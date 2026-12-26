@@ -34,6 +34,12 @@ func LLMList(ctx context.Context) ([]model.LLMInfo, error) {
 
 // LLMQuotePrice 优先用本地价格，其次用预设，作为扩展报价的输入和失败时的回退值。
 func LLMQuotePrice(ctx context.Context, modelName string, preset func(string) *model.LLMPrice) (model.LLMPrice, bool, error) {
+	mgr := extension.DefaultManager()
+	return LLMQuotePriceWithSnapshot(ctx, modelName, preset, mgr, mgr.Snapshot())
+}
+
+// LLMQuotePriceWithSnapshot 使用请求指定的扩展版本，默认价格的来源和回退顺序不变。
+func LLMQuotePriceWithSnapshot(ctx context.Context, modelName string, preset func(string) *model.LLMPrice, mgr *extension.Manager, snap *extension.Snapshot) (model.LLMPrice, bool, error) {
 	normalized := normalizeLLMName(modelName)
 	if normalized == "" {
 		return model.LLMPrice{}, false, nil
@@ -44,10 +50,11 @@ func LLMQuotePrice(ctx context.Context, modelName string, preset func(string) *m
 			defaultPrice, found = *p, true
 		}
 	}
-	if mgr := extension.DefaultManager(); mgr != nil {
-		res, err := mgr.InvokeModelPriceQuote(ctx, extension.ModelPriceQuoteInput{
+	if mgr != nil {
+		// 渠道自动创建的未定价占位行不能作为扩展部分报价的继承来源。
+		res, err := mgr.InvokeModelPriceQuoteWithSnapshot(ctx, snap, extension.ModelPriceQuoteInput{
 			ModelName:    normalized,
-			DefaultFound: found,
+			DefaultFound: found && defaultPrice.PriceSource != model.PriceMissing,
 			DefaultPrice: defaultPrice,
 		})
 		if err != nil {

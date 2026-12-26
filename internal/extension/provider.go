@@ -207,13 +207,49 @@ func parseNumberFloat(v any) (float64, bool) {
 	}
 }
 
+// 扩展覆盖基础单价；未提供的字段和既有计价规则沿用默认值，显式零价有效。
+func parsePriceQuote(obj map[string]any, in ModelPriceQuoteInput) (model.LLMPrice, bool) {
+	price := in.DefaultPrice
+	if !in.DefaultFound {
+		// 没有可继承的价格时，至少要提供完整的输入、输出单价。
+		if obj["input"] == nil || obj["output"] == nil {
+			return model.LLMPrice{}, false
+		}
+		price = model.LLMPrice{}
+	}
+	hasField := false
+	for name, dest := range map[string]*float64{
+		"input":      &price.Input,
+		"output":     &price.Output,
+		"cacheRead":  &price.CacheRead,
+		"cacheWrite": &price.CacheWrite,
+	} {
+		raw, provided := obj[name]
+		if !provided {
+			continue
+		}
+		value, ok := parseNumberFloat(raw)
+		if !ok {
+			return model.LLMPrice{}, false
+		}
+		*dest = value
+		hasField = true
+	}
+	return price, hasField && price.Validate() == nil
+}
+
 // InvokeModelPriceQuote 调用当前生效的 model.price_quote 业务提供者。
 // 无覆盖、运行时异常或返回不符合契约/价格校验时返回 (nil, nil)，由调用方保留默认报价。
 func (m *Manager) InvokeModelPriceQuote(ctx context.Context, in ModelPriceQuoteInput) (*ModelPriceQuoteResult, error) {
+	return m.InvokeModelPriceQuoteWithSnapshot(ctx, m.Snapshot(), in)
+}
+
+// InvokeModelPriceQuoteWithSnapshot 只从指定快照选择提供者，空快照表示无扩展覆盖。
+func (m *Manager) InvokeModelPriceQuoteWithSnapshot(ctx context.Context, snap *Snapshot, in ModelPriceQuoteInput) (*ModelPriceQuoteResult, error) {
 	if m == nil {
 		return nil, nil
 	}
-	ae, fnName := m.findActiveProvider(m.Snapshot(), ProviderModelPriceQuote)
+	ae, fnName := m.findActiveProvider(snap, ProviderModelPriceQuote)
 	if ae == nil {
 		return nil, nil
 	}
@@ -239,25 +275,8 @@ func (m *Manager) InvokeModelPriceQuote(ctx context.Context, in ModelPriceQuoteI
 		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderModelPriceQuote), ActionPass, "invalid_contract", "invalid_contract", "", nil, dur)
 		return nil, nil
 	}
-	var price model.LLMPrice
-	var hasField bool
-	if f, ok := parseNumberFloat(obj["input"]); ok {
-		price.Input = f
-		hasField = true
-	}
-	if f, ok := parseNumberFloat(obj["output"]); ok {
-		price.Output = f
-		hasField = true
-	}
-	if f, ok := parseNumberFloat(obj["cacheRead"]); ok {
-		price.CacheRead = f
-		hasField = true
-	}
-	if f, ok := parseNumberFloat(obj["cacheWrite"]); ok {
-		price.CacheWrite = f
-		hasField = true
-	}
-	if !hasField || price.Validate() != nil {
+	price, valid := parsePriceQuote(obj, in)
+	if !valid {
 		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderModelPriceQuote), ActionPass, "invalid_price", "invalid_price", "", nil, dur)
 		return nil, nil
 	}
