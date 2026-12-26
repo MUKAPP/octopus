@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type NavItem = 'home' | 'analytics' | 'channel' | 'group' | 'model' | 'log' | 'setting'
+export type NavItem = string
 
-const NAV_ORDER: NavItem[] = ['home', 'analytics', 'channel', 'group', 'model', 'log', 'setting']
+const NAV_ORDER: string[] = ['home', 'analytics', 'channel', 'group', 'model', 'log', 'extensions', 'setting']
 
 interface NavState {
     activeItem: NavItem

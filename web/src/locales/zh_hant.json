@@ -253,6 +253,7 @@
         "key": "金鑰",
         "model": "價格",
         "log": "日誌",
+        "extensions": "擴充功能",
         "setting": "設定"
     },
     "toolbar": {
@@ -1188,5 +1189,148 @@
         "loadFailed": "無法載入此頁面",
         "retry": "重試",
         "notFound": "此頁面不可用"
+    },
+    "extensions": {
+        "title": "擴充中心",
+        "subtitle": "管理伺服器端鉤子、供應源繫結、介面授權、離線回放、稽核與配額狀態。",
+        "refresh": "重新整理",
+        "inspectorToggle": "介面檢查器",
+        "inspectorActive": "檢查中",
+        "safeModeButton": "安全介面模式",
+        "safeModeBanner": "目前處於安全介面模式（?safe-ui=1），本次載入已跳過所有擴充功能介面程式碼。",
+        "openCenter": "開啟擴充中心",
+        "exitSafeMode": "退出安全模式",
+        "channelBindingsTitle": "已生效擴充繫結",
+        "logDecisionTitle": "擴充決策",
+        "inspector": {
+            "title": "介面目標檢查器",
+            "close": "關閉檢查器",
+            "hint": "點擊任意高亮的元件邊界或插槽，檢視目標 ID、歸屬擴充與包裝順序。"
+        },
+        "tabs": {
+            "installed": "已安裝",
+            "discover": "探索",
+            "bindings": "繫結",
+            "dryRun": "離線回放",
+            "audits": "稽核",
+            "quotas": "配額"
+        },
+        "status": {
+            "available": "可用",
+            "unavailable": "不可用",
+            "enabled": "已啟用",
+            "disabled": "已停用",
+            "active": "已載入",
+            "failed": "載入失敗"
+        },
+        "installed": {
+            "empty": "尚未安裝任何擴充功能，請前往「探索」頁掃描擴充目錄。",
+            "runtime": "執行時期",
+            "digest": "摘要",
+            "permissions": "已授予權限",
+            "dangerousBadge": "高風險",
+            "uiGrantTitle": "介面執行授權",
+            "uiGrantWarning": "trusted-page 擴充功能與管理端同源執行，具備完整的 DOM 與工作階段存取能力，請僅向可信套件授權。",
+            "uiSurface": "介面範圍",
+            "uiApprove": "核准介面",
+            "uiRevoke": "撤銷介面",
+            "uiGranted": "已授權",
+            "uiNotGranted": "未授權",
+            "configTitle": "設定",
+            "configJson": "原始 JSON 設定",
+            "invalidConfigJson": "設定必須是有效的 JSON 物件。",
+            "saveConfig": "儲存設定",
+            "rollbackTitle": "回滾版本",
+            "rollback": "回滾",
+            "uninstall": "移除",
+            "uninstallConfirm": "確認移除",
+            "toast": {
+                "enabled": "擴充功能已啟用",
+                "disabled": "擴充功能已停用",
+                "configSaved": "設定已儲存",
+                "uiGranted": "介面授權已核准",
+                "uiRevoked": "介面授權已撤銷",
+                "rolledBack": "擴充功能已回滾",
+                "uninstalled": "擴充功能已移除"
+            }
+        },
+        "discover": {
+            "hint": "掃描伺服器端擴充目錄，探索待安裝或升級的擴充套件。",
+            "scan": "掃描目錄",
+            "scanning": "掃描中…",
+            "warnings": "掃描警告",
+            "empty": "尚無掃描結果，點擊「掃描目錄」重新整理。",
+            "hasServer": "伺服器鉤子",
+            "hasUi": "介面資源",
+            "permissions": "申請權限",
+            "enableOnInstall": "安裝後啟用",
+            "install": "安裝",
+            "toast": {
+                "installed": "擴充功能已安裝"
+            }
+        },
+        "bindings": {
+            "createTitle": "新增繫結",
+            "empty": "尚無繫結記錄。",
+            "extensionId": "擴充 ID",
+            "scopeType": "作用域",
+            "scopeId": "作用域 ID",
+            "mode": "模式",
+            "onMismatch": "不相符策略",
+            "required": "必需",
+            "matchJson": "比對條件 JSON",
+            "quotaJson": "配額策略 JSON",
+            "configOverrideJson": "設定覆寫 JSON",
+            "create": "建立繫結",
+            "delete": "刪除",
+            "toast": {
+                "created": "繫結已建立",
+                "deleted": "繫結已刪除"
+            }
+        },
+        "dryRun": {
+            "extension": "擴充 ID",
+            "version": "版本（可選）",
+            "compareVersion": "對比版本（可選）",
+            "stage": "鉤子階段",
+            "protocol": "協定",
+            "requestId": "回放日誌請求 ID",
+            "attemptIndex": "嘗試序號",
+            "requestModel": "請求模型",
+            "channelId": "供應源 ID",
+            "quotaSnapshot": "配額快照 JSON",
+            "body": "請求主體 JSON",
+            "run": "執行回放",
+            "running": "執行中…",
+            "result": "回放結果",
+            "error": "執行錯誤",
+            "patchError": "修補錯誤",
+            "compareDiff": "版本對比差異",
+            "session": "工作階段身分",
+            "decision": "決策",
+            "analysis": "對話分析",
+            "patchedBody": "修改後請求主體",
+            "invalidJson": "配額快照必須是有效 JSON。"
+        },
+        "audits": {
+            "empty": "尚無稽核記錄。",
+            "time": "時間",
+            "request": "請求 ID",
+            "extension": "擴充功能",
+            "hook": "鉤子",
+            "decision": "決策",
+            "reason": "原因",
+            "duration": "耗時"
+        },
+        "quotas": {
+            "empty": "尚無配額記錄。",
+            "extension": "擴充功能",
+            "scope": "作用域",
+            "session": "工作階段",
+            "charged": "已計費",
+            "reserved": "預佔",
+            "completed": "已完成",
+            "status": "狀態"
+        }
     }
 }

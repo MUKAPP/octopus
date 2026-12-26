@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { flushSync } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { useNavStore, type NavItem } from "@/components/modules/navbar"
-import { ROUTES } from "@/route/config"
+import { useResolvedRoutes } from "@/route/config"
 import { usePreload } from "@/route/use-preload"
 import { DURATION, ENTRANCE_VARIANTS, REDUCED_MOTION_ENTRANCE_VARIANTS, REDUCED_MOTION_TRANSITION } from "@/lib/animations/fluid-transitions"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/animate-ui/components/animate/tooltip"
@@ -12,23 +12,25 @@ import { useIsMobile } from "@/hooks/use-mobile"
 
 export function NavBar() {
     const { activeItem, setActiveItem } = useNavStore();
+    const resolvedRoutes = useResolvedRoutes();
     const { preload } = usePreload();
     const t = useTranslations('navbar');
     const isMobile = useIsMobile();
     // 减少动态效果时取消逐项 stagger 与按压缩放，保留纯透明度过渡。
     const shouldReduceMotion = useReducedMotion() ?? false;
-    const activeIndex = ROUTES.findIndex((route) => route.id === activeItem);
+    const rawActiveIndex = resolvedRoutes.findIndex((route) => route.id === activeItem);
+    const activeIndex = rawActiveIndex >= 0 ? rawActiveIndex : 0;
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     const [isNavHovered, setIsNavHovered] = useState(false);
     const hoverIndicatorRef = useRef<HTMLSpanElement>(null);
 
     return (
-        <div className="relative z-50 md:min-h-full">
+        <div className="relative z-50 md:min-h-full" data-octopus-id="core.layout.navbar">
             <motion.nav
                 aria-label={t('ariaLabel')}
                 className={cn(
-                    "fixed bottom-[calc(1rem+var(--safe-area-bottom))] left-1/2 isolate -translate-x-1/2 flex items-center gap-1 p-3 transition-[bottom] duration-200 ease-emphasized motion-reduce:transition-none",
-                    "md:sticky md:top-[calc(7.5rem+var(--safe-area-top))] md:left-auto md:bottom-auto md:translate-x-0 md:flex-col md:gap-3 md:transition-none",
+                    "fixed bottom-[calc(1rem+var(--safe-area-bottom))] left-1/2 isolate -translate-x-1/2 flex max-w-[calc(100vw-1rem)] items-center gap-1 overflow-x-auto p-3 transition-[bottom] duration-200 ease-emphasized motion-reduce:transition-none",
+                    "md:sticky md:top-[calc(7.5rem+var(--safe-area-top))] md:left-auto md:bottom-auto md:max-w-none md:translate-x-0 md:flex-col md:gap-3 md:overflow-visible md:transition-none",
                     "bg-sidebar/80 text-sidebar-foreground border border-sidebar-border/80 rounded-3xl backdrop-blur-md",
                 )}
                 variants={shouldReduceMotion ? REDUCED_MOTION_ENTRANCE_VARIANTS.navbar : ENTRANCE_VARIANTS.navbar}
@@ -62,9 +64,11 @@ export function NavBar() {
                         style={{ opacity: isNavHovered ? 1 : 0 }}
                     />
                 </span>
-                {ROUTES.map((route, index) => {
+                {resolvedRoutes.map((route, index) => {
                     const isActive = activeItem === route.id;
-                    const label = t(route.id);
+                    const label = route.isExtension
+                        ? route.label
+                        : (t.has(route.id) ? t(route.id) : route.label);
 
                     return (
                         <Tooltip key={route.id} side={isMobile ? "top" : "right"} sideOffset={10}>

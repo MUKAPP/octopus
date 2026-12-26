@@ -1,7 +1,9 @@
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { Button } from '@/components/ui/button';
+import { ExtensionBoundary, ExtensionErrorBoundary, extensionRegistry, useExtensionRevision } from '@/extensions';
+import { useNavStore } from '@/components/modules/navbar';
 import { CONTENT_MAP } from './config';
 import { RouteErrorBoundary } from './route-error-boundary';
 
@@ -12,10 +14,16 @@ type RetryState = {
 
 export function ContentLoader({ activeRoute }: { activeRoute: string }) {
     const t = useTranslations('route');
+    const rev = useExtensionRevision();
+    const setActiveItem = useNavStore((s) => s.setActiveItem);
     const [retryState, setRetryState] = useState<RetryState>({
         routeId: activeRoute,
         attempt: 0,
     });
+    const extPage = useMemo(() => {
+        void rev;
+        return extensionRegistry.getPages().find((p) => p.id === activeRoute);
+    }, [activeRoute, rev]);
     const routeComponent = CONTENT_MAP[activeRoute];
     const retryAttempt = retryState.routeId === activeRoute ? retryState.attempt : 0;
     const Component = useMemo(
@@ -23,12 +31,40 @@ export function ContentLoader({ activeRoute }: { activeRoute: string }) {
         [retryAttempt, routeComponent],
     );
 
+    // 扩展卸载后若持久化路由指向已失效页面，自动回退首页。
+    useEffect(() => {
+        if (!routeComponent && !extPage && activeRoute !== 'home') {
+            setActiveItem('home');
+        }
+    }, [activeRoute, extPage, routeComponent, setActiveItem]);
+
     const retry = () => {
         setRetryState((current) => ({
             routeId: activeRoute,
             attempt: current.routeId === activeRoute ? current.attempt + 1 : 1,
         }));
     };
+
+    if (extPage) {
+        const ExtComponent = extPage.component;
+        return (
+            <ExtensionErrorBoundary
+                resetKey={`${extPage.id}-${rev}`}
+                fallback={
+                    <div className="flex h-full min-h-64 flex-col items-center justify-center gap-3 px-4" role="alert">
+                        <p className="text-sm text-destructive">{extPage.extensionId}: {t('loadFailed')}</p>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setActiveItem('home')}>
+                            Home
+                        </Button>
+                    </div>
+                }
+            >
+                <div data-octopus-id={`ext.page.${extPage.id}`} className="flex w-full flex-1 flex-col">
+                    <ExtComponent />
+                </div>
+            </ExtensionErrorBoundary>
+        );
+    }
 
     if (!Component) {
         return (
@@ -58,7 +94,11 @@ export function ContentLoader({ activeRoute }: { activeRoute: string }) {
                     </div>
                 }
             >
-                <Component />
+                <ExtensionBoundary
+                    id={`core.page.${activeRoute}`}
+                    defaultComponent={Component}
+                    componentProps={{}}
+                />
             </Suspense>
         </RouteErrorBoundary>
     );

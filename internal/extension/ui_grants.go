@@ -1,0 +1,484 @@
+package extension
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bestruirui/octopus/internal/model"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	UISurfaceAdmin       = "admin"
+	UISurfaceAPIKey      = "apikey"
+	UITrustDeclarative   = "declarative"
+	UITrustIsolated      = "isolated"
+	UITrustTrustedPage   = "trusted-page"
+	SupportedUISDKMajor  = 1
+	maxUIAssetServeBytes = 8 << 20
+)
+
+// UIClientManifest 描述清单中 ui.client 节点的结构。
+type UIClientManifest struct {
+	Entrypoint      string   `json:"entrypoint"`
+	APIVersion      int      `json:"apiVersion"`
+	Trust           string   `json:"trust"`
+	Surfaces        []string `json:"surfaces"`
+	Capabilities    []string `json:"capabilities,omitempty"`
+	RequiredTargets []string `json:"requiredTargets,omitempty"`
+	OptionalTargets []string `json:"optionalTargets,omitempty"`
+	ContentMode     string   `json:"contentMode,omitempty"`
+}
+
+// ApproveUIGrantInput 描述管理员按界面与资源摘要批准 UI 授权的请求。
+type ApproveUIGrantInput struct {
+	ExtensionID         string   `json:"extension_id"`
+	Version             string   `json:"version"`
+	Surface             string   `json:"surface"`
+	ExpectedAssetDigest string   `json:"expected_asset_digest,omitempty"`
+	TrustMode           string   `json:"trust_mode"`
+	Capabilities        []string `json:"capabilities,omitempty"`
+	Enabled             bool     `json:"enabled"`
+	ApprovedBy          string   `json:"approved_by,omitempty"`
+}
+
+// UIManifestItem 是下发给已认证前端运行时的单条扩展 UI 清单项。
+type UIManifestItem struct {
+	ID              string                    `json:"id"`
+	Name            string                    `json:"name"`
+	Version         string                    `json:"version"`
+	Priority        int                       `json:"priority"`
+	Surface         string                    `json:"surface"`
+	TrustMode       string                    `json:"trust_mode"`
+	AssetDigest     string                    `json:"asset_digest"`
+	SDKMajorVersion int                       `json:"sdk_major_version"`
+	Capabilities    []string                  `json:"capabilities"`
+	Client          *UIClientManifest         `json:"client,omitempty"`
+	ClientEntryURL  string                    `json:"client_entry_url,omitempty"`
+	DeclarativeUI   map[string]any            `json:"declarative_ui,omitempty"`
+	Config          map[string]any            `json:"config,omitempty"`
+	ConfigSchema    map[string]any            `json:"config_schema,omitempty"`
+	Locales         map[string]map[string]any `json:"locales,omitempty"`
+}
+
+// UIManifestResponse 是 GET /api/v1/extensions/ui/manifest 的返回结构。
+type UIManifestResponse struct {
+	Disabled   bool             `json:"disabled"`
+	Revision   int64            `json:"revision"`
+	Surface    string           `json:"surface"`
+	Extensions []UIManifestItem `json:"extensions"`
+}
+
+func validateUISurface(surface string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(surface))
+	if s == "" {
+		s = UISurfaceAdmin
+	}
+	if s != UISurfaceAdmin && s != UISurfaceAPIKey {
+		return "", fmt.Errorf("unsupported ui surface %q", surface)
+	}
+	return s, nil
+}
+
+func validateUITrustMode(mode string) (string, error) {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	switch m {
+	case UITrustDeclarative, UITrustIsolated, UITrustTrustedPage:
+		return m, nil
+	default:
+		return "", fmt.Errorf("unsupported ui trust_mode %q", mode)
+	}
+}
+
+func parseUIClientManifest(ui map[string]any) *UIClientManifest {
+	if len(ui) == 0 {
+		return nil
+	}
+	raw, ok := ui["client"]
+	if !ok || raw == nil {
+		return nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	var c UIClientManifest
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil
+	}
+	if c.APIVersion == 0 {
+		c.APIVersion = SupportedUISDKMajor
+	}
+	return &c
+}
+
+func effectiveUIAssetDigest(pkg *ScannedPackage) string {
+	if pkg.UIAssetDigest != "" {
+		return pkg.UIAssetDigest
+	}
+	return pkg.ContentDigest
+}
+
+func normalizeUIRelativePath(rel string) (string, error) {
+	if err := validateRelativeAssetPath(rel); err != nil {
+		return "", err
+	}
+	slash := strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(rel, "\\", "/")), "/")
+	if slash == "" || slash == "." || strings.HasPrefix(slash, "../") {
+		return "", fmt.Errorf("invalid ui relative path: %q", rel)
+	}
+	if !strings.HasPrefix(slash, "ui/") {
+		return "", fmt.Errorf("ui asset path must stay inside ui/: %q", rel)
+	}
+	return slash, nil
+}
+
+// ApproveUIGrant 按扩展 ID、界面与资源摘要保存独立前端授权（绝不与后端授权混淆）。
+func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*model.ExtensionUIGrant, error) {
+	if m == nil {
+		return nil, errors.New("extension manager is nil")
+	}
+	surface, err := validateUISurface(in.Surface)
+	if err != nil {
+		return nil, err
+	}
+	trustMode, err := validateUITrustMode(in.TrustMode)
+	if err != nil {
+		return nil, err
+	}
+	pkg, err := ScanPackageDir(m.dir, in.ExtensionID, in.Version)
+	if err != nil {
+		return nil, err
+	}
+	if !pkg.HasUI {
+		return nil, fmt.Errorf("extension %s@%s does not declare or contain ui resources", in.ExtensionID, in.Version)
+	}
+	assetDigest := effectiveUIAssetDigest(pkg)
+	if in.ExpectedAssetDigest != "" && in.ExpectedAssetDigest != assetDigest {
+		return nil, fmt.Errorf("ui asset digest mismatch: expected %s, got %s", in.ExpectedAssetDigest, assetDigest)
+	}
+
+	client := parseUIClientManifest(pkg.Manifest.UI)
+	caps := append([]string(nil), in.Capabilities...)
+	if trustMode == UITrustTrustedPage {
+		if client == nil || strings.TrimSpace(client.Entrypoint) == "" {
+			return nil, errors.New("trusted-page grant requires ui.client.entrypoint in manifest")
+		}
+		if client.APIVersion != SupportedUISDKMajor {
+			return nil, fmt.Errorf("unsupported ui.client.apiVersion %d (expected %d)", client.APIVersion, SupportedUISDKMajor)
+		}
+		if len(client.Surfaces) > 0 && !slices.Contains(client.Surfaces, surface) {
+			return nil, fmt.Errorf("extension ui.client does not support surface %q", surface)
+		}
+		normEntry, err := normalizeUIRelativePath(client.Entrypoint)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := ReadPackageEntrypoint(m.dir, pkg.ID, pkg.Version, normEntry); err != nil {
+			return nil, fmt.Errorf("verify ui entrypoint %q: %w", normEntry, err)
+		}
+		if len(caps) == 0 {
+			caps = append([]string(nil), client.Capabilities...)
+		}
+	}
+
+	capsJSON, err := json.Marshal(caps)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().Unix()
+	grant := model.ExtensionUIGrant{
+		ExtensionID:      pkg.ID,
+		Surface:          surface,
+		Version:          pkg.Version,
+		AssetDigest:      assetDigest,
+		SDKMajorVersion:  SupportedUISDKMajor,
+		TrustMode:        trustMode,
+		CapabilitiesJSON: string(capsJSON),
+		Enabled:          in.Enabled,
+		ApprovedBy:       strings.TrimSpace(in.ApprovedBy),
+		ApprovedAt:       now,
+		UpdatedAt:        now,
+	}
+	if err := m.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "extension_id"}, {Name: "surface"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"version", "asset_digest", "sdk_major_version", "trust_mode",
+			"capabilities_json", "enabled", "approved_by", "approved_at", "updated_at",
+		}),
+	}).Create(&grant).Error; err != nil {
+		return nil, err
+	}
+	_ = m.db.WithContext(ctx).Where("extension_id = ? AND surface = ?", pkg.ID, surface).First(&grant).Error
+	_ = m.Reload(ctx)
+	return &grant, nil
+}
+
+// RevokeUIGrant 撤销指定扩展在指定界面上的前端授权并递增修订号。
+func (m *Manager) RevokeUIGrant(ctx context.Context, extID, surface string) (*model.ExtensionUIGrant, error) {
+	if m == nil {
+		return nil, errors.New("extension manager is nil")
+	}
+	s, err := validateUISurface(surface)
+	if err != nil {
+		return nil, err
+	}
+	var grant model.ExtensionUIGrant
+	if err := m.db.WithContext(ctx).Where("extension_id = ? AND surface = ?", extID, s).First(&grant).Error; err != nil {
+		return nil, err
+	}
+	grant.Enabled = false
+	grant.RevokedRevision++
+	grant.UpdatedAt = time.Now().Unix()
+	if err := m.db.WithContext(ctx).Save(&grant).Error; err != nil {
+		return nil, err
+	}
+	_ = m.Reload(ctx)
+	return &grant, nil
+}
+
+// ListUIGrants 查询前端授权记录。
+func (m *Manager) ListUIGrants(ctx context.Context, extID string) ([]model.ExtensionUIGrant, error) {
+	if m == nil {
+		return nil, errors.New("extension manager is nil")
+	}
+	q := m.db.WithContext(ctx).Model(&model.ExtensionUIGrant{})
+	if extID != "" {
+		q = q.Where("extension_id = ?", extID)
+	}
+	var rows []model.ExtensionUIGrant
+	if err := q.Order("extension_id ASC, surface ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func loadPackageLocales(rootDir, extID, version string) map[string]map[string]any {
+	pkgDir, err := resolveSafePackageDir(rootDir, extID, version)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]map[string]any)
+	for _, lang := range []string{"en", "zh_hans", "zh_hant"} {
+		filePath := filepath.Join(pkgDir, "locales", lang+".json")
+		data, err := readRegularFileBounded(filePath, 256<<10)
+		if err != nil {
+			continue
+		}
+		var parsed map[string]any
+		if json.Unmarshal(data, &parsed) == nil && len(parsed) > 0 {
+			out[lang] = parsed
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// BuildUIManifest 生成当前界面已核准且摘要仍匹配的动态 UI 清单。
+func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManifestResponse, error) {
+	s, err := validateUISurface(surface)
+	if err != nil {
+		return nil, err
+	}
+	var rev int64
+	if snap := m.Snapshot(); snap != nil {
+		rev = snap.Revision
+	}
+	resp := &UIManifestResponse{
+		Disabled:   m.disableUIExtensions,
+		Revision:   rev,
+		Surface:    s,
+		Extensions: make([]UIManifestItem, 0),
+	}
+	if m.disableUIExtensions {
+		return resp, nil
+	}
+
+	var grants []model.ExtensionUIGrant
+	if err := m.db.WithContext(ctx).Where("surface = ? AND enabled = ?", s, true).Find(&grants).Error; err != nil {
+		return nil, err
+	}
+	for _, grant := range grants {
+		pkg, err := ScanPackageDir(m.dir, grant.ExtensionID, grant.Version)
+		if err != nil {
+			continue
+		}
+		// 磁盘资源摘要改变后旧授权自动失效，避免未重审代码加载进浏览器。
+		if effectiveUIAssetDigest(pkg) != grant.AssetDigest {
+			continue
+		}
+		var caps []string
+		if grant.CapabilitiesJSON != "" {
+			_ = json.Unmarshal([]byte(grant.CapabilitiesJSON), &caps)
+		}
+		var extRec model.Extension
+		var instCfg map[string]any
+		if err := m.db.WithContext(ctx).Where("id = ?", grant.ExtensionID).First(&extRec).Error; err == nil {
+			if extRec.ConfigJSON != "" {
+				_ = json.Unmarshal([]byte(extRec.ConfigJSON), &instCfg)
+			}
+		}
+		mergedCfg := MergeConfig(pkg.Manifest.Config, instCfg, nil)
+		client := parseUIClientManifest(pkg.Manifest.UI)
+		entryURL := ""
+		if grant.TrustMode == UITrustTrustedPage && client != nil && strings.TrimSpace(client.Entrypoint) != "" {
+			if len(client.Surfaces) == 0 || slices.Contains(client.Surfaces, s) {
+				if normEntry, err := normalizeUIRelativePath(client.Entrypoint); err == nil {
+					entryURL = fmt.Sprintf("/api/v1/extensions/ui/assets/%s/%s/%s", grant.ExtensionID, grant.AssetDigest, normEntry)
+				}
+			}
+		}
+
+		// 过滤 declarative 视图，去掉 client 元数据避免混淆。
+		var declarative map[string]any
+		if len(pkg.Manifest.UI) > 0 {
+			declarative = make(map[string]any, len(pkg.Manifest.UI))
+			for k, v := range pkg.Manifest.UI {
+				if k != "client" {
+					declarative[k] = v
+				}
+			}
+			if len(declarative) == 0 {
+				declarative = nil
+			}
+		}
+
+		resp.Extensions = append(resp.Extensions, UIManifestItem{
+			ID:              pkg.ID,
+			Name:            pkg.Manifest.Metadata.Name,
+			Version:         pkg.Version,
+			Priority:        pkg.Manifest.EffectivePriority(),
+			Surface:         s,
+			TrustMode:       grant.TrustMode,
+			AssetDigest:     grant.AssetDigest,
+			SDKMajorVersion: grant.SDKMajorVersion,
+			Capabilities:    caps,
+			Client:          client,
+			ClientEntryURL:  entryURL,
+			DeclarativeUI:   declarative,
+			Config:          mergedCfg,
+			ConfigSchema:    pkg.Manifest.ConfigSchema,
+			Locales:         loadPackageLocales(m.dir, pkg.ID, pkg.Version),
+		})
+	}
+	slices.SortFunc(resp.Extensions, func(a, b UIManifestItem) int {
+		if a.Priority != b.Priority {
+			return a.Priority - b.Priority
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return resp, nil
+}
+
+// ReadApprovedUIAsset 仅按已核准的 (extID, digest) 提供 ui/ 子目录内的静态资源字节，禁止跨目录和读取服务端代码。
+func (m *Manager) ReadApprovedUIAsset(ctx context.Context, extID, digest, relPath string) ([]byte, string, error) {
+	if m == nil {
+		return nil, "", errors.New("extension manager is nil")
+	}
+	if m.disableUIExtensions {
+		return nil, "", errors.New("ui extensions are disabled")
+	}
+	if !extensionIDPattern.MatchString(extID) {
+		return nil, "", errors.New("invalid extension id")
+	}
+	if len(digest) != 64 {
+		return nil, "", errors.New("invalid asset digest")
+	}
+	if strings.Contains(relPath, "..") || strings.ContainsRune(relPath, 0) {
+		return nil, "", errors.New("invalid asset path")
+	}
+	normRel, err := normalizeUIRelativePath(relPath)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var grant model.ExtensionUIGrant
+	if err := m.db.WithContext(ctx).
+		Where("extension_id = ? AND asset_digest = ? AND enabled = ?", extID, digest, true).
+		First(&grant).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, "", os.ErrNotExist
+		}
+		return nil, "", err
+	}
+
+	pkg, err := ScanPackageDir(m.dir, grant.ExtensionID, grant.Version)
+	if err != nil {
+		return nil, "", err
+	}
+	if effectiveUIAssetDigest(pkg) != digest {
+		return nil, "", os.ErrNotExist
+	}
+	pkgDir, err := resolveSafePackageDir(m.dir, grant.ExtensionID, grant.Version)
+	if err != nil {
+		return nil, "", err
+	}
+	uiRoot := filepath.Join(pkgDir, "ui")
+	fullPath := filepath.Join(pkgDir, filepath.FromSlash(normRel))
+	info, err := os.Lstat(fullPath)
+	if err != nil {
+		return nil, "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, "", errors.New("symlink ui asset rejected")
+	}
+	realFull, err := filepath.EvalSymlinks(fullPath)
+	if err != nil {
+		return nil, "", err
+	}
+	realUIRoot, err := filepath.EvalSymlinks(uiRoot)
+	if err != nil {
+		return nil, "", err
+	}
+	if !isWithinDir(realUIRoot, realFull) {
+		return nil, "", errors.New("ui asset escapes ui directory")
+	}
+	data, err := readRegularFileBounded(realFull, maxUIAssetServeBytes)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, strictUIMimeType(normRel), nil
+}
+
+func strictUIMimeType(relPath string) string {
+	ext := strings.ToLower(path.Ext(relPath))
+	switch ext {
+	case ".js", ".mjs":
+		return "application/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".html":
+		return "text/html; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".woff2":
+		return "font/woff2"
+	case ".woff":
+		return "font/woff"
+	default:
+		if detected := mime.TypeByExtension(ext); detected != "" {
+			return detected
+		}
+		return "application/octet-stream"
+	}
+}

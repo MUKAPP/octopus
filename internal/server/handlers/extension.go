@@ -3,7 +3,9 @@ package handlers
 import (
 	"errors"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 
 	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
@@ -23,6 +25,9 @@ func init() {
 		AddRoute(router.NewRoute("/bindings", http.MethodGet).Handle(listExtensionBindings)).
 		AddRoute(router.NewRoute("/audits", http.MethodGet).Handle(listExtensionAudits)).
 		AddRoute(router.NewRoute("/quota", http.MethodGet).Handle(listExtensionQuotas)).
+		AddRoute(router.NewRoute("/ui/manifest", http.MethodGet).Handle(getExtensionUIManifest)).
+		AddRoute(router.NewRoute("/ui/grants", http.MethodGet).Handle(listExtensionUIGrants)).
+		AddRoute(router.NewRoute("/ui/assets/:id/:digest/*filepath", http.MethodGet).Handle(getExtensionUIAsset)).
 		AddRoute(router.NewRoute("/:id", http.MethodGet).Handle(getExtension)).
 		AddRoute(router.NewRoute("/:id", http.MethodDelete).Handle(uninstallExtension)).
 		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodDelete).Handle(deleteExtensionBinding))
@@ -36,6 +41,8 @@ func init() {
 		AddRoute(router.NewRoute("/:id/config", http.MethodPut).Handle(updateExtensionConfig)).
 		AddRoute(router.NewRoute("/:id/permissions", http.MethodPost).Handle(updateExtensionPermissions)).
 		AddRoute(router.NewRoute("/:id/rollback", http.MethodPost).Handle(rollbackExtension)).
+		AddRoute(router.NewRoute("/:id/ui/grant", http.MethodPost).Handle(approveExtensionUIGrant)).
+		AddRoute(router.NewRoute("/:id/ui/revoke", http.MethodPost).Handle(revokeExtensionUIGrant)).
 		AddRoute(router.NewRoute("/bindings", http.MethodPost).Handle(createExtensionBinding)).
 		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodPut).Handle(updateExtensionBinding))
 }
@@ -412,4 +419,97 @@ func dryRunExtension(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	resp.Success(c, result)
+}
+
+func getExtensionUIManifest(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	manifest, err := mgr.BuildUIManifest(c.Request.Context(), c.DefaultQuery("surface", extension.UISurfaceAdmin))
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	resp.Success(c, manifest)
+}
+
+func listExtensionUIGrants(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	items, err := mgr.ListUIGrants(c.Request.Context(), c.Query("extension_id"))
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, items)
+}
+
+func approveExtensionUIGrant(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req extension.ApproveUIGrantInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	req.ExtensionID = c.Param("id")
+	if req.ApprovedBy == "" {
+		req.ApprovedBy = "admin"
+	}
+	grant, err := mgr.ApproveUIGrant(c.Request.Context(), req)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, grant)
+}
+
+func revokeExtensionUIGrant(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		Surface string `json:"surface"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	grant, err := mgr.RevokeUIGrant(c.Request.Context(), c.Param("id"), req.Surface)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+			return
+		}
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, grant)
+}
+
+func getExtensionUIAsset(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	rel := strings.TrimPrefix(c.Param("filepath"), "/")
+	data, contentType, err := mgr.ReadApprovedUIAsset(c.Request.Context(), c.Param("id"), c.Param("digest"), rel)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+			return
+		}
+		resp.Error(c, http.StatusForbidden, err.Error())
+		return
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	c.Data(http.StatusOK, contentType, data)
 }

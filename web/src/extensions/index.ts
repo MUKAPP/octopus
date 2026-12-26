@@ -1,0 +1,16 @@
+export { extensionRegistry } from './registry';
+export type {
+    TargetMetadata,
+    TargetRuntimeInfo,
+    ExtensionPageDefinition,
+    PluginLoadedInfo,
+} from './registry';
+export { ExtensionBoundary, ExtensionErrorBoundary, ExtensionSlot } from './boundary';
+export { useExtensionRevision } from './use-revision';
+export { ExtensionHostProvider } from './provider';
+export {
+    DeclarativeConfigForm,
+    ChannelExtensionBindingsSection,
+    LogAttemptExtensionDecisionView,
+} from './declarative';
+export { isSafeUIMode, enterSafeUIMode, exitSafeUIMode } from './safe-mode';

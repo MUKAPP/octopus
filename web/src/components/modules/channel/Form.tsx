@@ -14,6 +14,7 @@ import { toast } from '@/components/common/Toast';
 import { useTranslations } from 'use-intl';
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X, Plus } from 'lucide-react';
+import { ExtensionSlot } from '@/extensions';
 
 export interface ChannelKeyFormItem {
     id?: number;
@@ -724,9 +725,12 @@ export function ChannelForm({
                                 className="scrollbar min-h-28 w-full rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 py-2 text-base sm:text-sm text-foreground shadow-xs outline-hidden transition-[color,box-shadow] motion-reduce:transition-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
                             />
                         </div>
+                        <ExtensionSlot id="channel.form.advanced" context={{ formData, onFormDataChange }} />
                     </AccordionContent>
                 </AccordionItem>
             </Accordion>
+
+            <ExtensionSlot id="channel.form" context={{ formData, onFormDataChange }} />
 
             <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-muted/20 border border-border/50">
                 <label className="flex items-center gap-2 cursor-pointer">

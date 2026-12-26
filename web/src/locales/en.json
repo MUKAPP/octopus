@@ -253,6 +253,7 @@
         "key": "Key",
         "model": "Price",
         "log": "Log",
+        "extensions": "Extensions",
         "setting": "Settings"
     },
     "toolbar": {
@@ -1188,5 +1189,148 @@
         "loadFailed": "Unable to load this page",
         "retry": "Retry",
         "notFound": "This page is unavailable"
+    },
+    "extensions": {
+        "title": "Extensions",
+        "subtitle": "Manage server hooks, channel bindings, UI grants, dry-runs, audits and quotas.",
+        "refresh": "Refresh",
+        "inspectorToggle": "UI Inspector",
+        "inspectorActive": "Inspecting UI",
+        "safeModeButton": "Safe UI Mode",
+        "safeModeBanner": "Safe UI Mode is active (?safe-ui=1). Extension UI code is skipped for this load.",
+        "openCenter": "Open Extensions",
+        "exitSafeMode": "Exit Safe Mode",
+        "channelBindingsTitle": "Active Extension Bindings",
+        "logDecisionTitle": "Extension Decision",
+        "inspector": {
+            "title": "UI Target Inspector",
+            "close": "Close inspector",
+            "hint": "Click any highlighted component or slot to inspect its target ID, owner and wrapper chain."
+        },
+        "tabs": {
+            "installed": "Installed",
+            "discover": "Discover",
+            "bindings": "Bindings",
+            "dryRun": "Dry-Run",
+            "audits": "Audits",
+            "quotas": "Quotas"
+        },
+        "status": {
+            "available": "Available",
+            "unavailable": "Unavailable",
+            "enabled": "Enabled",
+            "disabled": "Disabled",
+            "active": "Active",
+            "failed": "Failed"
+        },
+        "installed": {
+            "empty": "No extensions installed yet. Scan the extensions directory in the Discover tab.",
+            "runtime": "Runtime",
+            "digest": "Digest",
+            "permissions": "Granted permissions",
+            "dangerousBadge": "High risk",
+            "uiGrantTitle": "UI Execution Grant",
+            "uiGrantWarning": "trusted-page extensions run in the same origin as the admin console and have full DOM/session access. Grant only to packages you trust.",
+            "uiSurface": "UI surface",
+            "uiApprove": "Approve UI",
+            "uiRevoke": "Revoke UI",
+            "uiGranted": "Granted",
+            "uiNotGranted": "Not granted",
+            "configTitle": "Configuration",
+            "configJson": "Raw JSON config",
+            "invalidConfigJson": "Configuration must be a valid JSON object.",
+            "saveConfig": "Save config",
+            "rollbackTitle": "Rollback version",
+            "rollback": "Rollback",
+            "uninstall": "Uninstall",
+            "uninstallConfirm": "Confirm uninstall",
+            "toast": {
+                "enabled": "Extension enabled",
+                "disabled": "Extension disabled",
+                "configSaved": "Configuration saved",
+                "uiGranted": "UI grant approved",
+                "uiRevoked": "UI grant revoked",
+                "rolledBack": "Extension rolled back",
+                "uninstalled": "Extension uninstalled"
+            }
+        },
+        "discover": {
+            "hint": "Scan the server extensions directory to discover packages waiting for installation or upgrade.",
+            "scan": "Scan directory",
+            "scanning": "Scanning...",
+            "warnings": "Scan warnings",
+            "empty": "No discovered packages yet. Click Scan directory to refresh.",
+            "hasServer": "Server hook",
+            "hasUi": "UI bundle",
+            "permissions": "Requested permissions",
+            "enableOnInstall": "Enable after install",
+            "install": "Install",
+            "toast": {
+                "installed": "Extension installed"
+            }
+        },
+        "bindings": {
+            "createTitle": "Create Binding",
+            "empty": "No bindings configured.",
+            "extensionId": "Extension ID",
+            "scopeType": "Scope",
+            "scopeId": "Scope ID",
+            "mode": "Mode",
+            "onMismatch": "On mismatch",
+            "required": "Required",
+            "matchJson": "Match JSON",
+            "quotaJson": "Quota JSON",
+            "configOverrideJson": "Config override JSON",
+            "create": "Create binding",
+            "delete": "Delete",
+            "toast": {
+                "created": "Binding created",
+                "deleted": "Binding deleted"
+            }
+        },
+        "dryRun": {
+            "extension": "Extension ID",
+            "version": "Version (optional)",
+            "compareVersion": "Compare version (optional)",
+            "stage": "Hook stage",
+            "protocol": "Protocol",
+            "requestId": "Replay log request ID",
+            "attemptIndex": "Attempt index",
+            "requestModel": "Request model",
+            "channelId": "Channel ID",
+            "quotaSnapshot": "Quota snapshot JSON",
+            "body": "Request body JSON",
+            "run": "Run dry-run",
+            "running": "Running...",
+            "result": "Dry-run result",
+            "error": "Execution error",
+            "patchError": "Patch error",
+            "compareDiff": "Version comparison diff",
+            "session": "Session identity",
+            "decision": "Decision",
+            "analysis": "Conversation analysis",
+            "patchedBody": "Patched body",
+            "invalidJson": "Quota snapshot must be valid JSON."
+        },
+        "audits": {
+            "empty": "No audit records yet.",
+            "time": "Time",
+            "request": "Request ID",
+            "extension": "Extension",
+            "hook": "Hook",
+            "decision": "Decision",
+            "reason": "Reason",
+            "duration": "Duration"
+        },
+        "quotas": {
+            "empty": "No quota records yet.",
+            "extension": "Extension",
+            "scope": "Scope",
+            "session": "Session",
+            "charged": "Charged",
+            "reserved": "Reserved",
+            "completed": "Completed",
+            "status": "Status"
+        }
     }
 }

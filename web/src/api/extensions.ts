@@ -1,0 +1,489 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiRequest } from './client';
+
+export interface ExtensionRecord {
+    id: string;
+    name: string;
+    version: string;
+    runtime: string;
+    enabled: boolean;
+    priority: number;
+    package_path: string;
+    content_digest: string;
+    api_version: string;
+    revision: number;
+    manifest_json: string;
+    config_json: string;
+    granted_permissions_json: string;
+    config_schema_version?: string;
+    installed_at: number;
+    updated_at: number;
+}
+
+export interface ExtensionListItem {
+    extension: ExtensionRecord;
+    available: boolean;
+    unavailable_reason?: string;
+}
+
+export interface ExtensionListResponse {
+    revision: number;
+    items: ExtensionListItem[];
+}
+
+export interface ExtensionRelease {
+    id: number;
+    extension_id: string;
+    version: string;
+    content_digest: string;
+    package_path: string;
+    manifest_json: string;
+    config_json: string;
+    granted_permissions_json: string;
+    revision: number;
+    created_at: number;
+}
+
+export interface ExtensionBinding {
+    id: number;
+    extension_id: string;
+    scope_type: 'global' | 'channel' | 'group' | 'model' | 'api_key' | 'composite';
+    scope_id: string;
+    match_json?: string;
+    enabled: boolean;
+    required: boolean;
+    mode: 'enforce' | 'observe';
+    on_mismatch: 'skip_candidate' | 'reject_request';
+    config_override_json?: string;
+    quota_json?: string;
+    revision: number;
+    created_at: number;
+    updated_at: number;
+}
+
+export interface ExtensionDetailResponse {
+    extension: ExtensionRecord;
+    available: boolean;
+    unavailable_reason?: string;
+    releases: ExtensionRelease[];
+    bindings: ExtensionBinding[];
+}
+
+export interface ScannedPackage {
+    id: string;
+    version: string;
+    package_path: string;
+    content_digest: string;
+    ui_asset_digest?: string;
+    manifest: {
+        apiVersion: string;
+        kind: string;
+        metadata: {
+            id: string;
+            name: string;
+            version: string;
+            description?: string;
+        };
+        runtime?: {
+            type?: string;
+            entrypoint?: string;
+            timeoutMs?: number;
+        };
+        permissions?: string[];
+        hooks?: string[];
+        priority?: number;
+        config?: Record<string, unknown>;
+        configSchema?: Record<string, unknown>;
+        ui?: Record<string, unknown>;
+    };
+    has_server_code: boolean;
+    has_ui: boolean;
+}
+
+export interface ScanExtensionsResponse {
+    packages: ScannedPackage[];
+    warnings?: string[];
+}
+
+export interface ExtensionUIGrant {
+    id: number;
+    extension_id: string;
+    surface: 'admin' | 'apikey';
+    version: string;
+    asset_digest: string;
+    sdk_major_version: number;
+    trust_mode: 'declarative' | 'isolated' | 'trusted-page';
+    capabilities_json: string;
+    enabled: boolean;
+    approved_by: string;
+    approved_at: number;
+    revoked_revision: number;
+    updated_at: number;
+}
+
+export interface UIClientManifest {
+    entrypoint: string;
+    apiVersion: number;
+    trust: string;
+    surfaces: string[];
+    capabilities?: string[];
+    requiredTargets?: string[];
+    optionalTargets?: string[];
+    contentMode?: 'default' | 'custom';
+}
+
+export interface UIManifestItem {
+    id: string;
+    name: string;
+    version: string;
+    priority: number;
+    surface: 'admin' | 'apikey';
+    trust_mode: 'declarative' | 'isolated' | 'trusted-page';
+    asset_digest: string;
+    sdk_major_version: number;
+    capabilities: string[];
+    client?: UIClientManifest;
+    client_entry_url?: string;
+    declarative_ui?: Record<string, unknown>;
+    config?: Record<string, unknown>;
+    config_schema?: Record<string, unknown>;
+    locales?: Record<string, Record<string, unknown>>;
+}
+
+export interface UIManifestResponse {
+    disabled: boolean;
+    revision: number;
+    surface: 'admin' | 'apikey';
+    extensions: UIManifestItem[];
+}
+
+export interface ExtensionAudit {
+    id: number;
+    request_id: number;
+    extension_id: string;
+    extension_version: string;
+    binding_id: number;
+    binding_revision: number;
+    candidate_channel_id: number;
+    candidate_key_id: number;
+    dispatch_id?: string;
+    hook: string;
+    mode: string;
+    decision: string;
+    reason?: string;
+    algorithm_version?: string;
+    fields_json?: string;
+    duration_ms: number;
+    error_code?: string;
+    created_at: number;
+}
+
+export interface ExtensionQuotaState {
+    id: number;
+    extension_id: string;
+    quota_scope_id: string;
+    session_ref: string;
+    charged_calls: number;
+    reserved_calls: number;
+    completed_calls: number;
+    status: string;
+    created_at: number;
+    updated_at: number;
+}
+
+export interface DryRunInput {
+    extension_id: string;
+    version?: string;
+    compare_version?: string;
+    stage?: string;
+    protocol: string;
+    request_id?: number;
+    attempt_index?: number;
+    request_model?: string;
+    channel_id?: number;
+    group_id?: number;
+    headers?: Record<string, string>;
+    body?: string;
+    truncated?: boolean;
+    config_override?: Record<string, unknown>;
+    quota_snapshot?: {
+        chargedCalls: number;
+        reservedCalls: number;
+        maxCalls: number;
+    };
+}
+
+export interface DryRunResult {
+    extension_id: string;
+    version: string;
+    stage: string;
+    source: string;
+    protocol: string;
+    session: {
+        available: boolean;
+        trusted: boolean;
+        source?: string;
+        ref?: string;
+    };
+    analysis: Record<string, unknown>;
+    decision?: {
+        action: string;
+        reason?: string;
+        message?: string;
+        audit?: Record<string, unknown>;
+        patch?: unknown[];
+    };
+    patched_body?: string;
+    patch_error?: string;
+    quota_status: string;
+    duration_ms: number;
+    error?: string;
+    compare?: DryRunResult;
+    compare_field_diff?: string[];
+}
+
+export const DANGEROUS_PERMISSIONS = new Set([
+    'request.write.raw',
+    'request.write.outbound',
+    'route.reject',
+    'state.kv.write',
+    'response.write',
+    'stream.write',
+]);
+
+export const extensionQueryKeys = {
+    all: ['extensions'] as const,
+    list: () => ['extensions', 'list'] as const,
+    detail: (id: string) => ['extensions', 'detail', id] as const,
+    bindings: (extId?: string) => ['extensions', 'bindings', extId ?? ''] as const,
+    uiGrants: (extId?: string) => ['extensions', 'ui-grants', extId ?? ''] as const,
+    audits: (extId?: string) => ['extensions', 'audits', extId ?? ''] as const,
+    quotas: (extId?: string) => ['extensions', 'quotas', extId ?? ''] as const,
+};
+
+export function fetchExtensionUIManifest(surface: 'admin' | 'apikey' = 'admin') {
+    return apiRequest<UIManifestResponse>('/api/v1/extensions/ui/manifest', {
+        params: { surface },
+    });
+}
+
+export function useExtensionList() {
+    return useQuery({
+        queryKey: extensionQueryKeys.list(),
+        queryFn: () => apiRequest<ExtensionListResponse>('/api/v1/extensions'),
+    });
+}
+
+export function useExtensionDetail(id: string | null) {
+    return useQuery({
+        queryKey: extensionQueryKeys.detail(id ?? ''),
+        queryFn: () => apiRequest<ExtensionDetailResponse>(`/api/v1/extensions/${encodeURIComponent(id!)}`),
+        enabled: Boolean(id),
+    });
+}
+
+export function useScanExtensions() {
+    return useMutation({
+        mutationFn: () => apiRequest<ScanExtensionsResponse>('/api/v1/extensions/scan', { method: 'POST' }),
+    });
+}
+
+export function useInstallExtension() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: {
+            id: string;
+            version: string;
+            expected_digest?: string;
+            granted_permissions: string[];
+            config?: Record<string, unknown>;
+            enable: boolean;
+        }) => apiRequest<ExtensionRecord>('/api/v1/extensions/install', { method: 'POST', body: payload }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useEnableExtension() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+            apiRequest<ExtensionRecord>(`/api/v1/extensions/${encodeURIComponent(id)}/enable`, {
+                method: 'POST',
+                body: { enabled },
+            }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useUpdateExtensionConfig() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, config }: { id: string; config: Record<string, unknown> }) =>
+            apiRequest<ExtensionRecord>(`/api/v1/extensions/${encodeURIComponent(id)}/config`, {
+                method: 'PUT',
+                body: { config },
+            }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useUpdateExtensionPermissions() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, permissions }: { id: string; permissions: string[] }) =>
+            apiRequest<ExtensionRecord>(`/api/v1/extensions/${encodeURIComponent(id)}/permissions`, {
+                method: 'POST',
+                body: { permissions },
+            }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useRollbackExtension() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, version }: { id: string; version: string }) =>
+            apiRequest<ExtensionRecord>(`/api/v1/extensions/${encodeURIComponent(id)}/rollback`, {
+                method: 'POST',
+                body: { version },
+            }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useUninstallExtension() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id: string) =>
+            apiRequest<null>(`/api/v1/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useExtensionBindings(extId?: string) {
+    return useQuery({
+        queryKey: extensionQueryKeys.bindings(extId),
+        queryFn: () =>
+            apiRequest<ExtensionBinding[]>('/api/v1/extensions/bindings', {
+                params: extId ? { extension_id: extId } : undefined,
+            }),
+    });
+}
+
+export function useCreateExtensionBinding() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: Partial<ExtensionBinding>) =>
+            apiRequest<ExtensionBinding>('/api/v1/extensions/bindings', { method: 'POST', body: payload }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useUpdateExtensionBinding() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, payload }: { id: number; payload: Partial<ExtensionBinding> }) =>
+            apiRequest<ExtensionBinding>(`/api/v1/extensions/bindings/${id}`, { method: 'PUT', body: payload }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useDeleteExtensionBinding() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id: number) =>
+            apiRequest<null>(`/api/v1/extensions/bindings/${id}`, { method: 'DELETE' }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useExtensionUIGrants(extId?: string) {
+    return useQuery({
+        queryKey: extensionQueryKeys.uiGrants(extId),
+        queryFn: () =>
+            apiRequest<ExtensionUIGrant[]>('/api/v1/extensions/ui/grants', {
+                params: extId ? { extension_id: extId } : undefined,
+            }),
+    });
+}
+
+export function useApproveUIGrant() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: {
+            extension_id: string;
+            version: string;
+            surface: 'admin' | 'apikey';
+            expected_asset_digest?: string;
+            trust_mode: 'declarative' | 'isolated' | 'trusted-page';
+            capabilities?: string[];
+            enabled: boolean;
+        }) =>
+            apiRequest<ExtensionUIGrant>(
+                `/api/v1/extensions/${encodeURIComponent(payload.extension_id)}/ui/grant`,
+                { method: 'POST', body: payload },
+            ),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useRevokeUIGrant() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ id, surface }: { id: string; surface: 'admin' | 'apikey' }) =>
+            apiRequest<ExtensionUIGrant>(
+                `/api/v1/extensions/${encodeURIComponent(id)}/ui/revoke`,
+                { method: 'POST', body: { surface } },
+            ),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
+        },
+    });
+}
+
+export function useExtensionAudits(extId?: string) {
+    return useQuery({
+        queryKey: extensionQueryKeys.audits(extId),
+        queryFn: () =>
+            apiRequest<ExtensionAudit[]>('/api/v1/extensions/audits', {
+                params: extId ? { extension_id: extId, limit: 100 } : { limit: 100 },
+            }),
+    });
+}
+
+export function useExtensionQuotas(extId?: string) {
+    return useQuery({
+        queryKey: extensionQueryKeys.quotas(extId),
+        queryFn: () =>
+            apiRequest<ExtensionQuotaState[]>('/api/v1/extensions/quota', {
+                params: extId ? { extension_id: extId, limit: 100 } : { limit: 100 },
+            }),
+    });
+}
+
+export function useDryRunExtension() {
+    return useMutation({
+        mutationFn: (payload: DryRunInput) =>
+            apiRequest<DryRunResult>('/api/v1/extensions/dry-run', { method: 'POST', body: payload }),
+    });
+}

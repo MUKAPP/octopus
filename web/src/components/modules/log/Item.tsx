@@ -13,6 +13,7 @@ import { LogDebugBodyPanel } from './DebugBody';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { CopyIconButton } from '@/components/common/CopyButton';
+import { ExtensionSlot, LogAttemptExtensionDecisionView } from '@/extensions';
 import {
     MorphingDialog,
     MorphingDialogTrigger,
@@ -765,6 +766,10 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                                 {attempt.rate_multiplier >= 0 && <span className="shrink-0">x{formatRateMultiplier(attempt.rate_multiplier, locale)}</span>}
                                 {attempt.msg && <span className="min-w-0 basis-full whitespace-pre-wrap break-words text-destructive/90">{attempt.msg}</span>}
                             </div>
+                            {attempt.extension_decision && (
+                                <LogAttemptExtensionDecisionView decision={attempt.extension_decision} />
+                            )}
+                            <ExtensionSlot id="log.attempt.detail" context={{ attempt, log }} />
                         </button>
                     );
                 })}
@@ -1115,7 +1120,7 @@ export function LogCard({ log }: { log: RelayLog }) {
                         hasError ? "border-destructive/40" : "border-border",
                     )}
                 >
-                    <div className={cn("p-4 grid grid-cols-[auto_1fr] gap-4", hasError ? "items-start" : "items-center")}>
+                    <div data-octopus-id="core.log.item" data-octopus-instance={String(log.id)} className={cn("p-4 grid grid-cols-[auto_1fr] gap-4", hasError ? "items-start" : "items-center")}>
                         <ModelIcon aria-hidden="true" className={iconClassName} width={40} height={40} />
                         <div className="min-w-0 flex flex-col gap-3">
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -1251,10 +1256,11 @@ export function LogCard({ log }: { log: RelayLog }) {
                         </MorphingDialogTitle>
 
                         <MorphingDialogDescription className="flex-1 min-h-0">
-                            {log.is_overview ? (
-                                <LiveOverviewDetails log={log} brandColor={brandColor} />
-                            ) : (
-                                <div className="max-md:scrollbar flex h-full min-h-0 min-w-0 flex-col gap-4 overflow-auto md:grid md:grid-cols-2 md:overflow-hidden">
+                            <div data-octopus-id="core.log.detail" data-octopus-instance={String(log.id)} className="flex h-full min-h-0 flex-col gap-3">
+                                {log.is_overview ? (
+                                    <LiveOverviewDetails log={log} brandColor={brandColor} />
+                                ) : (
+                                    <div className="max-md:scrollbar flex h-full min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-auto md:grid md:grid-cols-2 md:overflow-hidden">
                                     <div className="order-2 flex min-h-0 shrink-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30 md:order-none md:flex-1">
                                         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-3 py-2.5 md:px-4 md:py-3">
                                             <Send className="size-4 shrink-0 text-green-500" />
@@ -1320,6 +1326,10 @@ export function LogCard({ log }: { log: RelayLog }) {
                                                                         {attempt.msg}
                                                                     </div>
                                                                 )}
+                                                                {attempt.extension_decision && (
+                                                                    <LogAttemptExtensionDecisionView decision={attempt.extension_decision} />
+                                                                )}
+                                                                <ExtensionSlot id="log.attempt.detail" context={{ attempt, log }} />
                                                             </div>
                                                         ))}
                                                     </div>
@@ -1363,7 +1373,9 @@ export function LogCard({ log }: { log: RelayLog }) {
                                         </section>
                                     </div>
                                 </div>
-                            )}
+                                )}
+                                <ExtensionSlot id="log.request.detail" context={{ log }} />
+                            </div>
                         </MorphingDialogDescription>
 
                         {!log.is_overview && <LogMetrics log={log} brandColor={brandColor} />}

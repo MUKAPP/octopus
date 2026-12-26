@@ -1,0 +1,1222 @@
+import { useState } from 'react';
+import { useTranslations } from 'use-intl';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    Crosshair,
+    Download,
+    History,
+    Play,
+    Puzzle,
+    RefreshCw,
+    RotateCcw,
+    ShieldAlert,
+    ShieldCheck,
+    Trash2,
+} from 'lucide-react';
+import {
+    DANGEROUS_PERMISSIONS,
+    type DryRunResult,
+    type ExtensionBinding,
+    type ExtensionListItem,
+    type ScannedPackage,
+    useApproveUIGrant,
+    useCreateExtensionBinding,
+    useDeleteExtensionBinding,
+    useDryRunExtension,
+    useEnableExtension,
+    useExtensionAudits,
+    useExtensionBindings,
+    useExtensionDetail,
+    useExtensionList,
+    useExtensionQuotas,
+    useExtensionUIGrants,
+    useInstallExtension,
+    useRevokeUIGrant,
+    useRollbackExtension,
+    useScanExtensions,
+    useUninstallExtension,
+    useUpdateExtensionConfig,
+} from '@/api/extensions';
+import { PageContent } from '@/components/common/PageContent';
+import { toast } from '@/components/common/Toast';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import {
+    Tabs,
+    TabsContent,
+    TabsContents,
+    TabsList,
+    TabsTrigger,
+} from '@/components/animate-ui/components/animate/tabs';
+import {
+    DeclarativeConfigForm,
+    enterSafeUIMode,
+    extensionRegistry,
+    useExtensionRevision,
+} from '@/extensions';
+
+function parseJSONObject(raw?: string): Record<string, unknown> {
+    if (!raw) return {};
+    try {
+        const parsed = JSON.parse(raw) as unknown;
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : {};
+    } catch {
+        return {};
+    }
+}
+
+function parseJSONStringArray(raw?: string): string[] {
+    if (!raw) return [];
+    try {
+        const parsed = JSON.parse(raw) as unknown;
+        return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
+function formatTimestamp(ts: number): string {
+    if (!ts) return '—';
+    const ms = ts > 1_000_000_000_000 ? ts : ts * 1000;
+    return new Date(ms).toLocaleString();
+}
+
+function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
+    const t = useTranslations('extensions');
+    const ext = item.extension;
+    const manifest = parseJSONObject(ext.manifest_json);
+    const configSchema = (manifest.configSchema ?? undefined) as Record<string, unknown> | undefined;
+    const uiBlock = parseJSONObject(JSON.stringify(manifest.ui ?? {}));
+    const uiClient = parseJSONObject(JSON.stringify(uiBlock.client ?? {}));
+    const hasUIClient = typeof uiClient.entrypoint === 'string' && uiClient.entrypoint.length > 0;
+    const uiTrust = typeof uiClient.trust === 'string' ? uiClient.trust : 'declarative';
+    const uiCapabilities = Array.isArray(uiClient.capabilities)
+        ? uiClient.capabilities.filter((x): x is string => typeof x === 'string')
+        : [];
+    const grantedPerms = parseJSONStringArray(ext.granted_permissions_json);
+
+    const detailQuery = useExtensionDetail(ext.id);
+    const grantsQuery = useExtensionUIGrants(ext.id);
+    const enableMutation = useEnableExtension();
+    const updateConfigMutation = useUpdateExtensionConfig();
+    const rollbackMutation = useRollbackExtension();
+    const uninstallMutation = useUninstallExtension();
+    const approveUIGrant = useApproveUIGrant();
+    const revokeUIGrant = useRevokeUIGrant();
+
+    const [surface, setSurface] = useState<'admin' | 'apikey'>('admin');
+    const [configObj, setConfigObj] = useState<Record<string, unknown>>(() => parseJSONObject(ext.config_json));
+    const [configText, setConfigText] = useState(() => ext.config_json || '{}');
+    const [rollbackVersion, setRollbackVersion] = useState('');
+    const [confirmUninstall, setConfirmUninstall] = useState(false);
+
+    const activeGrant = (grantsQuery.data ?? []).find((g) => g.surface === surface && g.enabled);
+    const releases = detailQuery.data?.releases ?? [];
+    const pluginRuntime = extensionRegistry.getPluginInfos().find((p) => p.id === ext.id);
+
+    const handleFormConfigChange = (next: Record<string, unknown>) => {
+        setConfigObj(next);
+        setConfigText(JSON.stringify(next, null, 2));
+    };
+
+    const handleSaveConfig = () => {
+        let parsed: Record<string, unknown>;
+        try {
+            const raw = JSON.parse(configText) as unknown;
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+                throw new Error(t('installed.invalidConfigJson'));
+            }
+            parsed = raw as Record<string, unknown>;
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : t('installed.invalidConfigJson'));
+            return;
+        }
+        updateConfigMutation.mutate(
+            { id: ext.id, config: parsed },
+            {
+                onSuccess: () => {
+                    setConfigObj(parsed);
+                    toast.success(t('installed.toast.configSaved'));
+                },
+                onError: (err) => toast.error(err.message),
+            },
+        );
+    };
+
+    const handleApproveUI = () => {
+        approveUIGrant.mutate(
+            {
+                extension_id: ext.id,
+                version: ext.version,
+                surface,
+                trust_mode:
+                    uiTrust === 'trusted-page' || uiTrust === 'isolated' || uiTrust === 'declarative'
+                        ? uiTrust
+                        : 'declarative',
+                capabilities: uiCapabilities,
+                enabled: true,
+            },
+            {
+                onSuccess: () => toast.success(t('installed.toast.uiGranted')),
+                onError: (err) => toast.error(err.message),
+            },
+        );
+    };
+
+    const handleRevokeUI = () => {
+        revokeUIGrant.mutate(
+            { id: ext.id, surface },
+            {
+                onSuccess: () => toast.success(t('installed.toast.uiRevoked')),
+                onError: (err) => toast.error(err.message),
+            },
+        );
+    };
+
+    const handleRollback = () => {
+        if (!rollbackVersion) return;
+        rollbackMutation.mutate(
+            { id: ext.id, version: rollbackVersion },
+            {
+                onSuccess: () => toast.success(t('installed.toast.rolledBack')),
+                onError: (err) => toast.error(err.message),
+            },
+        );
+    };
+
+    const handleUninstall = () => {
+        if (!confirmUninstall) {
+            setConfirmUninstall(true);
+            return;
+        }
+        uninstallMutation.mutate(ext.id, {
+            onSuccess: () => toast.success(t('installed.toast.uninstalled')),
+            onError: (err) => toast.error(err.message),
+        });
+    };
+
+    return (
+        <section className="space-y-4 rounded-3xl border border-border bg-card p-4 text-card-foreground sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold">{ext.name || ext.id}</h3>
+                        <Badge variant="outline" className="font-mono text-[11px]">
+                            {ext.id}@{ext.version}
+                        </Badge>
+                        <Badge variant={item.available ? 'secondary' : 'destructive'} className="text-[11px]">
+                            {item.available ? t('status.available') : t('status.unavailable')}
+                        </Badge>
+                        {pluginRuntime && (
+                            <Badge variant={pluginRuntime.status === 'active' ? 'secondary' : 'destructive'} className="text-[11px]">
+                                UI: {pluginRuntime.status === 'active' ? t('status.active') : t('status.failed')}
+                            </Badge>
+                        )}
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <span>
+                            {t('installed.runtime')}: <code className="font-mono">{ext.runtime || 'none'}</code>
+                        </span>
+                        <span className="truncate max-w-full">
+                            {t('installed.digest')}: <code className="font-mono">{ext.content_digest.slice(0, 16)}</code>
+                        </span>
+                    </div>
+                    {!item.available && item.unavailable_reason && (
+                        <p className="text-xs text-destructive">{item.unavailable_reason}</p>
+                    )}
+                    {pluginRuntime?.error && (
+                        <p className="text-xs text-destructive">{pluginRuntime.error}</p>
+                    )}
+                </div>
+                <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
+                        <Label htmlFor={`ext-en-${ext.id}`} className="text-xs text-muted-foreground">
+                            {ext.enabled ? t('status.enabled') : t('status.disabled')}
+                        </Label>
+                        <Switch
+                            id={`ext-en-${ext.id}`}
+                            checked={ext.enabled}
+                            disabled={enableMutation.isPending}
+                            onCheckedChange={(checked) => {
+                                enableMutation.mutate(
+                                    { id: ext.id, enabled: checked },
+                                    {
+                                        onSuccess: () =>
+                                            toast.success(
+                                                checked
+                                                    ? t('installed.toast.enabled')
+                                                    : t('installed.toast.disabled'),
+                                            ),
+                                        onError: (err) => toast.error(err.message),
+                                    },
+                                );
+                            }}
+                        />
+                    </div>
+                    <Button
+                        type="button"
+                        variant={confirmUninstall ? 'destructive' : 'outline'}
+                        size="sm"
+                        className="h-8 gap-1 rounded-xl text-xs"
+                        disabled={uninstallMutation.isPending}
+                        onClick={handleUninstall}
+                    >
+                        <Trash2 className="size-3.5" />
+                        {confirmUninstall ? t('installed.uninstallConfirm') : t('installed.uninstall')}
+                    </Button>
+                </div>
+            </div>
+
+            {grantedPerms.length > 0 && (
+                <div className="space-y-1.5">
+                    <div className="text-xs font-medium text-muted-foreground">{t('installed.permissions')}</div>
+                    <div className="flex flex-wrap gap-1.5">
+                        {grantedPerms.map((perm) => {
+                            const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                            return (
+                                <Badge
+                                    key={perm}
+                                    variant={dangerous ? 'destructive' : 'outline'}
+                                    className="gap-1 font-mono text-[10px]"
+                                >
+                                    {dangerous && <AlertTriangle className="size-3" />}
+                                    {perm}
+                                    {dangerous && <span>({t('installed.dangerousBadge')})</span>}
+                                </Badge>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            {hasUIClient && (
+                <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold">
+                            {uiTrust === 'trusted-page' ? (
+                                <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
+                            ) : (
+                                <ShieldCheck className="size-4 text-primary" />
+                            )}
+                            <span>{t('installed.uiGrantTitle')}</span>
+                            <Badge variant="outline" className="text-[10px]">
+                                {uiTrust}
+                            </Badge>
+                            <Badge variant={activeGrant ? 'secondary' : 'outline'} className="text-[10px]">
+                                {activeGrant ? t('installed.uiGranted') : t('installed.uiNotGranted')}
+                            </Badge>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <Select value={surface} onValueChange={(v) => setSurface(v as 'admin' | 'apikey')}>
+                                <SelectTrigger className="h-8 w-28 rounded-xl text-xs" aria-label={t('installed.uiSurface')}>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="admin">admin</SelectItem>
+                                    <SelectItem value="apikey">apikey</SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <Button
+                                type="button"
+                                size="sm"
+                                className="h-8 rounded-xl text-xs"
+                                disabled={approveUIGrant.isPending}
+                                onClick={handleApproveUI}
+                            >
+                                {t('installed.uiApprove')}
+                            </Button>
+                            {activeGrant && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 rounded-xl text-xs"
+                                    disabled={revokeUIGrant.isPending}
+                                    onClick={handleRevokeUI}
+                                >
+                                    {t('installed.uiRevoke')}
+                                </Button>
+                            )}
+                        </div>
+                    </div>
+                    {uiTrust === 'trusted-page' && (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                            {t('installed.uiGrantWarning')}
+                        </p>
+                    )}
+                </div>
+            )}
+
+            <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
+                <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold">{t('installed.configTitle')}</span>
+                    <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 rounded-lg text-xs"
+                        disabled={updateConfigMutation.isPending}
+                        onClick={handleSaveConfig}
+                    >
+                        {t('installed.saveConfig')}
+                    </Button>
+                </div>
+                <DeclarativeConfigForm
+                    schema={configSchema}
+                    value={configObj}
+                    onChange={handleFormConfigChange}
+                />
+                <div className="space-y-1">
+                    <Label htmlFor={`ext-cfg-json-${ext.id}`} className="text-[11px] text-muted-foreground">
+                        {t('installed.configJson')}
+                    </Label>
+                    <textarea
+                        id={`ext-cfg-json-${ext.id}`}
+                        rows={3}
+                        value={configText}
+                        onChange={(e) => {
+                            setConfigText(e.target.value);
+                            try {
+                                const parsed = JSON.parse(e.target.value) as unknown;
+                                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                                    setConfigObj(parsed as Record<string, unknown>);
+                                }
+                            } catch {
+                                // 保留草稿文本，点击保存时校验。
+                            }
+                        }}
+                        className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                    />
+                </div>
+            </div>
+
+            {releases.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <History className="size-3.5 text-muted-foreground" />
+                    <span className="text-muted-foreground">{t('installed.rollbackTitle')}</span>
+                    <Select value={rollbackVersion} onValueChange={setRollbackVersion}>
+                        <SelectTrigger className="h-8 w-36 rounded-xl text-xs">
+                            <SelectValue placeholder={ext.version} />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {releases
+                                .filter((r) => r.version !== ext.version)
+                                .map((r) => (
+                                    <SelectItem key={r.id} value={r.version}>
+                                        {r.version}
+                                    </SelectItem>
+                                ))}
+                        </SelectContent>
+                    </Select>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 rounded-xl text-xs"
+                        disabled={!rollbackVersion || rollbackMutation.isPending}
+                        onClick={handleRollback}
+                    >
+                        {t('installed.rollback')}
+                    </Button>
+                </div>
+            )}
+        </section>
+    );
+}
+
+function DiscoveredPackageCard({ pkg }: { pkg: ScannedPackage }) {
+    const t = useTranslations('extensions');
+    const installMutation = useInstallExtension();
+    const manifestPerms = pkg.manifest.permissions ?? [];
+    const [selectedPerms, setSelectedPerms] = useState<string[]>(manifestPerms);
+    const [enableOnInstall, setEnableOnInstall] = useState(true);
+
+    const togglePerm = (perm: string, checked: boolean) => {
+        setSelectedPerms((prev) =>
+            checked ? Array.from(new Set([...prev, perm])) : prev.filter((p) => p !== perm),
+        );
+    };
+
+    const handleInstall = () => {
+        installMutation.mutate(
+            {
+                id: pkg.id,
+                version: pkg.version,
+                expected_digest: pkg.content_digest,
+                granted_permissions: selectedPerms,
+                config: pkg.manifest.config ?? {},
+                enable: enableOnInstall,
+            },
+            {
+                onSuccess: () => toast.success(t('discover.toast.installed')),
+                onError: (err) => toast.error(err.message),
+            },
+        );
+    };
+
+    return (
+        <section className="space-y-3 rounded-3xl border border-border bg-card p-4 text-card-foreground sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-semibold">{pkg.manifest.metadata.name || pkg.id}</h3>
+                        <Badge variant="outline" className="font-mono text-[11px]">
+                            {pkg.id}@{pkg.version}
+                        </Badge>
+                        {pkg.has_server_code && (
+                            <Badge variant="secondary" className="text-[10px]">{t('discover.hasServer')}</Badge>
+                        )}
+                        {pkg.has_ui && (
+                            <Badge variant="secondary" className="text-[10px]">{t('discover.hasUi')}</Badge>
+                        )}
+                    </div>
+                    {pkg.manifest.metadata.description && (
+                        <p className="text-xs text-muted-foreground">{pkg.manifest.metadata.description}</p>
+                    )}
+                    <div className="text-[11px] font-mono text-muted-foreground">
+                        digest: {pkg.content_digest.slice(0, 20)}
+                    </div>
+                </div>
+                <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1.5">
+                        <Label htmlFor={`disc-en-${pkg.id}-${pkg.version}`} className="text-xs text-muted-foreground">
+                            {t('discover.enableOnInstall')}
+                        </Label>
+                        <Switch
+                            id={`disc-en-${pkg.id}-${pkg.version}`}
+                            checked={enableOnInstall}
+                            onCheckedChange={setEnableOnInstall}
+                        />
+                    </div>
+                    <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 gap-1 rounded-xl text-xs"
+                        disabled={installMutation.isPending}
+                        onClick={handleInstall}
+                    >
+                        <Download className="size-3.5" />
+                        {t('discover.install')}
+                    </Button>
+                </div>
+            </div>
+
+            {manifestPerms.length > 0 && (
+                <div className="space-y-1.5">
+                    <div className="text-xs font-medium text-muted-foreground">{t('discover.permissions')}</div>
+                    <div className="flex flex-wrap gap-2">
+                        {manifestPerms.map((perm) => {
+                            const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                            const checked = selectedPerms.includes(perm);
+                            return (
+                                <label
+                                    key={perm}
+                                    className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={(e) => togglePerm(perm, e.target.checked)}
+                                    />
+                                    <span className="font-mono">{perm}</span>
+                                    {dangerous && (
+                                        <Badge variant="destructive" className="px-1 py-0 text-[10px]">
+                                            {t('installed.dangerousBadge')}
+                                        </Badge>
+                                    )}
+                                </label>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+        </section>
+    );
+}
+
+function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
+    const t = useTranslations('extensions');
+    const bindingsQuery = useExtensionBindings();
+    const createBinding = useCreateExtensionBinding();
+    const deleteBinding = useDeleteExtensionBinding();
+
+    const [extensionId, setExtensionId] = useState(extensions[0]?.extension.id ?? '');
+    const [scopeType, setScopeType] = useState<ExtensionBinding['scope_type']>('channel');
+    const [scopeId, setScopeId] = useState('');
+    const [mode, setMode] = useState<ExtensionBinding['mode']>('enforce');
+    const [onMismatch, setOnMismatch] = useState<ExtensionBinding['on_mismatch']>('skip_candidate');
+    const [required, setRequired] = useState(false);
+    const [matchJson, setMatchJson] = useState('');
+    const [quotaJson, setQuotaJson] = useState('');
+    const [configOverrideJson, setConfigOverrideJson] = useState('');
+
+    const handleCreate = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!extensionId.trim()) return;
+        createBinding.mutate(
+            {
+                extension_id: extensionId.trim(),
+                scope_type: scopeType,
+                scope_id: scopeId.trim(),
+                mode,
+                on_mismatch: onMismatch,
+                required,
+                enabled: true,
+                match_json: matchJson.trim() || undefined,
+                quota_json: quotaJson.trim() || undefined,
+                config_override_json: configOverrideJson.trim() || undefined,
+            },
+            {
+                onSuccess: () => {
+                    toast.success(t('bindings.toast.created'));
+                    setScopeId('');
+                    setMatchJson('');
+                    setQuotaJson('');
+                    setConfigOverrideJson('');
+                },
+                onError: (err) => toast.error(err.message),
+            },
+        );
+    };
+
+    const bindings = bindingsQuery.data ?? [];
+
+    return (
+        <div className="space-y-4">
+            <form onSubmit={handleCreate} className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                <h3 className="text-sm font-semibold">{t('bindings.createTitle')}</h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('bindings.extensionId')}</Label>
+                        <Input
+                            value={extensionId}
+                            onChange={(e) => setExtensionId(e.target.value)}
+                            placeholder="my-extension"
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('bindings.scopeType')}</Label>
+                        <Select value={scopeType} onValueChange={(v) => setScopeType(v as ExtensionBinding['scope_type'])}>
+                            <SelectTrigger className="h-9 rounded-xl text-xs">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="global">global</SelectItem>
+                                <SelectItem value="channel">channel</SelectItem>
+                                <SelectItem value="group">group</SelectItem>
+                                <SelectItem value="model">model</SelectItem>
+                                <SelectItem value="api_key">api_key</SelectItem>
+                                <SelectItem value="composite">composite</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('bindings.scopeId')}</Label>
+                        <Input
+                            value={scopeId}
+                            onChange={(e) => setScopeId(e.target.value)}
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('bindings.mode')}</Label>
+                        <Select value={mode} onValueChange={(v) => setMode(v as ExtensionBinding['mode'])}>
+                            <SelectTrigger className="h-9 rounded-xl text-xs">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="enforce">enforce</SelectItem>
+                                <SelectItem value="observe">observe</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('bindings.onMismatch')}</Label>
+                        <Select value={onMismatch} onValueChange={(v) => setOnMismatch(v as ExtensionBinding['on_mismatch'])}>
+                            <SelectTrigger className="h-9 rounded-xl text-xs">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="skip_candidate">skip_candidate</SelectItem>
+                                <SelectItem value="reject_request">reject_request</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="flex items-end pb-1">
+                        <div className="flex items-center gap-2">
+                            <Switch id="binding-required" checked={required} onCheckedChange={setRequired} />
+                            <Label htmlFor="binding-required" className="text-xs">{t('bindings.required')}</Label>
+                        </div>
+                    </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('bindings.matchJson')}</Label>
+                        <Input
+                            value={matchJson}
+                            onChange={(e) => setMatchJson(e.target.value)}
+                            placeholder='{"channel_ids":[1]}'
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('bindings.quotaJson')}</Label>
+                        <Input
+                            value={quotaJson}
+                            onChange={(e) => setQuotaJson(e.target.value)}
+                            placeholder='{"max_calls":100}'
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('bindings.configOverrideJson')}</Label>
+                        <Input
+                            value={configOverrideJson}
+                            onChange={(e) => setConfigOverrideJson(e.target.value)}
+                            placeholder="{}"
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                </div>
+                <div className="flex justify-end">
+                    <Button type="submit" size="sm" className="h-9 rounded-xl text-xs" disabled={createBinding.isPending}>
+                        {t('bindings.create')}
+                    </Button>
+                </div>
+            </form>
+
+            <section className="rounded-3xl border border-border bg-card p-4">
+                {bindings.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-muted-foreground">{t('bindings.empty')}</p>
+                ) : (
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead>ID</TableHead>
+                                <TableHead>{t('bindings.extensionId')}</TableHead>
+                                <TableHead>{t('bindings.scopeType')}</TableHead>
+                                <TableHead>{t('bindings.mode')}</TableHead>
+                                <TableHead>{t('bindings.onMismatch')}</TableHead>
+                                <TableHead className="text-right">{t('bindings.delete')}</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {bindings.map((b) => (
+                                <TableRow key={b.id}>
+                                    <TableCell className="font-mono text-xs">{b.id}</TableCell>
+                                    <TableCell className="font-mono text-xs">{b.extension_id}</TableCell>
+                                    <TableCell className="text-xs">
+                                        {b.scope_type}
+                                        {b.scope_id ? `:${b.scope_id}` : ''}
+                                    </TableCell>
+                                    <TableCell className="text-xs">
+                                        <Badge variant="outline" className="text-[10px]">{b.mode}</Badge>
+                                        {b.required && <Badge variant="secondary" className="ml-1 text-[10px]">required</Badge>}
+                                    </TableCell>
+                                    <TableCell className="font-mono text-xs">{b.on_mismatch}</TableCell>
+                                    <TableCell className="text-right">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            className="h-7 rounded-lg text-destructive hover:text-destructive"
+                                            onClick={() =>
+                                                deleteBinding.mutate(b.id, {
+                                                    onSuccess: () => toast.success(t('bindings.toast.deleted')),
+                                                    onError: (err) => toast.error(err.message),
+                                                })
+                                            }
+                                        >
+                                            <Trash2 className="size-3.5" />
+                                        </Button>
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                )}
+            </section>
+        </div>
+    );
+}
+
+function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
+    const t = useTranslations('extensions');
+    const dryRunMutation = useDryRunExtension();
+
+    const [extensionId, setExtensionId] = useState(extensions[0]?.extension.id ?? '');
+    const [version, setVersion] = useState('');
+    const [compareVersion, setCompareVersion] = useState('');
+    const [stage, setStage] = useState('beforeDispatch');
+    const [protocol, setProtocol] = useState('responses-v1');
+    const [requestId, setRequestId] = useState('');
+    const [attemptIndex, setAttemptIndex] = useState('');
+    const [requestModel, setRequestModel] = useState('');
+    const [channelId, setChannelId] = useState('');
+    const [quotaSnapshotText, setQuotaSnapshotText] = useState('');
+    const [bodyText, setBodyText] = useState('{\n  "model": "gpt-4o",\n  "input": []\n}');
+    const [result, setResult] = useState<DryRunResult | null>(null);
+
+    const handleRun = () => {
+        let quotaSnapshot: { chargedCalls: number; reservedCalls: number; maxCalls: number } | undefined;
+        if (quotaSnapshotText.trim()) {
+            try {
+                quotaSnapshot = JSON.parse(quotaSnapshotText) as {
+                    chargedCalls: number;
+                    reservedCalls: number;
+                    maxCalls: number;
+                };
+            } catch {
+                toast.error(t('dryRun.invalidJson'));
+                return;
+            }
+        }
+        dryRunMutation.mutate(
+            {
+                extension_id: extensionId.trim(),
+                version: version.trim() || undefined,
+                compare_version: compareVersion.trim() || undefined,
+                stage,
+                protocol,
+                request_id: requestId.trim() ? Number(requestId) : undefined,
+                attempt_index: attemptIndex.trim() ? Number(attemptIndex) : undefined,
+                request_model: requestModel.trim() || undefined,
+                channel_id: channelId.trim() ? Number(channelId) : undefined,
+                body: requestId.trim() ? undefined : bodyText,
+                quota_snapshot: quotaSnapshot,
+            },
+            {
+                onSuccess: (data) => setResult(data),
+                onError: (err) => toast.error(err.message),
+            },
+        );
+    };
+
+    return (
+        <div className="space-y-4">
+            <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.extension')}</Label>
+                        <Input
+                            value={extensionId}
+                            onChange={(e) => setExtensionId(e.target.value)}
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.version')}</Label>
+                        <Input
+                            value={version}
+                            onChange={(e) => setVersion(e.target.value)}
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.compareVersion')}</Label>
+                        <Input
+                            value={compareVersion}
+                            onChange={(e) => setCompareVersion(e.target.value)}
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.stage')}</Label>
+                        <Select value={stage} onValueChange={setStage}>
+                            <SelectTrigger className="h-9 rounded-xl text-xs">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="onRequestParsed">onRequestParsed</SelectItem>
+                                <SelectItem value="onSessionResolved">onSessionResolved</SelectItem>
+                                <SelectItem value="beforeRoute">beforeRoute</SelectItem>
+                                <SelectItem value="beforeCandidate">beforeCandidate</SelectItem>
+                                <SelectItem value="beforeOutboundTransform">beforeOutboundTransform</SelectItem>
+                                <SelectItem value="onOutboundRequest">onOutboundRequest</SelectItem>
+                                <SelectItem value="beforeDispatch">beforeDispatch</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.protocol')}</Label>
+                        <Select value={protocol} onValueChange={setProtocol}>
+                            <SelectTrigger className="h-9 rounded-xl text-xs">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="responses-v1">responses-v1</SelectItem>
+                                <SelectItem value="chat-v1">chat-v1</SelectItem>
+                                <SelectItem value="normalized-v1">normalized-v1</SelectItem>
+                                <SelectItem value="anthropic-v1">anthropic-v1</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.requestId')}</Label>
+                        <Input
+                            type="number"
+                            value={requestId}
+                            onChange={(e) => setRequestId(e.target.value)}
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.attemptIndex')}</Label>
+                        <Input
+                            type="number"
+                            value={attemptIndex}
+                            onChange={(e) => setAttemptIndex(e.target.value)}
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.requestModel')}</Label>
+                        <Input
+                            value={requestModel}
+                            onChange={(e) => setRequestModel(e.target.value)}
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.channelId')}</Label>
+                        <Input
+                            type="number"
+                            value={channelId}
+                            onChange={(e) => setChannelId(e.target.value)}
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+                        <Label className="text-xs">{t('dryRun.quotaSnapshot')}</Label>
+                        <Input
+                            value={quotaSnapshotText}
+                            onChange={(e) => setQuotaSnapshotText(e.target.value)}
+                            placeholder='{"chargedCalls":12,"reservedCalls":0,"maxCalls":100}'
+                            className="h-9 rounded-xl font-mono text-xs"
+                        />
+                    </div>
+                </div>
+                {!requestId.trim() && (
+                    <div className="space-y-1">
+                        <Label className="text-xs">{t('dryRun.body')}</Label>
+                        <textarea
+                            rows={6}
+                            value={bodyText}
+                            onChange={(e) => setBodyText(e.target.value)}
+                            className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                    </div>
+                )}
+                <div className="flex justify-end">
+                    <Button
+                        type="button"
+                        size="sm"
+                        className="h-9 gap-1.5 rounded-xl text-xs"
+                        disabled={!extensionId.trim() || dryRunMutation.isPending}
+                        onClick={handleRun}
+                    >
+                        <Play className="size-3.5" />
+                        {dryRunMutation.isPending ? t('dryRun.running') : t('dryRun.run')}
+                    </Button>
+                </div>
+            </section>
+
+            {result && (
+                <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold">{t('dryRun.result')}</span>
+                        <Badge variant="outline" className="font-mono text-[10px]">
+                            {result.extension_id}@{result.version}
+                        </Badge>
+                        <Badge variant="secondary" className="text-[10px]">
+                            {result.quota_status}
+                        </Badge>
+                        <span className="text-muted-foreground">{result.duration_ms}ms</span>
+                    </div>
+                    {result.error && (
+                        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-2 text-destructive">
+                            {t('dryRun.error')}: {result.error}
+                        </div>
+                    )}
+                    {result.patch_error && (
+                        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-2 text-destructive">
+                            {t('dryRun.patchError')}: {result.patch_error}
+                        </div>
+                    )}
+                    {result.compare_field_diff && result.compare_field_diff.length > 0 && (
+                        <div className="space-y-1">
+                            <div className="font-semibold">{t('dryRun.compareDiff')}</div>
+                            <pre className="scrollbar overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                {result.compare_field_diff.join('\n')}
+                            </pre>
+                        </div>
+                    )}
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                        <div className="space-y-1">
+                            <div className="font-semibold">{t('dryRun.session')}</div>
+                            <pre className="scrollbar max-h-48 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                {JSON.stringify(result.session, null, 2)}
+                            </pre>
+                        </div>
+                        <div className="space-y-1">
+                            <div className="font-semibold">{t('dryRun.decision')}</div>
+                            <pre className="scrollbar max-h-48 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                {JSON.stringify(result.decision ?? null, null, 2)}
+                            </pre>
+                        </div>
+                        <div className="space-y-1 lg:col-span-2">
+                            <div className="font-semibold">{t('dryRun.analysis')}</div>
+                            <pre className="scrollbar max-h-60 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                {JSON.stringify(result.analysis, null, 2)}
+                            </pre>
+                        </div>
+                        {result.patched_body && (
+                            <div className="space-y-1 lg:col-span-2">
+                                <div className="font-semibold">{t('dryRun.patchedBody')}</div>
+                                <pre className="scrollbar max-h-60 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                    {result.patched_body}
+                                </pre>
+                            </div>
+                        )}
+                    </div>
+                </section>
+            )}
+        </div>
+    );
+}
+
+export function Extensions() {
+    const t = useTranslations('extensions');
+    useExtensionRevision();
+
+    const listQuery = useExtensionList();
+    const scanMutation = useScanExtensions();
+    const auditsQuery = useExtensionAudits();
+    const quotasQuery = useExtensionQuotas();
+    const [activeTab, setActiveTab] = useState('installed');
+
+    const items = listQuery.data?.items ?? [];
+    const scanned = scanMutation.data;
+    const inspectorActive = extensionRegistry.isInspectorActive();
+
+    return (
+        <PageContent
+            isLoading={listQuery.isLoading}
+            className="flex flex-1 flex-col gap-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]"
+        >
+            <header className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                <div className="space-y-1">
+                    <h2 className="flex items-center gap-2 text-lg font-bold">
+                        <Puzzle className="size-5 text-primary" />
+                        {t('title')}
+                    </h2>
+                    <p className="text-xs text-muted-foreground">{t('subtitle')}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 gap-1.5 rounded-xl text-xs"
+                        onClick={() => void listQuery.refetch()}
+                    >
+                        <RefreshCw className="size-3.5" />
+                        {t('refresh')}
+                    </Button>
+                    <Button
+                        type="button"
+                        variant={inspectorActive ? 'default' : 'outline'}
+                        size="sm"
+                        className="h-9 gap-1.5 rounded-xl text-xs"
+                        onClick={() => extensionRegistry.setInspectorActive(!inspectorActive)}
+                    >
+                        <Crosshair className="size-3.5" />
+                        {inspectorActive ? t('inspectorActive') : t('inspectorToggle')}
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 gap-1.5 rounded-xl text-xs"
+                        onClick={enterSafeUIMode}
+                    >
+                        <RotateCcw className="size-3.5" />
+                        {t('safeModeButton')}
+                    </Button>
+                </div>
+            </header>
+
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1">
+                <TabsList className="scrollbar w-full justify-start overflow-x-auto sm:w-fit">
+                    <TabsTrigger value="installed">{t('tabs.installed')}</TabsTrigger>
+                    <TabsTrigger value="discover">{t('tabs.discover')}</TabsTrigger>
+                    <TabsTrigger value="bindings">{t('tabs.bindings')}</TabsTrigger>
+                    <TabsTrigger value="dryrun">{t('tabs.dryRun')}</TabsTrigger>
+                    <TabsTrigger value="audits">{t('tabs.audits')}</TabsTrigger>
+                    <TabsTrigger value="quotas">{t('tabs.quotas')}</TabsTrigger>
+                </TabsList>
+
+                <TabsContents className="mt-2">
+                    <TabsContent value="installed" className="space-y-4">
+                        {items.length === 0 ? (
+                            <div className="rounded-3xl border border-dashed border-border bg-card/50 p-10 text-center text-sm text-muted-foreground">
+                                {t('installed.empty')}
+                            </div>
+                        ) : (
+                            items.map((item) => (
+                                <InstalledExtensionCard key={`${item.extension.id}-${item.extension.revision}`} item={item} />
+                            ))
+                        )}
+                    </TabsContent>
+
+                    <TabsContent value="discover" className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl border border-border bg-card p-4">
+                            <p className="text-xs text-muted-foreground">{t('discover.hint')}</p>
+                            <Button
+                                type="button"
+                                size="sm"
+                                className="h-9 gap-1.5 rounded-xl text-xs"
+                                disabled={scanMutation.isPending}
+                                onClick={() =>
+                                    scanMutation.mutate(undefined, {
+                                        onError: (err) => toast.error(err.message),
+                                    })
+                                }
+                            >
+                                <RefreshCw className={scanMutation.isPending ? 'size-3.5 animate-spin' : 'size-3.5'} />
+                                {scanMutation.isPending ? t('discover.scanning') : t('discover.scan')}
+                            </Button>
+                        </div>
+                        {scanned?.warnings && scanned.warnings.length > 0 && (
+                            <div className="space-y-1 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+                                <div className="font-semibold">{t('discover.warnings')}</div>
+                                {scanned.warnings.map((w, idx) => (
+                                    <div key={idx} className="font-mono">{w}</div>
+                                ))}
+                            </div>
+                        )}
+                        {!scanned || scanned.packages.length === 0 ? (
+                            <div className="rounded-3xl border border-dashed border-border bg-card/50 p-10 text-center text-sm text-muted-foreground">
+                                {t('discover.empty')}
+                            </div>
+                        ) : (
+                            scanned.packages.map((pkg) => (
+                                <DiscoveredPackageCard key={`${pkg.id}-${pkg.version}-${pkg.content_digest}`} pkg={pkg} />
+                            ))
+                        )}
+                    </TabsContent>
+
+                    <TabsContent value="bindings">
+                        <BindingsPanel extensions={items} />
+                    </TabsContent>
+
+                    <TabsContent value="dryrun">
+                        <DryRunPanel extensions={items} />
+                    </TabsContent>
+
+                    <TabsContent value="audits">
+                        <section className="rounded-3xl border border-border bg-card p-4">
+                            {(auditsQuery.data ?? []).length === 0 ? (
+                                <p className="py-8 text-center text-xs text-muted-foreground">{t('audits.empty')}</p>
+                            ) : (
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>{t('audits.time')}</TableHead>
+                                            <TableHead>{t('audits.request')}</TableHead>
+                                            <TableHead>{t('audits.extension')}</TableHead>
+                                            <TableHead>{t('audits.hook')}</TableHead>
+                                            <TableHead>{t('audits.decision')}</TableHead>
+                                            <TableHead>{t('audits.reason')}</TableHead>
+                                            <TableHead className="text-right">{t('audits.duration')}</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {(auditsQuery.data ?? []).map((a) => (
+                                            <TableRow key={a.id}>
+                                                <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                                                    {formatTimestamp(a.created_at)}
+                                                </TableCell>
+                                                <TableCell className="font-mono text-xs">{a.request_id}</TableCell>
+                                                <TableCell className="font-mono text-xs">
+                                                    {a.extension_id}@{a.extension_version}
+                                                </TableCell>
+                                                <TableCell className="font-mono text-xs">{a.hook}</TableCell>
+                                                <TableCell className="text-xs">
+                                                    <Badge variant={a.decision === 'allow' ? 'secondary' : 'outline'} className="gap-1 text-[10px]">
+                                                        {a.decision === 'allow' && <CheckCircle2 className="size-3" />}
+                                                        {a.decision}
+                                                    </Badge>
+                                                </TableCell>
+                                                <TableCell className="font-mono text-xs">{a.reason || '—'}</TableCell>
+                                                <TableCell className="text-right font-mono text-xs">{a.duration_ms}ms</TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            )}
+                        </section>
+                    </TabsContent>
+
+                    <TabsContent value="quotas">
+                        <section className="rounded-3xl border border-border bg-card p-4">
+                            {(quotasQuery.data ?? []).length === 0 ? (
+                                <p className="py-8 text-center text-xs text-muted-foreground">{t('quotas.empty')}</p>
+                            ) : (
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>{t('quotas.extension')}</TableHead>
+                                            <TableHead>{t('quotas.scope')}</TableHead>
+                                            <TableHead>{t('quotas.session')}</TableHead>
+                                            <TableHead>{t('quotas.charged')}</TableHead>
+                                            <TableHead>{t('quotas.reserved')}</TableHead>
+                                            <TableHead>{t('quotas.completed')}</TableHead>
+                                            <TableHead>{t('quotas.status')}</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {(quotasQuery.data ?? []).map((q) => (
+                                            <TableRow key={q.id}>
+                                                <TableCell className="font-mono text-xs">{q.extension_id}</TableCell>
+                                                <TableCell className="font-mono text-xs">{q.quota_scope_id}</TableCell>
+                                                <TableCell className="font-mono text-xs">{q.session_ref}</TableCell>
+                                                <TableCell className="font-mono text-xs">{q.charged_calls}</TableCell>
+                                                <TableCell className="font-mono text-xs">{q.reserved_calls}</TableCell>
+                                                <TableCell className="font-mono text-xs">{q.completed_calls}</TableCell>
+                                                <TableCell className="text-xs">
+                                                    <Badge variant="outline" className="text-[10px]">{q.status}</Badge>
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            )}
+                        </section>
+                    </TabsContent>
+                </TabsContents>
+            </Tabs>
+        </PageContent>
+    );
+}

@@ -27,6 +27,7 @@ import { cn, formatMoney, formatMoneyParts, formatMoneyText } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge';
 
 import { toast } from '@/components/common/Toast';
+import { ChannelExtensionBindingsSection, ExtensionBoundary } from '@/extensions';
 
 function buildInitialFormData(channel: Channel): ChannelFormData {
     return {
@@ -462,6 +463,9 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                     </div>
                                 </section>
 
+                                {/* 扩展绑定 */}
+                                <ChannelExtensionBindingsSection channelId={channel.id} />
+
                                 {/* 等待时间 */}
                                 <dl className="rounded-2xl border bg-card p-3 sm:p-4">
                                     <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
@@ -477,23 +481,32 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                         </TabsContent>
 
                         <TabsContent value="editing">
-                            <ChannelForm
-                                formId={editFormId}
-                                hideFooter
-                                formData={formData}
-                                onFormDataChange={setFormData}
-                                onSubmit={handleUpdate}
-                                isPending={updateChannel.isPending}
-                                submitText={t('actions.save')}
-                                pendingText={t('actions.saving')}
-                                onCancel={() => {
-                                    setFormData(buildInitialFormData(channel));
-                                    setIsEditing(false);
-                                }}
-                                cancelText={t('actions.cancel')}
-                                idPrefix="channel"
-                                allowZeroRateMultiplier
-                            />
+                            <div className="space-y-4">
+                                <ExtensionBoundary
+                                    id="core.channel.edit.form"
+                                    instanceId={String(channel.id)}
+                                    wrapElement
+                                    defaultComponent={ChannelForm}
+                                    componentProps={{
+                                        formId: editFormId,
+                                        hideFooter: true,
+                                        formData,
+                                        onFormDataChange: setFormData,
+                                        onSubmit: handleUpdate,
+                                        isPending: updateChannel.isPending,
+                                        submitText: t('actions.save'),
+                                        pendingText: t('actions.saving'),
+                                        onCancel: () => {
+                                            setFormData(buildInitialFormData(channel));
+                                            setIsEditing(false);
+                                        },
+                                        cancelText: t('actions.cancel'),
+                                        idPrefix: 'channel',
+                                        allowZeroRateMultiplier: true,
+                                    }}
+                                />
+                                <ChannelExtensionBindingsSection channelId={channel.id} />
+                            </div>
                         </TabsContent>
                     </TabsContents>
                 </Tabs>

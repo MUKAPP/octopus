@@ -152,6 +152,26 @@ function normalizeContentPreview(value: unknown): LogContentPreview | undefined 
     };
 }
 
+function normalizeExtensionDecision(value: unknown): AttemptExtensionDecision | undefined {
+    const record = asRecord(value);
+    if (!record) return undefined;
+    const extension_id = stringValue(record.extension_id);
+    const action = stringValue(record.action);
+    if (!extension_id || !action) return undefined;
+    const fieldsRaw = asRecord(record.fields);
+    return {
+        extension_id,
+        extension_version: stringValue(record.extension_version) || undefined,
+        binding_id: record.binding_id == null ? undefined : numberValue(record.binding_id),
+        hook: stringValue(record.hook) || undefined,
+        action,
+        reason: stringValue(record.reason) || undefined,
+        mode: stringValue(record.mode) || undefined,
+        algorithm_version: stringValue(record.algorithm_version) || undefined,
+        fields: fieldsRaw ?? undefined,
+    };
+}
+
 function normalizeAttempt(value: unknown, index: number, durationIsNanoseconds: boolean): ChannelAttempt {
     const record = asRecord(value) ?? {};
     const rawStatus = stringValue(record.status);
@@ -181,6 +201,7 @@ function normalizeAttempt(value: unknown, index: number, durationIsNanoseconds: 
         sticky: record.sticky == null ? undefined : boolValue(record.sticky),
         msg: stringValue(record.msg ?? record.error),
         upstream_status_code: numberValue(record.upstream_status_code) || undefined,
+        extension_decision: normalizeExtensionDecision(record.extension_decision),
     };
 }
 
@@ -267,6 +288,21 @@ export function normalizeRelayLog(value: RelayLog | RelayLogOverview | unknown):
 export type AttemptStatus = 'running' | 'success' | 'failed' | 'canceled' | 'circuit_break' | 'skipped';
 
 /**
+ * 扩展对单次候选决策的结构化摘要（仅标量字段）。
+ */
+export interface AttemptExtensionDecision {
+    extension_id: string;
+    extension_version?: string;
+    binding_id?: number;
+    hook?: string;
+    action: string;
+    reason?: string;
+    mode?: string;
+    algorithm_version?: string;
+    fields?: Record<string, unknown>;
+}
+
+/**
  * 单次渠道尝试信息
  */
 export interface ChannelAttempt {
@@ -284,6 +320,7 @@ export interface ChannelAttempt {
     sticky?: boolean;
     msg?: string;
     upstream_status_code?: number;
+    extension_decision?: AttemptExtensionDecision;
 }
 function terminalAttemptStatus(state: RequestState): AttemptStatus | undefined {
     switch (state) {
