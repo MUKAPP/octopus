@@ -51,9 +51,14 @@ priority: 50
 		t.Fatalf("unexpected defaults: priority=%d timeout=%d", m.EffectivePriority(), m.EffectiveTimeoutMS())
 	}
 
-	unsupported := strings.Replace(valid, "onOutboundRequest", "onStreamEvent", 1)
-	if _, err := ParseManifestBytes([]byte(unsupported)); err == nil || !strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("expected unsupported hook error, got: %v", err)
+	nowSupported := strings.Replace(valid, "onOutboundRequest", "onStreamEvent", 1)
+	if _, err := ParseManifestBytes([]byte(nowSupported)); err != nil {
+		t.Fatalf("expected onStreamEvent to be supported in Batch E, got: %v", err)
+	}
+
+	unknown := strings.Replace(valid, "onOutboundRequest", "unknownHookName", 1)
+	if _, err := ParseManifestBytes([]byte(unknown)); err == nil || !strings.Contains(err.Error(), "unknown hook") {
+		t.Fatalf("expected unknown hook error, got: %v", err)
 	}
 
 	traversal := strings.Replace(valid, "main.js", "../escape.js", 1)

@@ -2,24 +2,56 @@ package task
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bestruirui/octopus/internal/utils/log"
 )
 
+// Scheduler 抽象支持热更新与回收的动态任务调度器。
+type Scheduler interface {
+	Upsert(name string, interval time.Duration, runOnStart bool, fn func())
+	Remove(name string)
+}
+
+type defaultScheduler struct{}
+
+func (defaultScheduler) Upsert(name string, interval time.Duration, runOnStart bool, fn func()) {
+	UpsertDynamic(name, interval, runOnStart, fn)
+}
+
+func (defaultScheduler) Remove(name string) {
+	Remove(name)
+}
+
+// DefaultScheduler 返回绑定全局任务注册表的动态调度器实现。
+func DefaultScheduler() Scheduler {
+	return defaultScheduler{}
+}
+
 type taskEntry struct {
-	name       string
-	interval   time.Duration
-	fn         func()
-	runOnStart bool
-	ticker     *time.Ticker
-	stopCh     chan struct{}
-	updateCh   chan time.Duration
+	name         string
+	interval     time.Duration
+	fn           func()
+	runOnStart   bool
+	nonReentrant bool
+	running      atomic.Bool
+	ticker       *time.Ticker
+	stopCh       chan struct{}
+	stopOnce     sync.Once
+	updateCh     chan time.Duration
+}
+
+func (e *taskEntry) stop() {
+	e.stopOnce.Do(func() {
+		close(e.stopCh)
+	})
 }
 
 var (
 	tasks   = make(map[string]*taskEntry)
 	tasksMu sync.RWMutex
+	started bool
 )
 
 // Register 注册一个定时任务
@@ -49,6 +81,59 @@ func Register(name string, interval time.Duration, runOnStart bool, fn func()) {
 	log.Debugf("task %s registered with interval %v, runOnStart: %v", name, interval, runOnStart)
 }
 
+// UpsertDynamic 注册或替换一个动态任务；默认防重入，且在调度器启动后可立即开始运行。
+func UpsertDynamic(name string, interval time.Duration, runOnStart bool, fn func()) {
+	if interval <= 0 {
+		Remove(name)
+		return
+	}
+
+	tasksMu.Lock()
+	old, existed := tasks[name]
+	entry := &taskEntry{
+		name:         name,
+		interval:     interval,
+		fn:           fn,
+		runOnStart:   runOnStart,
+		nonReentrant: true,
+		stopCh:       make(chan struct{}),
+		updateCh:     make(chan time.Duration, 1),
+	}
+	tasks[name] = entry
+	shouldStart := started
+	tasksMu.Unlock()
+
+	if existed && old != nil {
+		old.stop()
+	}
+	if shouldStart {
+		go runTask(entry)
+	}
+}
+
+// Remove 停止并移除指定名称的任务。
+func Remove(name string) {
+	tasksMu.Lock()
+	entry, exists := tasks[name]
+	if exists {
+		delete(tasks, name)
+	}
+	tasksMu.Unlock()
+
+	if exists && entry != nil {
+		entry.stop()
+		log.Infof("task %s removed", name)
+	}
+}
+
+// HasTask 返回当前是否已注册指定名称的任务。
+func HasTask(name string) bool {
+	tasksMu.RLock()
+	_, exists := tasks[name]
+	tasksMu.RUnlock()
+	return exists
+}
+
 // Update 更新任务的执行间隔
 // 当 interval 为 0 时，删除任务
 func Update(name string, interval time.Duration) {
@@ -63,7 +148,7 @@ func Update(name string, interval time.Duration) {
 	if interval <= 0 {
 		delete(tasks, name)
 		tasksMu.Unlock()
-		close(entry.stopCh)
+		entry.stop()
 		log.Infof("task %s removed: interval is 0", name)
 		return
 	}
@@ -77,22 +162,47 @@ func Update(name string, interval time.Duration) {
 	}
 }
 
-// RUN 启动所有注册的任务
-func RUN() {
-	tasksMu.RLock()
+// StartBackground 标记调度器已启动并拉起所有当前已注册任务（非阻塞）。
+func StartBackground() {
+	tasksMu.Lock()
+	if started {
+		tasksMu.Unlock()
+		return
+	}
+	started = true
+	entries := make([]*taskEntry, 0, len(tasks))
 	for _, entry := range tasks {
+		entries = append(entries, entry)
+	}
+	tasksMu.Unlock()
+
+	for _, entry := range entries {
 		go runTask(entry)
 	}
-	tasksMu.RUnlock()
+}
+
+// RUN 启动所有注册的任务
+func RUN() {
+	StartBackground()
 
 	// 阻塞主协程
 	select {}
 }
 
+func invokeTask(entry *taskEntry) {
+	if entry.nonReentrant {
+		if !entry.running.CompareAndSwap(false, true) {
+			return
+		}
+		defer entry.running.Store(false)
+	}
+	entry.fn()
+}
+
 func runTask(entry *taskEntry) {
 	// 根据配置决定是否在启动时立即执行
 	if entry.runOnStart {
-		go entry.fn()
+		go invokeTask(entry)
 	}
 
 	entry.ticker = time.NewTicker(entry.interval)
@@ -101,7 +211,7 @@ func runTask(entry *taskEntry) {
 	for {
 		select {
 		case <-entry.ticker.C:
-			go entry.fn()
+			go invokeTask(entry)
 		case newInterval := <-entry.updateCh:
 			entry.ticker.Stop()
 			entry.interval = newInterval

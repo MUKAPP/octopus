@@ -25,6 +25,7 @@ type Options struct {
 	DisableExtensions   bool
 	DisableUIExtensions bool
 	DB                  *gorm.DB
+	TaskScheduler       TaskScheduler
 }
 
 // ActiveExtension 是不可变快照中单个已加载扩展的只读视图。
@@ -155,6 +156,8 @@ type Manager struct {
 	snapshot            atomic.Pointer[Snapshot]
 	compileCache        map[string]*CompiledExtension
 	revision            atomic.Int64
+	scheduler           TaskScheduler
+	scheduledTasks      map[string]string
 }
 
 var (
@@ -187,8 +190,24 @@ func DefaultManager() *Manager {
 	return m
 }
 
-// Close 清理全局引用。
+// Shutdown 停止由扩展管理器注册的全部动态后台任务。
+func (m *Manager) Shutdown() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.clearDynamicTasksLocked()
+}
+
+// Close 停止动态任务并清理全局引用。
 func Close() error {
+	defaultManagerMu.RLock()
+	prev := defaultManager
+	defaultManagerMu.RUnlock()
+	if prev != nil {
+		prev.Shutdown()
+	}
 	SetDefaultManager(nil)
 	return nil
 }
@@ -207,6 +226,8 @@ func NewManager(ctx context.Context, opts Options) (*Manager, error) {
 		audit:               NewAuditStore(opts.DB),
 		responseChain:       conversation.NewResponseChainStore(0, 0),
 		compileCache:        make(map[string]*CompiledExtension),
+		scheduler:           opts.TaskScheduler,
+		scheduledTasks:      make(map[string]string),
 	}
 	if err := m.Reload(ctx); err != nil {
 		return nil, err
@@ -404,6 +425,7 @@ func (m *Manager) Reload(ctx context.Context) error {
 	})
 	next.Bindings = bindings
 	m.snapshot.Store(next)
+	m.syncDynamicTasksLocked(next)
 	return nil
 }
 

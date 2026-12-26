@@ -30,6 +30,7 @@ const (
 var (
 	extensionIDPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
 	extensionVersionPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,63}$`)
+	taskNamePattern         = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	validFailurePolicies    = map[string]struct{}{
 		"fail_closed":    {},
 		"fail_open":      {},
@@ -53,21 +54,46 @@ type ManifestRuntime struct {
 	TimeoutMS  int    `yaml:"timeoutMs,omitempty" json:"timeoutMs,omitempty"`
 }
 
+// ManifestTask 描述扩展申报的动态周期任务。
+type ManifestTask struct {
+	Name            string `yaml:"name" json:"name"`
+	IntervalSeconds int    `yaml:"intervalSeconds" json:"intervalSeconds"`
+	TimeoutMS       int    `yaml:"timeoutMs,omitempty" json:"timeoutMs,omitempty"`
+	RunOnStart      bool   `yaml:"runOnStart,omitempty" json:"runOnStart,omitempty"`
+}
+
+// ManifestProvider 描述扩展申报的具名业务实现提供者。
+type ManifestProvider struct {
+	Point    string `yaml:"point" json:"point"`
+	Function string `yaml:"function" json:"function"`
+	Scope    string `yaml:"scope,omitempty" json:"scope,omitempty"`
+}
+
+// ManifestAction 描述扩展暴露给管理 API 与隔离 UI 的具名动作。
+type ManifestAction struct {
+	Name        string `yaml:"name" json:"name"`
+	Function    string `yaml:"function" json:"function"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+}
+
 // Manifest 表示扩展包清单文件（manifest.yaml / .yml / .json）的完整结构。
 type Manifest struct {
-	APIVersion          string            `yaml:"apiVersion" json:"apiVersion"`
-	Kind                string            `yaml:"kind" json:"kind"`
-	Metadata            ManifestMetadata  `yaml:"metadata" json:"metadata"`
-	Runtime             ManifestRuntime   `yaml:"runtime,omitempty" json:"runtime,omitempty"`
-	Permissions         []Permission      `yaml:"permissions,omitempty" json:"permissions,omitempty"`
-	Hooks               []Hook            `yaml:"hooks,omitempty" json:"hooks,omitempty"`
-	Priority            *int              `yaml:"priority,omitempty" json:"priority,omitempty"`
-	ConfigSchemaVersion string            `yaml:"configSchemaVersion,omitempty" json:"configSchemaVersion,omitempty"`
-	ConfigSchema        map[string]any    `yaml:"configSchema,omitempty" json:"configSchema,omitempty"`
-	Config              map[string]any    `yaml:"config,omitempty" json:"config,omitempty"`
-	FailurePolicy       map[Hook]string   `yaml:"failurePolicy,omitempty" json:"failurePolicy,omitempty"`
-	UI                  map[string]any    `yaml:"ui,omitempty" json:"ui,omitempty"`
-	Locales             map[string]string `yaml:"locales,omitempty" json:"locales,omitempty"`
+	APIVersion          string             `yaml:"apiVersion" json:"apiVersion"`
+	Kind                string             `yaml:"kind" json:"kind"`
+	Metadata            ManifestMetadata   `yaml:"metadata" json:"metadata"`
+	Runtime             ManifestRuntime    `yaml:"runtime,omitempty" json:"runtime,omitempty"`
+	Permissions         []Permission       `yaml:"permissions,omitempty" json:"permissions,omitempty"`
+	Hooks               []Hook             `yaml:"hooks,omitempty" json:"hooks,omitempty"`
+	Tasks               []ManifestTask     `yaml:"tasks,omitempty" json:"tasks,omitempty"`
+	Providers           []ManifestProvider `yaml:"providers,omitempty" json:"providers,omitempty"`
+	Actions             []ManifestAction   `yaml:"actions,omitempty" json:"actions,omitempty"`
+	Priority            *int               `yaml:"priority,omitempty" json:"priority,omitempty"`
+	ConfigSchemaVersion string             `yaml:"configSchemaVersion,omitempty" json:"configSchemaVersion,omitempty"`
+	ConfigSchema        map[string]any     `yaml:"configSchema,omitempty" json:"configSchema,omitempty"`
+	Config              map[string]any     `yaml:"config,omitempty" json:"config,omitempty"`
+	FailurePolicy       map[Hook]string    `yaml:"failurePolicy,omitempty" json:"failurePolicy,omitempty"`
+	UI                  map[string]any     `yaml:"ui,omitempty" json:"ui,omitempty"`
+	Locales             map[string]string  `yaml:"locales,omitempty" json:"locales,omitempty"`
 }
 
 // EffectivePriority 返回扩展优先级，未显式设置时默认为 100。
@@ -166,8 +192,8 @@ func (m *Manifest) Validate() error {
 	rt := m.EffectiveRuntimeType()
 	switch rt {
 	case "javascript":
-		if len(m.Hooks) > 0 && strings.TrimSpace(m.Runtime.Entrypoint) == "" {
-			return errors.New("runtime.entrypoint is required when hooks are declared")
+		if (len(m.Hooks) > 0 || len(m.Tasks) > 0 || len(m.Providers) > 0 || len(m.Actions) > 0) && strings.TrimSpace(m.Runtime.Entrypoint) == "" {
+			return errors.New("runtime.entrypoint is required when hooks, tasks, providers, or actions are declared")
 		}
 		if m.Runtime.Entrypoint != "" {
 			if err := validateRelativeAssetPath(m.Runtime.Entrypoint); err != nil {
@@ -175,8 +201,8 @@ func (m *Manifest) Validate() error {
 			}
 		}
 	case "ui-only":
-		if len(m.Hooks) > 0 {
-			return errors.New("ui-only extension cannot declare server hooks")
+		if len(m.Hooks) > 0 || len(m.Tasks) > 0 || len(m.Providers) > 0 || len(m.Actions) > 0 {
+			return errors.New("ui-only extension cannot declare server hooks, tasks, providers, or actions")
 		}
 	default:
 		return fmt.Errorf("unsupported runtime.type: %q", m.Runtime.Type)
@@ -222,6 +248,59 @@ func (m *Manifest) Validate() error {
 	if m.ConfigSchema != nil && m.Config != nil {
 		if err := ValidateConfig(m.ConfigSchema, m.Config); err != nil {
 			return fmt.Errorf("default config validation failed: %w", err)
+		}
+	}
+
+	if len(m.Tasks) > 0 {
+		if _, ok := seenPerms[PermTaskSchedule]; !ok {
+			return fmt.Errorf("tasks require permission %q", PermTaskSchedule)
+		}
+		if _, ok := seenHooks[HookOnTaskTick]; !ok {
+			return fmt.Errorf("tasks require hook %q", HookOnTaskTick)
+		}
+		seenTasks := make(map[string]struct{}, len(m.Tasks))
+		for _, t := range m.Tasks {
+			if !taskNamePattern.MatchString(t.Name) {
+				return fmt.Errorf("invalid task name: %q", t.Name)
+			}
+			if _, dup := seenTasks[t.Name]; dup {
+				return fmt.Errorf("duplicate task name: %q", t.Name)
+			}
+			seenTasks[t.Name] = struct{}{}
+			if t.IntervalSeconds < 1 || t.IntervalSeconds > 86400 {
+				return fmt.Errorf("task %q intervalSeconds must be between 1 and 86400", t.Name)
+			}
+			if t.TimeoutMS < 0 || t.TimeoutMS > MaxTimeoutMS {
+				return fmt.Errorf("task %q timeoutMs %d exceeds host limit %d", t.Name, t.TimeoutMS, MaxTimeoutMS)
+			}
+		}
+	}
+
+	seenProviders := make(map[string]struct{}, len(m.Providers))
+	for _, p := range m.Providers {
+		if _, ok := allKnownProviderPoints[p.Point]; !ok {
+			return fmt.Errorf("unknown provider point: %q", p.Point)
+		}
+		if _, dup := seenProviders[p.Point]; dup {
+			return fmt.Errorf("duplicate provider point: %q", p.Point)
+		}
+		seenProviders[p.Point] = struct{}{}
+		if strings.TrimSpace(p.Function) == "" {
+			return fmt.Errorf("provider %q requires non-empty function name", p.Point)
+		}
+	}
+
+	seenActions := make(map[string]struct{}, len(m.Actions))
+	for _, a := range m.Actions {
+		if !taskNamePattern.MatchString(a.Name) {
+			return fmt.Errorf("invalid action name: %q", a.Name)
+		}
+		if _, dup := seenActions[a.Name]; dup {
+			return fmt.Errorf("duplicate action name: %q", a.Name)
+		}
+		seenActions[a.Name] = struct{}{}
+		if strings.TrimSpace(a.Function) == "" {
+			return fmt.Errorf("action %q requires non-empty function name", a.Name)
 		}
 	}
 	return nil

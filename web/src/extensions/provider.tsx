@@ -12,6 +12,7 @@ import { useExtensionRevision } from './use-revision';
 import { createExtensionSDKContext, ensureGlobalExtensionHost } from './sdk';
 import { exitSafeUIMode, isSafeUIMode } from './safe-mode';
 import { UITargetInspector } from './inspector';
+import { IsolatedExtensionFrame } from './isolated-frame';
 
 function ContextMenuPortal() {
     useExtensionRevision();
@@ -118,6 +119,42 @@ export function ExtensionHostProvider({
 
                 for (const item of manifest.extensions) {
                     if (cancelled) break;
+                    if (item.trust_mode === 'isolated' && item.client_entry_url) {
+                        if (item.sdk_major_version !== 1 || (item.client && item.client.apiVersion !== 1)) {
+                            extensionRegistry.setPluginInfo({
+                                id: item.id,
+                                name: item.name,
+                                version: item.version,
+                                digest: item.asset_digest,
+                                trustMode: item.trust_mode,
+                                status: 'failed',
+                                error: 'Incompatible SDK version',
+                            });
+                            continue;
+                        }
+                        const staging = extensionRegistry.createStaging(item.id, item.version);
+                        const pageItem = item;
+                        const IsolatedPageComponent = function IsolatedPageView() {
+                            return <IsolatedExtensionFrame item={pageItem} />;
+                        };
+                        staging.pages.push({
+                            id: item.id,
+                            extensionId: item.id,
+                            extensionVersion: item.version,
+                            label: item.name || item.id,
+                            component: IsolatedPageComponent,
+                        });
+                        extensionRegistry.commitStaging(staging);
+                        extensionRegistry.setPluginInfo({
+                            id: item.id,
+                            name: item.name,
+                            version: item.version,
+                            digest: item.asset_digest,
+                            trustMode: item.trust_mode,
+                            status: 'active',
+                        });
+                        continue;
+                    }
                     if (item.trust_mode !== 'trusted-page' || !item.client_entry_url) {
                         extensionRegistry.setPluginInfo({
                             id: item.id,

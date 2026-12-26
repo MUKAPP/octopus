@@ -702,6 +702,225 @@ func (m *Manager) RunNotificationHook(ctx context.Context, snap *Snapshot, hook 
 	}
 }
 
+// RunOnOutboundResponse 在采集原始用量、响应 ID 与模型事实后执行受保护的非流响应变换（默认 fail-open）。
+func (m *Manager) RunOnOutboundResponse(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput, body []byte, isJSON bool) *Verdict {
+	verdict := &Verdict{Action: ActionPass, Body: body}
+	if m == nil || snap == nil || !snap.HasHook(HookOnOutboundResponse) {
+		return verdict
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchBindings(scope)
+	if len(bindings) == 0 {
+		return verdict
+	}
+	currentBody := body
+	var mutatedPaths []string
+	opts := PatchOptions{
+		ProtectedPaths: []string{"/usage", "/model", "/id", "/error"},
+		RejectRootOp:   true,
+	}
+
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnOutboundResponse] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		inCopy := *in
+		inCopy.ResponseBody = currentBody
+		inCopy.ResponseIsJSON = isJSON
+		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnOutboundResponse, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
+		if err != nil {
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			continue
+		}
+		if dec == nil || dec.Action == ActionPass || b.Record.Mode == "observe" {
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, decAction(dec), decReason(dec), "", "", decAudit(dec), dur)
+			continue
+		}
+		if dec.Action == ActionRewriteResp {
+			if !isJSON {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "non_json_response", "non_json_response", "", dec.Audit, dur)
+				continue
+			}
+			if hasPathConflict(mutatedPaths, dec.Patch) {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
+				continue
+			}
+			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, opts)
+			if err != nil {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+				continue
+			}
+			currentBody = nextBody
+			mutatedPaths = append(mutatedPaths, paths...)
+			verdict.Body = currentBody
+			verdict.BodyModified = true
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, dec.Action, dec.Reason, "", "", dec.Audit, dur)
+		}
+	}
+	return verdict
+}
+
+// RunOnStreamEvent 在采集原始流用量、模型与错误后逐事件执行受保护变换；终态帧只读审计、禁止改写。
+func (m *Manager) RunOnStreamEvent(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput, eventType string, data []byte, isTerminal bool, index int) *Verdict {
+	verdict := &Verdict{Action: ActionPass, Body: data}
+	if m == nil || snap == nil || !snap.HasHook(HookOnStreamEvent) {
+		return verdict
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchBindings(scope)
+	if len(bindings) == 0 {
+		return verdict
+	}
+	currentData := data
+	var mutatedPaths []string
+	opts := PatchOptions{
+		ProtectedPaths: []string{"/usage", "/error", "/type", "/response/usage", "/response/id", "/response/status"},
+		RejectRootOp:   true,
+	}
+
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnStreamEvent] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		inCopy := *in
+		inCopy.StreamEventType = eventType
+		inCopy.StreamEventData = currentData
+		inCopy.StreamEventIsTerminal = isTerminal
+		inCopy.StreamEventIndex = index
+		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnStreamEvent, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
+		if err != nil {
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			continue
+		}
+		if dec == nil || dec.Action == ActionPass || b.Record.Mode == "observe" {
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, decAction(dec), decReason(dec), "", "", decAudit(dec), dur)
+			continue
+		}
+		if dec.Action == ActionRewriteEvent {
+			if isTerminal {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "terminal_event_protected", "terminal_event_protected", "", dec.Audit, dur)
+				continue
+			}
+			if len(currentData) == 0 || currentData[0] != '{' {
+				trimmed := strings.TrimSpace(string(currentData))
+				if !strings.HasPrefix(trimmed, "{") {
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "non_json_event", "non_json_event", "", dec.Audit, dur)
+					continue
+				}
+			}
+			if hasPathConflict(mutatedPaths, dec.Patch) {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
+				continue
+			}
+			nextData, paths, err := ApplyJSONPatch(currentData, dec.Patch, opts)
+			if err != nil {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+				continue
+			}
+			currentData = nextData
+			mutatedPaths = append(mutatedPaths, paths...)
+			verdict.Body = currentData
+			verdict.BodyModified = true
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, dec.Action, dec.Reason, "", "", dec.Audit, dur)
+		}
+	}
+	return verdict
+}
+
+// RunOnError 在尝试失败后向扩展征询错误映射或重试建议（默认 fail-open；已提交响应后不再覆盖输出）。
+func (m *Manager) RunOnError(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput) *Verdict {
+	verdict := &Verdict{Action: ActionPass}
+	if m == nil || snap == nil || !snap.HasHook(HookOnError) {
+		return verdict
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchBindings(scope)
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnError] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnError, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
+		if err != nil {
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnError, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			continue
+		}
+		m.recordAudit(ctx, reqID, b, in.Route, HookOnError, decAction(dec), decReason(dec), "", "", decAudit(dec), dur)
+		if dec == nil || b.Record.Mode == "observe" || dec.Action == ActionPass {
+			continue
+		}
+		if dec.Action == ActionRejectRequest || dec.Action == ActionStop {
+			if in.ErrorInfo != nil && in.ErrorInfo.ResponseCommitted {
+				continue
+			}
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, "", dec.Audit)
+			return verdict
+		}
+		if dec.Action == ActionRetry {
+			verdict.Action = ActionRetry
+			verdict.Reason = dec.Reason
+			verdict.ExtensionID = b.Record.ExtensionID
+			if b.Extension != nil {
+				verdict.ExtensionVersion = b.Extension.Record.Version
+			}
+			verdict.BindingID = b.Record.ID
+			verdict.Mode = b.Record.Mode
+			verdict.Fields = dec.Audit
+		}
+	}
+	return verdict
+}
+
+// ErrExtensionActionNotFound 表示扩展不存在或未声明指定动作。
+var ErrExtensionActionNotFound = fmt.Errorf("extension action not found")
+
+// InvokeAction 通过固定管理路由分发已授权且启用的插件动作函数。
+func (m *Manager) InvokeAction(ctx context.Context, extID, actionName string, payload map[string]any) (any, error) {
+	if m == nil {
+		return nil, fmt.Errorf("extension manager not initialized")
+	}
+	snap := m.Snapshot()
+	if snap == nil || snap.DisableExtensions {
+		return nil, fmt.Errorf("extensions are disabled")
+	}
+	ae := snap.Extensions[extID]
+	if ae == nil || !ae.Available || ae.Compiled == nil {
+		return nil, fmt.Errorf("%w: %s/%s", ErrExtensionActionNotFound, extID, actionName)
+	}
+	fnName, ok := ae.Compiled.DeclaredActions[actionName]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s/%s", ErrExtensionActionNotFound, extID, actionName)
+	}
+	cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, nil)
+	input := map[string]any{
+		"action":  actionName,
+		"payload": DeepCopyMap(payload),
+		"config":  DeepCopyMap(cfg),
+	}
+	res, dur, err := ExecuteNamedFunction(ctx, ae.Compiled, "actions", fnName, input, ae.GrantedPermissions, m.buildCallbacks(ae, &HookContextInput{}))
+	if err != nil {
+		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("action:"+actionName), ActionPass, "action_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+		return nil, err
+	}
+	m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("action:"+actionName), ActionPass, "action_ok", "", "", nil, dur)
+	return res, nil
+}
+
+func decAction(d *Decision) DecisionAction {
+	if d == nil || d.Action == "" {
+		return ActionPass
+	}
+	return d.Action
+}
+
 func hasPathConflict(mutated []string, ops []JSONPatchOp) bool {
 	if len(mutated) == 0 {
 		return false

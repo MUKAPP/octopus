@@ -25,6 +25,7 @@ func init() {
 		AddRoute(router.NewRoute("/bindings", http.MethodGet).Handle(listExtensionBindings)).
 		AddRoute(router.NewRoute("/audits", http.MethodGet).Handle(listExtensionAudits)).
 		AddRoute(router.NewRoute("/quota", http.MethodGet).Handle(listExtensionQuotas)).
+		AddRoute(router.NewRoute("/providers", http.MethodGet).Handle(listExtensionProviders)).
 		AddRoute(router.NewRoute("/ui/manifest", http.MethodGet).Handle(getExtensionUIManifest)).
 		AddRoute(router.NewRoute("/ui/grants", http.MethodGet).Handle(listExtensionUIGrants)).
 		AddRoute(router.NewRoute("/ui/assets/:id/:digest/*filepath", http.MethodGet).Handle(getExtensionUIAsset)).
@@ -43,6 +44,7 @@ func init() {
 		AddRoute(router.NewRoute("/:id/rollback", http.MethodPost).Handle(rollbackExtension)).
 		AddRoute(router.NewRoute("/:id/ui/grant", http.MethodPost).Handle(approveExtensionUIGrant)).
 		AddRoute(router.NewRoute("/:id/ui/revoke", http.MethodPost).Handle(revokeExtensionUIGrant)).
+		AddRoute(router.NewRoute("/:id/actions/:action", http.MethodPost).Handle(invokeExtensionAction)).
 		AddRoute(router.NewRoute("/bindings", http.MethodPost).Handle(createExtensionBinding)).
 		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodPut).Handle(updateExtensionBinding))
 }
@@ -494,6 +496,38 @@ func revokeExtensionUIGrant(c *gin.Context) {
 	resp.Success(c, grant)
 }
 
+func listExtensionProviders(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	resp.Success(c, mgr.ListProviders())
+}
+
+func invokeExtensionAction(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var payload map[string]any
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&payload); err != nil {
+			resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+			return
+		}
+	}
+	res, err := mgr.InvokeAction(c.Request.Context(), c.Param("id"), c.Param("action"), payload)
+	if err != nil {
+		if errors.Is(err, extension.ErrExtensionActionNotFound) {
+			resp.Error(c, http.StatusNotFound, err.Error())
+			return
+		}
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, res)
+}
+
 func getExtensionUIAsset(c *gin.Context) {
 	mgr := requireExtensionManager(c)
 	if mgr == nil {
@@ -510,6 +544,9 @@ func getExtensionUIAsset(c *gin.Context) {
 		return
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
+	if strings.HasPrefix(strings.ToLower(contentType), "text/html") {
+		c.Header("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'")
+	}
 	c.Header("Cache-Control", "public, max-age=31536000, immutable")
 	c.Data(http.StatusOK, contentType, data)
 }

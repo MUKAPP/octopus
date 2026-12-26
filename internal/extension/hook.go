@@ -48,8 +48,12 @@ var supportedHooks = map[Hook]struct{}{
 	HookBeforeOutboundTransform: {},
 	HookOnOutboundRequest:       {},
 	HookBeforeDispatch:          {},
+	HookOnOutboundResponse:      {},
+	HookOnStreamEvent:           {},
+	HookOnError:                 {},
 	HookOnAttemptFinished:       {},
 	HookOnRequestFinished:       {},
+	HookOnTaskTick:              {},
 }
 
 var failClosedDefaultHooks = map[Hook]struct{}{
@@ -102,7 +106,13 @@ func IsActionAllowedForHook(h Hook, action DecisionAction) bool {
 	case HookBeforeDispatch:
 		// beforeDispatch 只能对冻结后的最终请求做只读裁决，禁止任何改写动作。
 		return action == ActionPass || action == ActionSkipCandidate || action == ActionDeferCandidate || action == ActionReserveQuota || action == ActionRejectRequest || action == ActionStop
-	case HookOnAttemptFinished, HookOnRequestFinished:
+	case HookOnOutboundResponse:
+		return action == ActionPass || action == ActionRewriteResp
+	case HookOnStreamEvent:
+		return action == ActionPass || action == ActionRewriteEvent
+	case HookOnError:
+		return action == ActionPass || action == ActionRetry || action == ActionRejectRequest || action == ActionStop
+	case HookOnAttemptFinished, HookOnRequestFinished, HookOnTaskTick:
 		return action == ActionPass
 	default:
 		return false

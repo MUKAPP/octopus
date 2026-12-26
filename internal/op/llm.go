@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
 	"gorm.io/gorm"
@@ -29,6 +30,26 @@ func LLMList(ctx context.Context) ([]model.LLMInfo, error) {
 		})
 	}
 	return models, nil
+}
+
+// LLMQuotePrice 查询模型报价；若启用了 model.price_quote 扩展提供者，则返回通过契约校验后的覆盖报价。
+func LLMQuotePrice(ctx context.Context, modelName string) (model.LLMPrice, bool, error) {
+	normalized := normalizeLLMName(modelName)
+	defaultPrice, found := llmModelCache.Get(normalized)
+	if mgr := extension.DefaultManager(); mgr != nil {
+		res, err := mgr.InvokeModelPriceQuote(ctx, extension.ModelPriceQuoteInput{
+			ModelName:    normalized,
+			DefaultFound: found,
+			DefaultPrice: defaultPrice,
+		})
+		if err != nil {
+			return defaultPrice, found, err
+		}
+		if res != nil && res.Found {
+			return res.Price, true, nil
+		}
+	}
+	return defaultPrice, found, nil
 }
 
 func LLMUpdate(llmInfo model.LLMInfo, ctx context.Context) error {

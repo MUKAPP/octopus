@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
 	"github.com/bestruirui/octopus/internal/utils/log"
@@ -33,6 +34,47 @@ func ChannelList(ctx context.Context) ([]model.Channel, error) {
 	return channels, nil
 }
 
+func countChannelModels(autoModels, customModels string) int {
+	seen := make(map[string]struct{})
+	for _, raw := range []string{autoModels, customModels} {
+		for _, part := range strings.Split(raw, ",") {
+			if name := strings.TrimSpace(part); name != "" {
+				seen[name] = struct{}{}
+			}
+		}
+	}
+	return len(seen)
+}
+
+func validateChannelWithProvider(ctx context.Context, ch *model.Channel) error {
+	mgr := extension.DefaultManager()
+	if mgr == nil || ch == nil {
+		return nil
+	}
+	res, err := mgr.InvokeChannelValidate(ctx, extension.ChannelValidateInput{
+		Name:           ch.Name,
+		Type:           string(ch.Type),
+		Priority:       ch.Priority,
+		RateMultiplier: ch.RateMultiplier,
+		BaseURLCount:   len(ch.BaseUrls),
+		ModelCount:     countChannelModels(ch.Model, ch.CustomModel),
+		KeyCount:       len(ch.Keys),
+		AutoSync:       ch.AutoSync,
+		Proxy:          ch.Proxy,
+	})
+	if err != nil {
+		return err
+	}
+	if res != nil && !res.Valid {
+		msg := strings.TrimSpace(res.Message)
+		if msg == "" {
+			msg = "channel rejected by extension validator"
+		}
+		return fmt.Errorf("%s", msg)
+	}
+	return nil
+}
+
 func ChannelCreate(channel *model.Channel, ctx context.Context) error {
 	if channel.Priority < 0 {
 		return fmt.Errorf("优先级不能小于 0")
@@ -42,6 +84,9 @@ func ChannelCreate(channel *model.Channel, ctx context.Context) error {
 	}
 	if channel.RateMultiplier == 0 {
 		channel.RateMultiplier = 1
+	}
+	if err := validateChannelWithProvider(ctx, channel); err != nil {
+		return err
 	}
 	tx := db.GetDB().WithContext(ctx).Begin()
 	if tx.Error != nil {
@@ -260,6 +305,49 @@ func ChannelUpdate(req *model.ChannelUpdateRequest, ctx context.Context) (*model
 	if req.MatchRegex != nil {
 		selectFields = append(selectFields, "match_regex")
 		updates.MatchRegex = req.MatchRegex
+	}
+
+	if len(selectFields) > 0 || len(req.KeysToAdd) > 0 || len(req.KeysToDelete) > 0 {
+		candidate := oldChannel
+		if req.Name != nil {
+			candidate.Name = updates.Name
+		}
+		if req.Type != nil {
+			candidate.Type = updates.Type
+		}
+		if req.Enabled != nil {
+			candidate.Enabled = updates.Enabled
+		}
+		if req.BaseUrls != nil {
+			candidate.BaseUrls = updates.BaseUrls
+		}
+		if req.Model != nil || req.CustomModel != nil {
+			candidate.Model = updates.Model
+			if req.CustomModel != nil {
+				candidate.CustomModel = updates.CustomModel
+			}
+		}
+		if req.Proxy != nil {
+			candidate.Proxy = updates.Proxy
+		}
+		if req.AutoSync != nil {
+			candidate.AutoSync = updates.AutoSync
+		}
+		if req.RateMultiplier != nil {
+			candidate.RateMultiplier = updates.RateMultiplier
+		}
+		if req.Priority != nil {
+			candidate.Priority = updates.Priority
+		}
+		keyCount := len(oldChannel.Keys) - len(req.KeysToDelete) + len(req.KeysToAdd)
+		if keyCount < 0 {
+			keyCount = 0
+		}
+		candidate.Keys = make([]model.ChannelKey, keyCount)
+		if err := validateChannelWithProvider(ctx, &candidate); err != nil {
+			tx.Rollback()
+			return nil, err
+		}
 	}
 
 	// 只有当有字段需要更新时才执行 UPDATE

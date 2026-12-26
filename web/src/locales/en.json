@@ -1231,6 +1231,7 @@
             "dangerousBadge": "High risk",
             "uiGrantTitle": "UI Execution Grant",
             "uiGrantWarning": "trusted-page extensions run in the same origin as the admin console and have full DOM/session access. Grant only to packages you trust.",
+            "uiGrantIsolatedHint": "isolated extensions run inside a sandboxed iframe without same-origin cookies or admin DOM access.",
             "uiSurface": "UI surface",
             "uiApprove": "Approve UI",
             "uiRevoke": "Revoke UI",
@@ -1331,6 +1332,14 @@
             "reserved": "Reserved",
             "completed": "Completed",
             "status": "Status"
+        },
+        "providers": {
+            "title": "Business Providers",
+            "subtitle": "Built-in implementations stay active unless overridden by an enabled extension.",
+            "point": "Extension point",
+            "default": "Built-in default",
+            "active": "Active provider",
+            "builtinActive": "Built-in"
         }
     }
 }

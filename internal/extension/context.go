@@ -39,34 +39,60 @@ type AttemptSummary struct {
 	ErrorCode          string `json:"errorCode,omitempty"`
 }
 
+// ErrorSummary 描述 onError 阶段可见的脱敏错误摘要。
+type ErrorSummary struct {
+	StatusCode        int    `json:"statusCode,omitempty"`
+	Message           string `json:"message,omitempty"`
+	ErrorType         string `json:"type,omitempty"`
+	Retryable         bool   `json:"retryable"`
+	ResponseCommitted bool   `json:"responseCommitted"`
+}
+
+// TaskTickInfo 描述 onTaskTick 触发时的任务元信息。
+type TaskTickInfo struct {
+	Name            string `json:"name"`
+	ScheduledAt     string `json:"scheduledAt"`
+	IntervalSeconds int    `json:"intervalSeconds"`
+}
+
 // HookContextInput 承载宿主构造的完整阶段上下文，再由 ProjectContext 按权限严格裁剪。
 type HookContextInput struct {
-	RequestID           string
-	APIKeyID            int
-	ClientProtocol      string
-	RequestModel        string
-	OriginalModel       string
-	RequestType         string
-	Stream              bool
-	Deadline            time.Time
-	SessionIDAvailable  bool
-	SessionTrusted      bool
-	SessionSource       string
-	SessionRef          string
-	InboundHeaders      http.Header
-	RawInboundBody      []byte
-	NormalizedBody      []byte
-	InboundConversation map[string]any
-	Route               *RouteInfo
-	Candidates          []CandidateSummary
-	OutboundProtocol    string
-	OutboundHeaders     http.Header
-	OutboundBody        []byte
-	OutboundIsJSON      bool
-	OutboundConv        map[string]any
-	AttemptResult       *AttemptSummary
-	RequestSuccess      *bool
-	RequestDurationMS   int64
+	RequestID             string
+	APIKeyID              int
+	ClientProtocol        string
+	RequestModel          string
+	OriginalModel         string
+	RequestType           string
+	Stream                bool
+	Deadline              time.Time
+	SessionIDAvailable    bool
+	SessionTrusted        bool
+	SessionSource         string
+	SessionRef            string
+	InboundHeaders        http.Header
+	RawInboundBody        []byte
+	NormalizedBody        []byte
+	InboundConversation   map[string]any
+	Route                 *RouteInfo
+	Candidates            []CandidateSummary
+	OutboundProtocol      string
+	OutboundHeaders       http.Header
+	OutboundBody          []byte
+	OutboundIsJSON        bool
+	OutboundConv          map[string]any
+	ResponseStatusCode    int
+	ResponseHeaders       http.Header
+	ResponseBody          []byte
+	ResponseIsJSON        bool
+	StreamEventType       string
+	StreamEventData       []byte
+	StreamEventIsTerminal bool
+	StreamEventIndex      int
+	ErrorInfo             *ErrorSummary
+	TaskInfo              *TaskTickInfo
+	AttemptResult         *AttemptSummary
+	RequestSuccess        *bool
+	RequestDurationMS     int64
 }
 
 // RedactHeaders 返回过滤敏感头后的只读 Header 副本。
@@ -235,6 +261,67 @@ func ProjectContext(in *HookContextInput, granted PermissionSet, cfg map[string]
 			}
 		}
 		ctxMap["outbound"] = outbound
+	}
+
+	if in.ResponseStatusCode > 0 || len(in.ResponseBody) > 0 {
+		respMap := map[string]any{
+			"statusCode": in.ResponseStatusCode,
+			"isJson":     in.ResponseIsJSON,
+		}
+		if granted.Has(PermResponseRead) {
+			if in.ResponseHeaders != nil {
+				respMap["headers"] = RedactHeaders(in.ResponseHeaders)
+			}
+			if in.ResponseIsJSON && len(in.ResponseBody) > 0 {
+				if doc, ok, reason := decodeBodyForContext(in.ResponseBody); ok {
+					respMap["body"] = doc
+					respMap["bodyAvailable"] = true
+				} else {
+					respMap["bodyAvailable"] = false
+					respMap["bodyUnavailableReason"] = reason
+				}
+			} else if !in.ResponseIsJSON {
+				respMap["bodyAvailable"] = false
+				respMap["bodyUnavailableReason"] = "non_json"
+			}
+		}
+		ctxMap["response"] = respMap
+	}
+
+	if in.StreamEventType != "" || len(in.StreamEventData) > 0 {
+		evMap := map[string]any{
+			"type":       in.StreamEventType,
+			"index":      in.StreamEventIndex,
+			"isTerminal": in.StreamEventIsTerminal,
+		}
+		if granted.Has(PermStreamRead) && len(in.StreamEventData) > 0 {
+			if doc, ok, reason := decodeBodyForContext(in.StreamEventData); ok {
+				evMap["data"] = doc
+				evMap["dataAvailable"] = true
+			} else {
+				evMap["dataAvailable"] = false
+				evMap["dataUnavailableReason"] = reason
+			}
+		}
+		ctxMap["streamEvent"] = evMap
+	}
+
+	if in.ErrorInfo != nil {
+		ctxMap["error"] = map[string]any{
+			"statusCode":        in.ErrorInfo.StatusCode,
+			"message":           in.ErrorInfo.Message,
+			"type":              in.ErrorInfo.ErrorType,
+			"retryable":         in.ErrorInfo.Retryable,
+			"responseCommitted": in.ErrorInfo.ResponseCommitted,
+		}
+	}
+
+	if in.TaskInfo != nil {
+		ctxMap["task"] = map[string]any{
+			"name":            in.TaskInfo.Name,
+			"scheduledAt":     in.TaskInfo.ScheduledAt,
+			"intervalSeconds": in.TaskInfo.IntervalSeconds,
+		}
 	}
 
 	if in.AttemptResult != nil {

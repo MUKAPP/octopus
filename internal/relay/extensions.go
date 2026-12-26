@@ -766,3 +766,87 @@ func runInboundParsedExtension(c *gin.Context, inboundType llm.APIFormat, intern
 	}
 	return internalRequest, nil, nil
 }
+
+func (ra *relayAttempt) extensionScope() extension.BindingScope {
+	return extension.BindingScope{
+		ChannelID: ra.channel.ID,
+		GroupID:   ra.group.ID,
+		ModelName: ra.metrics.RequestModel,
+		APIKeyID:  ra.metrics.APIKeyID,
+	}
+}
+
+func (ra *relayAttempt) buildAttemptHookInput() *extension.HookContextInput {
+	return ra.buildCandidateExtensionInput(
+		dbmodel.GroupItem{ChannelID: ra.channel.ID, ModelName: ra.effectiveRequest().Model},
+		ra.channel,
+		ra.usedKey,
+		ra.attemptIndex+1,
+	)
+}
+
+func (ra *relayAttempt) runOnOutboundResponseExtension(ctx context.Context, response *httpclient.Response) (*httpclient.Response, bool) {
+	if response == nil || !ra.hasExtensionWork() || !ra.extSnapshot.HasHook(extension.HookOnOutboundResponse) {
+		return response, false
+	}
+	contentType := ""
+	if response.Headers != nil {
+		contentType = response.Headers.Get("Content-Type")
+	}
+	isJSON := isJSONContentType(contentType)
+	in := ra.buildAttemptHookInput()
+	in.ResponseStatusCode = response.StatusCode
+	in.ResponseHeaders = response.Headers
+	in.ResponseBody = response.Body
+	in.ResponseIsJSON = isJSON
+	v := ra.extManager.RunOnOutboundResponse(ctx, ra.extSnapshot, ra.extensionScope(), in, response.Body, isJSON)
+	if !v.BodyModified {
+		return response, false
+	}
+	cloned := *response
+	cloned.Body = v.Body
+	if cloned.Headers != nil {
+		cloned.Headers = cloned.Headers.Clone()
+		cloned.Headers.Del("Content-Length")
+	}
+	return &cloned, true
+}
+
+func (ra *relayAttempt) runOnStreamEventExtension(ctx context.Context, event *httpclient.StreamEvent, index int, isTerminal bool) (*httpclient.StreamEvent, bool) {
+	if event == nil || !ra.hasExtensionWork() || !ra.extSnapshot.HasHook(extension.HookOnStreamEvent) {
+		return event, false
+	}
+	in := ra.buildAttemptHookInput()
+	v := ra.extManager.RunOnStreamEvent(ctx, ra.extSnapshot, ra.extensionScope(), in, event.Type, event.Data, isTerminal, index)
+	if !v.BodyModified || isTerminal {
+		return event, false
+	}
+	cloned := *event
+	cloned.Data = v.Body
+	return &cloned, true
+}
+
+func (ra *relayAttempt) runOnErrorExtension(ctx context.Context, statusCode int, fwdErr error, responseCommitted bool) *extension.Verdict {
+	if fwdErr == nil || !ra.hasExtensionWork() || !ra.extSnapshot.HasHook(extension.HookOnError) {
+		return nil
+	}
+	in := ra.buildAttemptHookInput()
+	errType := "upstream_error"
+	if source := relayErrorSource(fwdErr); source != nil {
+		detail := relayClientErrorDetail(source)
+		if detail.Type != "" {
+			errType = detail.Type
+		}
+		if statusCode == 0 {
+			statusCode = source.statusCode
+		}
+	}
+	in.ErrorInfo = &extension.ErrorSummary{
+		StatusCode:        statusCode,
+		Message:           compactRelayMessage(fwdErr.Error()),
+		ErrorType:         errType,
+		Retryable:         !responseCommitted,
+		ResponseCommitted: responseCommitted,
+	}
+	return ra.extManager.RunOnError(ctx, ra.extSnapshot, ra.extensionScope(), in)
+}

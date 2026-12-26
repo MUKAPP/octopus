@@ -122,6 +122,28 @@ func ValidateDecision(hook Hook, d *Decision, granted PermissionSet) error {
 		if len(d.HeadersPatch) == 0 {
 			return fmt.Errorf("rewrite_headers requires non-empty headersPatch")
 		}
+	case ActionRewriteResp:
+		if !granted.Has(PermResponseWrite) {
+			return fmt.Errorf("missing permission %q for action %q", PermResponseWrite, d.Action)
+		}
+		if len(d.Patch) == 0 {
+			return fmt.Errorf("rewrite_response requires non-empty patch")
+		}
+		if len(d.Patch) > MaxPatchOps {
+			return fmt.Errorf("patch op count %d exceeds limit %d", len(d.Patch), MaxPatchOps)
+		}
+	case ActionRewriteEvent:
+		if !granted.Has(PermStreamWrite) {
+			return fmt.Errorf("missing permission %q for action %q", PermStreamWrite, d.Action)
+		}
+		if len(d.Patch) == 0 {
+			return fmt.Errorf("rewrite_event requires non-empty patch")
+		}
+		if len(d.Patch) > MaxPatchOps {
+			return fmt.Errorf("patch op count %d exceeds limit %d", len(d.Patch), MaxPatchOps)
+		}
+	case ActionRetry:
+		// 仅表达重试建议；实际是否重试由宿主根据写入状态与预算裁决。
 	}
 
 	d.Audit = SanitizeAuditFields(d.Audit)

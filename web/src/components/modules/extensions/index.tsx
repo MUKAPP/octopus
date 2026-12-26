@@ -29,6 +29,7 @@ import {
     useExtensionBindings,
     useExtensionDetail,
     useExtensionList,
+    useExtensionProviders,
     useExtensionQuotas,
     useExtensionUIGrants,
     useInstallExtension,
@@ -363,6 +364,11 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                     {uiTrust === 'trusted-page' && (
                         <p className="text-xs text-amber-700 dark:text-amber-300">
                             {t('installed.uiGrantWarning')}
+                        </p>
+                    )}
+                    {uiTrust === 'isolated' && (
+                        <p className="text-xs text-muted-foreground">
+                            {t('installed.uiGrantIsolatedHint')}
                         </p>
                     )}
                 </div>
@@ -1011,12 +1017,14 @@ export function Extensions() {
     useExtensionRevision();
 
     const listQuery = useExtensionList();
+    const providersQuery = useExtensionProviders();
     const scanMutation = useScanExtensions();
     const auditsQuery = useExtensionAudits();
     const quotasQuery = useExtensionQuotas();
     const [activeTab, setActiveTab] = useState('installed');
 
     const items = listQuery.data?.items ?? [];
+    const providers = providersQuery.data ?? [];
     const scanned = scanMutation.data;
     const inspectorActive = extensionRegistry.isInspectorActive();
 
@@ -1079,6 +1087,44 @@ export function Extensions() {
 
                 <TabsContents className="mt-2">
                     <TabsContent value="installed" className="space-y-4">
+                        {providers.length > 0 && (
+                            <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                                <div className="space-y-0.5">
+                                    <h3 className="text-sm font-semibold">{t('providers.title')}</h3>
+                                    <p className="text-xs text-muted-foreground">{t('providers.subtitle')}</p>
+                                </div>
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>{t('providers.point')}</TableHead>
+                                            <TableHead>{t('providers.default')}</TableHead>
+                                            <TableHead>{t('providers.active')}</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {providers.map((p) => (
+                                            <TableRow key={p.point}>
+                                                <TableCell className="font-mono text-xs">{p.point}</TableCell>
+                                                <TableCell className="font-mono text-xs text-muted-foreground">
+                                                    {p.default_provider}
+                                                </TableCell>
+                                                <TableCell className="text-xs">
+                                                    {p.overridden ? (
+                                                        <Badge variant="secondary" className="font-mono text-[10px]">
+                                                            {p.active_extension_id}@{p.active_extension_version}
+                                                        </Badge>
+                                                    ) : (
+                                                        <Badge variant="outline" className="text-[10px]">
+                                                            {t('providers.builtinActive')}
+                                                        </Badge>
+                                                    )}
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </section>
+                        )}
                         {items.length === 0 ? (
                             <div className="rounded-3xl border border-dashed border-border bg-card/50 p-10 text-center text-sm text-muted-foreground">
                                 {t('installed.empty')}

@@ -1231,6 +1231,7 @@
             "dangerousBadge": "高风险",
             "uiGrantTitle": "界面执行授权",
             "uiGrantWarning": "trusted-page 扩展与管理端同源运行，具备完整的 DOM 与会话访问能力，请仅向可信包授权。",
+            "uiGrantIsolatedHint": "isolated 扩展在无同源权限的沙箱 iframe 中运行，无法读取管理端凭据或 DOM。",
             "uiSurface": "界面范围",
             "uiApprove": "批准界面",
             "uiRevoke": "撤销界面",
@@ -1331,6 +1332,14 @@
             "reserved": "预占",
             "completed": "已完成",
             "status": "状态"
+        },
+        "providers": {
+            "title": "业务提供者",
+            "subtitle": "未启用覆盖扩展时保持内置默认实现，停用后自动回退。",
+            "point": "扩展点",
+            "default": "内置默认",
+            "active": "当前生效",
+            "builtinActive": "内置实现"
         }
     }
 }

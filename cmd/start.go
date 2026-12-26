@@ -62,6 +62,7 @@ var startCmd = &cobra.Command{
 			DisableExtensions:   disableExtensions,
 			DisableUIExtensions: disableUIExtensions,
 			DB:                  db.GetDB(),
+			TaskScheduler:       task.DefaultScheduler(),
 		})
 		if err != nil {
 			log.Errorf("extension manager init error: %v", err)

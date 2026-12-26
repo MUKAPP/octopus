@@ -1,0 +1,270 @@
+package extension
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/bestruirui/octopus/internal/model"
+)
+
+const (
+	ProviderChannelValidate = "channel.validate"
+	ProviderModelPriceQuote = "model.price_quote"
+)
+
+var allKnownProviderPoints = map[string]string{
+	ProviderChannelValidate: "builtin:channel.validate",
+	ProviderModelPriceQuote: "builtin:model.price_quote",
+}
+
+// ProviderInfo 描述一个业务扩展点的默认实现与当前覆盖状态。
+type ProviderInfo struct {
+	Point                  string `json:"point"`
+	DefaultProvider        string `json:"default_provider"`
+	ActiveExtensionID      string `json:"active_extension_id,omitempty"`
+	ActiveExtensionVersion string `json:"active_extension_version,omitempty"`
+	Overridden             bool   `json:"overridden"`
+}
+
+// ChannelValidateInput 是传递给 channel.validate 提供者的脱敏渠道摘要（不含密钥明文）。
+type ChannelValidateInput struct {
+	Name           string  `json:"name"`
+	Type           string  `json:"type"`
+	Priority       int     `json:"priority"`
+	RateMultiplier float64 `json:"rateMultiplier"`
+	BaseURLCount   int     `json:"baseUrlCount"`
+	ModelCount     int     `json:"modelCount"`
+	KeyCount       int     `json:"keyCount"`
+	AutoSync       bool    `json:"autoSync"`
+	Proxy          bool    `json:"proxy"`
+}
+
+// ChannelValidateResult 描述渠道校验提供者的结构化输出。
+type ChannelValidateResult struct {
+	Valid     bool   `json:"valid"`
+	Message   string `json:"message,omitempty"`
+	HandledBy string `json:"handled_by,omitempty"`
+}
+
+// ModelPriceQuoteInput 是传递给 model.price_quote 提供者的模型报价输入。
+type ModelPriceQuoteInput struct {
+	ModelName    string         `json:"modelName"`
+	DefaultFound bool           `json:"defaultFound"`
+	DefaultPrice model.LLMPrice `json:"defaultPrice"`
+}
+
+// ModelPriceQuoteResult 描述模型报价提供者的校验后输出。
+type ModelPriceQuoteResult struct {
+	Price     model.LLMPrice `json:"price"`
+	Found     bool           `json:"found"`
+	HandledBy string         `json:"handled_by,omitempty"`
+}
+
+func (m *Manager) findActiveProvider(snap *Snapshot, point string) (*ActiveExtension, string) {
+	if snap == nil || snap.DisableExtensions {
+		return nil, ""
+	}
+	var candidates []*ActiveExtension
+	for _, ae := range snap.Extensions {
+		if ae == nil || !ae.Available || ae.Compiled == nil {
+			continue
+		}
+		if _, ok := ae.Compiled.DeclaredProviders[point]; ok {
+			candidates = append(candidates, ae)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, ""
+	}
+	slices.SortFunc(candidates, func(a, b *ActiveExtension) int {
+		if a.Record.Priority != b.Record.Priority {
+			return a.Record.Priority - b.Record.Priority
+		}
+		return strings.Compare(a.Record.ID, b.Record.ID)
+	})
+	chosen := candidates[0]
+	return chosen, chosen.Compiled.DeclaredProviders[point]
+}
+
+// ListProviders 返回所有已定义业务扩展点的默认实现及当前生效的扩展覆盖。
+func (m *Manager) ListProviders() []ProviderInfo {
+	snap := m.Snapshot()
+	points := make([]string, 0, len(allKnownProviderPoints))
+	for pt := range allKnownProviderPoints {
+		points = append(points, pt)
+	}
+	slices.Sort(points)
+
+	out := make([]ProviderInfo, 0, len(points))
+	for _, pt := range points {
+		info := ProviderInfo{
+			Point:           pt,
+			DefaultProvider: allKnownProviderPoints[pt],
+		}
+		if ae, _ := m.findActiveProvider(snap, pt); ae != nil {
+			info.ActiveExtensionID = ae.Record.ID
+			info.ActiveExtensionVersion = ae.Record.Version
+			info.Overridden = true
+		}
+		out = append(out, info)
+	}
+	return out
+}
+
+func providerAuditBinding(ae *ActiveExtension) *CompiledBinding {
+	return &CompiledBinding{
+		Record: model.ExtensionBinding{
+			ExtensionID: ae.Record.ID,
+			Mode:        "enforce",
+		},
+		Extension: ae,
+	}
+}
+
+// InvokeChannelValidate 调用当前生效的 channel.validate 业务提供者。
+// 无覆盖、运行时异常或返回不符合契约时返回 (nil, nil)，由调用方回退内置默认校验。
+func (m *Manager) InvokeChannelValidate(ctx context.Context, in ChannelValidateInput) (*ChannelValidateResult, error) {
+	if m == nil {
+		return nil, nil
+	}
+	ae, fnName := m.findActiveProvider(m.Snapshot(), ProviderChannelValidate)
+	if ae == nil {
+		return nil, nil
+	}
+	cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, nil)
+	payload := map[string]any{
+		"channel": map[string]any{
+			"name":           in.Name,
+			"type":           in.Type,
+			"priority":       in.Priority,
+			"rateMultiplier": in.RateMultiplier,
+			"baseUrlCount":   in.BaseURLCount,
+			"modelCount":     in.ModelCount,
+			"keyCount":       in.KeyCount,
+			"autoSync":       in.AutoSync,
+			"proxy":          in.Proxy,
+		},
+		"config": DeepCopyMap(cfg),
+	}
+	rawOut, dur, err := ExecuteNamedFunction(ctx, ae.Compiled, "providers", fnName, payload, ae.GrantedPermissions, m.buildCallbacks(ae, &HookContextInput{}))
+	if err != nil {
+		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderChannelValidate), ActionPass, "provider_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+		return nil, nil
+	}
+	obj, ok := rawOut.(map[string]any)
+	if !ok {
+		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderChannelValidate), ActionPass, "invalid_contract", "invalid_contract", "", nil, dur)
+		return nil, nil
+	}
+	valid, ok := obj["valid"].(bool)
+	if !ok {
+		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderChannelValidate), ActionPass, "invalid_contract", "missing_valid", "", nil, dur)
+		return nil, nil
+	}
+	msg := ""
+	if s, ok := obj["message"].(string); ok {
+		msg = strings.TrimSpace(s)
+		if len(msg) > 256 {
+			msg = msg[:256]
+		}
+	}
+	action := ActionPass
+	reason := "provider_valid"
+	if !valid {
+		action = ActionRejectRequest
+		reason = "provider_rejected"
+	}
+	m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderChannelValidate), action, reason, "", "", map[string]any{"valid": valid}, dur)
+	return &ChannelValidateResult{
+		Valid:     valid,
+		Message:   msg,
+		HandledBy: ae.Record.ID + "@" + ae.Record.Version,
+	}, nil
+}
+
+func parseNumberFloat(v any) (float64, bool) {
+	switch tv := v.(type) {
+	case json.Number:
+		f, err := tv.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, false
+		}
+		return f, true
+	case float64:
+		if math.IsNaN(tv) || math.IsInf(tv, 0) {
+			return 0, false
+		}
+		return tv, true
+	case int:
+		return float64(tv), true
+	case int64:
+		return float64(tv), true
+	default:
+		return 0, false
+	}
+}
+
+// InvokeModelPriceQuote 调用当前生效的 model.price_quote 业务提供者。
+// 无覆盖、运行时异常或返回不符合契约/价格校验时返回 (nil, nil)，由调用方保留默认报价。
+func (m *Manager) InvokeModelPriceQuote(ctx context.Context, in ModelPriceQuoteInput) (*ModelPriceQuoteResult, error) {
+	if m == nil {
+		return nil, nil
+	}
+	ae, fnName := m.findActiveProvider(m.Snapshot(), ProviderModelPriceQuote)
+	if ae == nil {
+		return nil, nil
+	}
+	cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, nil)
+	payload := map[string]any{
+		"modelName":    in.ModelName,
+		"defaultFound": in.DefaultFound,
+		"defaultPrice": map[string]any{
+			"input":      in.DefaultPrice.Input,
+			"output":     in.DefaultPrice.Output,
+			"cacheRead":  in.DefaultPrice.CacheRead,
+			"cacheWrite": in.DefaultPrice.CacheWrite,
+		},
+		"config": DeepCopyMap(cfg),
+	}
+	rawOut, dur, err := ExecuteNamedFunction(ctx, ae.Compiled, "providers", fnName, payload, ae.GrantedPermissions, m.buildCallbacks(ae, &HookContextInput{}))
+	if err != nil {
+		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderModelPriceQuote), ActionPass, "provider_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+		return nil, nil
+	}
+	obj, ok := rawOut.(map[string]any)
+	if !ok {
+		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderModelPriceQuote), ActionPass, "invalid_contract", "invalid_contract", "", nil, dur)
+		return nil, nil
+	}
+	var price model.LLMPrice
+	var hasField bool
+	if f, ok := parseNumberFloat(obj["input"]); ok {
+		price.Input = f
+		hasField = true
+	}
+	if f, ok := parseNumberFloat(obj["output"]); ok {
+		price.Output = f
+		hasField = true
+	}
+	if f, ok := parseNumberFloat(obj["cacheRead"]); ok {
+		price.CacheRead = f
+		hasField = true
+	}
+	if f, ok := parseNumberFloat(obj["cacheWrite"]); ok {
+		price.CacheWrite = f
+		hasField = true
+	}
+	if !hasField || price.Validate() != nil {
+		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderModelPriceQuote), ActionPass, "invalid_price", "invalid_price", "", nil, dur)
+		return nil, nil
+	}
+	m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("provider:"+ProviderModelPriceQuote), ActionPass, "provider_quoted", "", "", map[string]any{"model": in.ModelName}, dur)
+	return &ModelPriceQuoteResult{
+		Price:     price,
+		Found:     true,
+		HandledBy: ae.Record.ID + "@" + ae.Record.Version,
+	}, nil
+}

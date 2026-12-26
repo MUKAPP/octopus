@@ -170,9 +170,9 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 
 	client := parseUIClientManifest(pkg.Manifest.UI)
 	caps := append([]string(nil), in.Capabilities...)
-	if trustMode == UITrustTrustedPage {
+	if trustMode == UITrustTrustedPage || trustMode == UITrustIsolated {
 		if client == nil || strings.TrimSpace(client.Entrypoint) == "" {
-			return nil, errors.New("trusted-page grant requires ui.client.entrypoint in manifest")
+			return nil, fmt.Errorf("%s grant requires ui.client.entrypoint in manifest", trustMode)
 		}
 		if client.APIVersion != SupportedUISDKMajor {
 			return nil, fmt.Errorf("unsupported ui.client.apiVersion %d (expected %d)", client.APIVersion, SupportedUISDKMajor)
@@ -333,7 +333,7 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 		mergedCfg := MergeConfig(pkg.Manifest.Config, instCfg, nil)
 		client := parseUIClientManifest(pkg.Manifest.UI)
 		entryURL := ""
-		if grant.TrustMode == UITrustTrustedPage && client != nil && strings.TrimSpace(client.Entrypoint) != "" {
+		if (grant.TrustMode == UITrustTrustedPage || grant.TrustMode == UITrustIsolated) && client != nil && strings.TrimSpace(client.Entrypoint) != "" {
 			if len(client.Surfaces) == 0 || slices.Contains(client.Surfaces, s) {
 				if normEntry, err := normalizeUIRelativePath(client.Entrypoint); err == nil {
 					entryURL = fmt.Sprintf("/api/v1/extensions/ui/assets/%s/%s/%s", grant.ExtensionID, grant.AssetDigest, normEntry)

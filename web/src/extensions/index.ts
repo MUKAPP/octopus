@@ -8,6 +8,7 @@ export type {
 export { ExtensionBoundary, ExtensionErrorBoundary, ExtensionSlot } from './boundary';
 export { useExtensionRevision } from './use-revision';
 export { ExtensionHostProvider } from './provider';
+export { IsolatedExtensionFrame } from './isolated-frame';
 export {
     DeclarativeConfigForm,
     ChannelExtensionBindingsSection,

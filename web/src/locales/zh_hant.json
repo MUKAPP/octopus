@@ -1231,6 +1231,7 @@
             "dangerousBadge": "高風險",
             "uiGrantTitle": "介面執行授權",
             "uiGrantWarning": "trusted-page 擴充功能與管理端同源執行，具備完整的 DOM 與工作階段存取能力，請僅向可信套件授權。",
+            "uiGrantIsolatedHint": "isolated 擴充功能在無同源權限的沙箱 iframe 中執行，無法讀取管理端憑證或 DOM。",
             "uiSurface": "介面範圍",
             "uiApprove": "核准介面",
             "uiRevoke": "撤銷介面",
@@ -1331,6 +1332,14 @@
             "reserved": "預佔",
             "completed": "已完成",
             "status": "狀態"
+        },
+        "providers": {
+            "title": "業務提供者",
+            "subtitle": "未啟用覆寫擴充時保持內建預設實作，停用後自動回退。",
+            "point": "擴充點",
+            "default": "內建預設",
+            "active": "目前生效",
+            "builtinActive": "內建實作"
         }
     }
 }

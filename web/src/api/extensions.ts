@@ -259,7 +259,16 @@ export const extensionQueryKeys = {
     uiGrants: (extId?: string) => ['extensions', 'ui-grants', extId ?? ''] as const,
     audits: (extId?: string) => ['extensions', 'audits', extId ?? ''] as const,
     quotas: (extId?: string) => ['extensions', 'quotas', extId ?? ''] as const,
+    providers: () => ['extensions', 'providers'] as const,
 };
+
+export interface ExtensionProviderInfo {
+    point: string;
+    default_provider: string;
+    active_extension_id?: string;
+    active_extension_version?: string;
+    overridden: boolean;
+}
 
 export function fetchExtensionUIManifest(surface: 'admin' | 'apikey' = 'admin') {
     return apiRequest<UIManifestResponse>('/api/v1/extensions/ui/manifest', {
@@ -486,4 +495,25 @@ export function useDryRunExtension() {
         mutationFn: (payload: DryRunInput) =>
             apiRequest<DryRunResult>('/api/v1/extensions/dry-run', { method: 'POST', body: payload }),
     });
+}
+
+export function useExtensionProviders() {
+    return useQuery({
+        queryKey: extensionQueryKeys.providers(),
+        queryFn: () => apiRequest<ExtensionProviderInfo[]>('/api/v1/extensions/providers'),
+    });
+}
+
+export function invokeExtensionAction(
+    id: string,
+    action: string,
+    payload?: Record<string, unknown>,
+) {
+    return apiRequest<unknown>(
+        `/api/v1/extensions/${encodeURIComponent(id)}/actions/${encodeURIComponent(action)}`,
+        {
+            method: 'POST',
+            body: payload ?? {},
+        },
+    );
 }

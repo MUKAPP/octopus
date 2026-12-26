@@ -238,6 +238,13 @@ func (r *relayRun) run() {
 					r.notifyRequestFinished(ctx, true)
 					return
 				}
+				if !responseFinalized && r.extRejectedErr != nil {
+					r.removeActive()
+					r.writeExtensionRejectError(r.extRejectedErr.statusCode, r.extRejectedErr.errType, r.extRejectedErr.message)
+					r.metrics.Save(ctx, false, r.extRejectedErr, r.iter.Attempts())
+					r.notifyRequestFinished(ctx, false)
+					return
+				}
 				if responseFinalized {
 					if attempt.canWriteCommittedSSEError(ctx, err) {
 						if r.writeCommittedSSEError(ctx, err) == nil {
@@ -768,6 +775,12 @@ func (ra *relayAttempt) run() (bool, error) {
 	finalized := ra.responseFinalized()
 	if errors.Is(fwdErr, context.Canceled) && ra.responseCommitted {
 		finalized = true
+	}
+	if errVerdict := ra.runOnErrorExtension(ra.c.Request.Context(), observedStatusCode, fwdErr, finalized || ra.responseCommitted); errVerdict != nil {
+		if !finalized && !ra.responseCommitted && (errVerdict.Action == extension.ActionRejectRequest || errVerdict.Action == extension.ActionStop) {
+			ra.relayRun.setExtensionReject(errVerdict)
+			return false, ra.extRejectedErr
+		}
 	}
 	return finalized, fmt.Errorf("channel %s failed: %w", ra.channel.Name, fwdErr)
 }
@@ -1331,19 +1344,25 @@ func (m *relayPipelineMiddleware) OnOutboundRawResponse(ctx context.Context, res
 				if body, changed := relayBodyWithoutEmptyError(response.Body); changed {
 					converterResponse := *response
 					converterResponse.Body = body
-					return &converterResponse, nil
+					response = &converterResponse
 				}
 			}
+		}
+		if patched, changed := m.attempt.runOnOutboundResponseExtension(ctx, response); changed {
+			return patched, nil
 		}
 	}
 	return response, nil
 }
 
 func (m *relayPipelineMiddleware) OnOutboundRawStream(ctx context.Context, stream streams.Stream[*httpclient.StreamEvent]) (streams.Stream[*httpclient.StreamEvent], error) {
+	eventIndex := 0
 	return streams.NoNil(streams.MapErr(stream, func(event *httpclient.StreamEvent) (*httpclient.StreamEvent, error) {
 		if event == nil {
 			return nil, nil
 		}
+		currentIdx := eventIndex
+		eventIndex++
 		m.attempt.recordResponseModelName(event.Data, true)
 		m.attempt.recordResponseID(event.Data, true)
 		m.attempt.recordUsageMetadata(event.Data)
@@ -1357,7 +1376,7 @@ func (m *relayPipelineMiddleware) OnOutboundRawStream(ctx context.Context, strea
 				if body, changed := relayBodyWithoutEmptyError(event.Data); changed {
 					converterEvent := *event
 					converterEvent.Data = body
-					return &converterEvent, nil
+					event = &converterEvent
 				}
 			}
 		}
@@ -1365,6 +1384,9 @@ func (m *relayPipelineMiddleware) OnOutboundRawStream(ctx context.Context, strea
 			detail, explicit = relayPreCommitResponseFailure(event)
 		}
 		if !explicit {
+			if patched, changed := m.attempt.runOnStreamEventExtension(ctx, event, currentIdx, isRelayStreamTerminal(event)); changed {
+				return patched, nil
+			}
 			return event, nil
 		}
 		if len(bytes.TrimSpace(event.Data)) == 0 {

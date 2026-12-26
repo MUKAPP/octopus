@@ -20,11 +20,13 @@ var (
 
 // CompiledExtension 持有已编译字节码和校验后的清单摘要，供多次隔离执行复用。
 type CompiledExtension struct {
-	Manifest      *Manifest
-	ContentDigest string
-	Program       *goja.Program
-	Timeout       time.Duration
-	DeclaredHooks map[Hook]bool
+	Manifest          *Manifest
+	ContentDigest     string
+	Program           *goja.Program
+	Timeout           time.Duration
+	DeclaredHooks     map[Hook]bool
+	DeclaredProviders map[string]string
+	DeclaredActions   map[string]string
 }
 
 // HostCallbacks 提供受权限和截止时间约束的宿主辅助回调。
@@ -90,10 +92,37 @@ func runWithInterrupt(ctx context.Context, vm *goja.Runtime, timeout time.Durati
 	return nil
 }
 
-func extractHooksFromDefinition(vm *goja.Runtime, program *goja.Program, ctx context.Context, timeout time.Duration) (map[Hook]goja.Callable, error) {
+type compiledJSDefinition struct {
+	hooks     map[Hook]goja.Callable
+	providers map[string]goja.Callable
+	actions   map[string]goja.Callable
+}
+
+func extractCallablesMap(vm *goja.Runtime, obj *goja.Object, field string) map[string]goja.Callable {
+	out := make(map[string]goja.Callable)
+	val := obj.Get(field)
+	if val == nil || goja.IsUndefined(val) || goja.IsNull(val) {
+		return out
+	}
+	sub := val.ToObject(vm)
+	for _, key := range sub.Keys() {
+		fn, ok := goja.AssertFunction(sub.Get(key))
+		if !ok {
+			panic(vm.NewTypeError(field + "." + key + " must be a function"))
+		}
+		out[key] = fn
+	}
+	return out
+}
+
+func extractDefinitionFromVM(vm *goja.Runtime, program *goja.Program, ctx context.Context, timeout time.Duration) (*compiledJSDefinition, error) {
 	vm.SetMaxCallStackSize(maxCallStackSize)
 	defined := false
-	hooks := make(map[Hook]goja.Callable)
+	def := &compiledJSDefinition{
+		hooks:     make(map[Hook]goja.Callable),
+		providers: make(map[string]goja.Callable),
+		actions:   make(map[string]goja.Callable),
+	}
 
 	if err := vm.Set("defineExtension", func(call goja.FunctionCall) goja.Value {
 		if defined {
@@ -103,19 +132,11 @@ func extractHooksFromDefinition(vm *goja.Runtime, program *goja.Program, ctx con
 			panic(vm.NewTypeError("defineExtension expects an object argument"))
 		}
 		defObj := call.Arguments[0].ToObject(vm)
-		hooksVal := defObj.Get("hooks")
-		if goja.IsUndefined(hooksVal) || goja.IsNull(hooksVal) {
-			defined = true
-			return goja.Undefined()
+		for k, fn := range extractCallablesMap(vm, defObj, "hooks") {
+			def.hooks[Hook(k)] = fn
 		}
-		hooksObj := hooksVal.ToObject(vm)
-		for _, key := range hooksObj.Keys() {
-			fn, ok := goja.AssertFunction(hooksObj.Get(key))
-			if !ok {
-				panic(vm.NewTypeError("hook " + key + " must be a function"))
-			}
-			hooks[Hook(key)] = fn
-		}
+		def.providers = extractCallablesMap(vm, defObj, "providers")
+		def.actions = extractCallablesMap(vm, defObj, "actions")
 		defined = true
 		return goja.Undefined()
 	}); err != nil {
@@ -132,10 +153,10 @@ func extractHooksFromDefinition(vm *goja.Runtime, program *goja.Program, ctx con
 	if !defined {
 		return nil, errors.New("entrypoint did not call defineExtension")
 	}
-	return hooks, nil
+	return def, nil
 }
 
-// CompileJavaScript 编译并静态校验扩展脚本（仅暴露 defineExtension，不执行任何 Hook）。
+// CompileJavaScript 编译并静态校验扩展脚本（仅暴露 defineExtension，不执行任何 Hook/provider/action）。
 func CompileJavaScript(manifest *Manifest, source string, digest string) (*CompiledExtension, error) {
 	if manifest == nil {
 		return nil, errors.New("nil manifest")
@@ -149,25 +170,43 @@ func CompileJavaScript(manifest *Manifest, source string, digest string) (*Compi
 	vm := goja.New()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	hooks, err := extractHooksFromDefinition(vm, program, ctx, 100*time.Millisecond)
+	def, err := extractDefinitionFromVM(vm, program, ctx, 100*time.Millisecond)
 	if err != nil {
 		return nil, fmt.Errorf("validate entrypoint: %w", err)
 	}
 
 	declared := make(map[Hook]bool, len(manifest.Hooks))
 	for _, h := range manifest.Hooks {
-		if _, ok := hooks[h]; !ok {
+		if _, ok := def.hooks[h]; !ok {
 			return nil, fmt.Errorf("manifest declares hook %q but script does not export it", h)
 		}
 		declared[h] = true
 	}
 
+	declaredProviders := make(map[string]string, len(manifest.Providers))
+	for _, p := range manifest.Providers {
+		if _, ok := def.providers[p.Function]; !ok {
+			return nil, fmt.Errorf("manifest declares provider %q -> %q but script does not export it", p.Point, p.Function)
+		}
+		declaredProviders[p.Point] = p.Function
+	}
+
+	declaredActions := make(map[string]string, len(manifest.Actions))
+	for _, a := range manifest.Actions {
+		if _, ok := def.actions[a.Function]; !ok {
+			return nil, fmt.Errorf("manifest declares action %q -> %q but script does not export it", a.Name, a.Function)
+		}
+		declaredActions[a.Name] = a.Function
+	}
+
 	return &CompiledExtension{
-		Manifest:      manifest,
-		ContentDigest: digest,
-		Program:       program,
-		Timeout:       time.Duration(manifest.EffectiveTimeoutMS()) * time.Millisecond,
-		DeclaredHooks: declared,
+		Manifest:          manifest,
+		ContentDigest:     digest,
+		Program:           program,
+		Timeout:           time.Duration(manifest.EffectiveTimeoutMS()) * time.Millisecond,
+		DeclaredHooks:     declared,
+		DeclaredProviders: declaredProviders,
+		DeclaredActions:   declaredActions,
 	}, nil
 }
 
@@ -191,11 +230,11 @@ func ExecuteHook(
 	vm := goja.New()
 	vm.SetMaxCallStackSize(maxCallStackSize)
 
-	hooks, err := extractHooksFromDefinition(vm, compiled.Program, ctx, compiled.Timeout)
+	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx, compiled.Timeout)
 	if err != nil {
 		return nil, time.Since(start), err
 	}
-	fn, ok := hooks[hook]
+	fn, ok := def.hooks[hook]
 	if !ok {
 		return nil, time.Since(start), fmt.Errorf("hook %q not found", hook)
 	}
@@ -340,6 +379,120 @@ func injectDecisionHelpers(vm *goja.Runtime, ctxObj *goja.Object) {
 			"candidateOrder": order,
 		})
 	})
+	_ = ctxObj.Set("rewriteResponse", func(call goja.FunctionCall) goja.Value {
+		reason := "rewrite_response"
+		var patch any
+		if len(call.Arguments) > 0 && !goja.IsUndefined(call.Arguments[0]) && !goja.IsNull(call.Arguments[0]) {
+			patch = call.Arguments[0].Export()
+		}
+		if len(call.Arguments) > 1 && !goja.IsUndefined(call.Arguments[1]) && !goja.IsNull(call.Arguments[1]) {
+			reason = call.Arguments[1].String()
+		}
+		return vm.ToValue(map[string]any{
+			"action": string(ActionRewriteResp),
+			"reason": reason,
+			"patch":  patch,
+		})
+	})
+	_ = ctxObj.Set("rewriteEvent", func(call goja.FunctionCall) goja.Value {
+		reason := "rewrite_event"
+		var patch any
+		if len(call.Arguments) > 0 && !goja.IsUndefined(call.Arguments[0]) && !goja.IsNull(call.Arguments[0]) {
+			patch = call.Arguments[0].Export()
+		}
+		if len(call.Arguments) > 1 && !goja.IsUndefined(call.Arguments[1]) && !goja.IsNull(call.Arguments[1]) {
+			reason = call.Arguments[1].String()
+		}
+		return vm.ToValue(map[string]any{
+			"action": string(ActionRewriteEvent),
+			"reason": reason,
+			"patch":  patch,
+		})
+	})
+	_ = ctxObj.Set("retry", func(call goja.FunctionCall) goja.Value {
+		reason := "retry_suggested"
+		if len(call.Arguments) > 0 && !goja.IsUndefined(call.Arguments[0]) && !goja.IsNull(call.Arguments[0]) {
+			reason = call.Arguments[0].String()
+		}
+		out := map[string]any{"action": string(ActionRetry), "reason": reason}
+		if len(call.Arguments) > 1 && !goja.IsUndefined(call.Arguments[1]) && !goja.IsNull(call.Arguments[1]) {
+			out["audit"] = call.Arguments[1].Export()
+		}
+		return vm.ToValue(out)
+	})
+}
+
+// ExecuteNamedFunction 在全新隔离的 goja.Runtime 中执行扩展导出的 provider 或 action 函数。
+func ExecuteNamedFunction(
+	ctx context.Context,
+	compiled *CompiledExtension,
+	section string,
+	fnName string,
+	input map[string]any,
+	granted PermissionSet,
+	callbacks HostCallbacks,
+) (any, time.Duration, error) {
+	start := time.Now()
+	if compiled == nil || compiled.Program == nil {
+		return nil, 0, errors.New("extension is not compiled")
+	}
+
+	vm := goja.New()
+	vm.SetMaxCallStackSize(maxCallStackSize)
+
+	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx, compiled.Timeout)
+	if err != nil {
+		return nil, time.Since(start), err
+	}
+
+	var fn goja.Callable
+	var ok bool
+	switch section {
+	case "providers":
+		fn, ok = def.providers[fnName]
+	case "actions":
+		fn, ok = def.actions[fnName]
+	default:
+		return nil, time.Since(start), fmt.Errorf("unknown function section %q", section)
+	}
+	if !ok {
+		return nil, time.Since(start), fmt.Errorf("%s.%s not found", section, fnName)
+	}
+
+	jsCtxObj := vm.NewObject()
+	for k, v := range input {
+		_ = jsCtxObj.Set(k, v)
+	}
+	injectHostCallbacks(ctx, vm, jsCtxObj, granted, callbacks)
+
+	var result goja.Value
+	err = runWithInterrupt(ctx, vm, compiled.Timeout, func() error {
+		var callErr error
+		result, callErr = fn(goja.Undefined(), jsCtxObj)
+		return callErr
+	})
+	elapsed := time.Since(start)
+	if err != nil {
+		return nil, elapsed, err
+	}
+	if result == nil || goja.IsUndefined(result) || goja.IsNull(result) {
+		return nil, elapsed, nil
+	}
+	exported := result.Export()
+	raw, err := json.Marshal(exported)
+	if err != nil {
+		return nil, elapsed, fmt.Errorf("marshal function result: %w", err)
+	}
+	if len(raw) > MaxJSONBytes {
+		return nil, elapsed, errOutputLimit
+	}
+	var decoded any
+	dec := json.NewDecoder(bytesReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&decoded); err != nil {
+		return nil, elapsed, fmt.Errorf("decode function result: %w", err)
+	}
+	return decoded, elapsed, nil
 }
 
 func injectHostCallbacks(ctx context.Context, vm *goja.Runtime, ctxObj *goja.Object, granted PermissionSet, callbacks HostCallbacks) {
