@@ -84,18 +84,77 @@ func (it *Iterator) Rewind() { it.index = -1 }
 
 // Skip 记录当前通道被跳过（通道禁用、无Key、类型不兼容等）
 func (it *Iterator) Skip(channelID, channelKeyID int, channelName, msg string) {
+	it.SkipWithExtension(channelID, channelKeyID, channelName, msg, nil)
+}
+
+// SkipWithExtension 记录候选被跳过并附带结构化扩展决策摘要。
+func (it *Iterator) SkipWithExtension(channelID, channelKeyID int, channelName, msg string, ext *model.AttemptExtensionDecision) {
 	it.count++
 	it.attempts = append(it.attempts, model.ChannelAttempt{
-		ChannelID:      channelID,
-		ChannelKeyID:   channelKeyID,
-		ChannelName:    channelName,
-		ModelName:      it.candidates[it.index].ModelName,
-		RateMultiplier: it.candidates[it.index].RateMultiplier,
-		AttemptNum:     it.count,
-		Status:         model.AttemptSkipped,
-		Sticky:         it.IsSticky(),
-		Msg:            msg,
+		ChannelID:         channelID,
+		ChannelKeyID:      channelKeyID,
+		ChannelName:       channelName,
+		ModelName:         it.candidates[it.index].ModelName,
+		RateMultiplier:    it.candidates[it.index].RateMultiplier,
+		AttemptNum:        it.count,
+		Status:            model.AttemptSkipped,
+		Sticky:            it.IsSticky(),
+		Msg:               msg,
+		ExtensionDecision: ext,
 	})
+}
+
+// Candidates 返回当前候选快照的只读副本。
+func (it *Iterator) Candidates() []model.GroupItem {
+	return append([]model.GroupItem(nil), it.candidates...)
+}
+
+// FilterAndReorder 在已授权的候选集合内过滤和重排，不会加入新渠道。
+func (it *Iterator) FilterAndReorder(allow func(model.GroupItem) bool, preferredChannelOrder []int) {
+	var stickyItem model.GroupItem
+	hasSticky := it.stickyIdx >= 0 && it.stickyIdx < len(it.candidates)
+	if hasSticky {
+		stickyItem = it.candidates[it.stickyIdx]
+	}
+
+	filtered := make([]model.GroupItem, 0, len(it.candidates))
+	for _, item := range it.candidates {
+		if allow != nil && !allow(item) {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+
+	if len(preferredChannelOrder) > 0 && len(filtered) > 1 {
+		ordered := make([]model.GroupItem, 0, len(filtered))
+		used := make([]bool, len(filtered))
+		for _, chID := range preferredChannelOrder {
+			for i, item := range filtered {
+				if !used[i] && item.ChannelID == chID {
+					ordered = append(ordered, item)
+					used[i] = true
+				}
+			}
+		}
+		for i, item := range filtered {
+			if !used[i] {
+				ordered = append(ordered, item)
+			}
+		}
+		filtered = ordered
+	}
+
+	it.candidates = filtered
+	it.stickyIdx = -1
+	if hasSticky {
+		for i, item := range it.candidates {
+			if item.ChannelID == stickyItem.ChannelID && item.ModelName == stickyItem.ModelName {
+				it.stickyIdx = i
+				break
+			}
+		}
+	}
+	it.index = -1
 }
 
 // SkipCircuitBreak 检查熔断状态，若已熔断自动记录（含剩余冷却时间）并返回 true。

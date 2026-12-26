@@ -1,0 +1,721 @@
+package extension
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bestruirui/octopus/internal/model"
+)
+
+// Verdict 表示宿主对一个扩展阶段执行结果的统一裁决。
+type Verdict struct {
+	Action           DecisionAction
+	Reason           string
+	Message          string
+	StatusCode       int
+	BindingID        int64
+	ExtensionID      string
+	ExtensionVersion string
+	Mode             string
+	AlgorithmVersion string
+	Fields           map[string]any
+	Body             []byte
+	BodyModified     bool
+	HeadersModified  bool
+	CandidateOrder   []int
+	SkipChannelIDs   []int
+	QuotaBindings    []*CompiledBinding
+}
+
+// AttemptDecision 把裁决摘要转换为可挂在日志试图记录上的脱敏结构体。
+func (v *Verdict) AttemptDecision(hook Hook) *model.AttemptExtensionDecision {
+	if v == nil || v.ExtensionID == "" {
+		return nil
+	}
+	return &model.AttemptExtensionDecision{
+		ExtensionID:      v.ExtensionID,
+		ExtensionVersion: v.ExtensionVersion,
+		BindingID:        v.BindingID,
+		Hook:             string(hook),
+		Action:           string(v.Action),
+		Reason:           v.Reason,
+		Mode:             v.Mode,
+		AlgorithmVersion: v.AlgorithmVersion,
+		Fields:           v.Fields,
+	}
+}
+
+// MatchBindings 返回满足当前作用域且按 priority/extID/bindingID 排序的绑定。
+func (s *Snapshot) MatchBindings(scope BindingScope) []*CompiledBinding {
+	if s == nil || len(s.Bindings) == 0 {
+		return nil
+	}
+	var out []*CompiledBinding
+	for _, b := range s.Bindings {
+		if b.Record.Enabled && b.Match.Matches(scope) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// MatchRequestBindings 返回请求级（候选选定前）匹配的绑定。
+func (s *Snapshot) MatchRequestBindings(groupID int, modelName string, apiKeyID int) []*CompiledBinding {
+	if s == nil || len(s.Bindings) == 0 {
+		return nil
+	}
+	var out []*CompiledBinding
+	for _, b := range s.Bindings {
+		if b.Record.Enabled && b.Match.MatchesRequest(groupID, modelName, apiKeyID) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+func (m *Manager) buildCallbacks(ae *ActiveExtension, in *HookContextInput) HostCallbacks {
+	return HostCallbacks{
+		GetSafeHeader: func(name string) (string, bool) {
+			if ae.GrantedPermissions.Has(PermRequestReadHeaders) {
+				if val, ok := GetSafeHeader(in.InboundHeaders, name); ok {
+					return val, true
+				}
+			}
+			return "", false
+		},
+		KVGet: func(ctx context.Context, scope, key string) (any, int64, bool, error) {
+			return m.state.KVGet(ctx, ae.Record.ID, scope, key)
+		},
+		KVPut: func(ctx context.Context, scope, key string, value any, ttlSeconds int64) (int64, error) {
+			return m.state.KVPut(ctx, ae.Record.ID, scope, key, value, ttlSeconds)
+		},
+		KVDelete: func(ctx context.Context, scope, key string) error {
+			return m.state.KVDelete(ctx, ae.Record.ID, scope, key)
+		},
+		KVCAS: func(ctx context.Context, scope, key string, expectedVersion int64, value any, ttlSeconds int64) (bool, int64, error) {
+			return m.state.KVCompareAndSwap(ctx, ae.Record.ID, scope, key, expectedVersion, value, ttlSeconds)
+		},
+	}
+}
+
+func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration) {
+	if m == nil || m.audit == nil {
+		return
+	}
+	parsedReqID, _ := strconv.ParseInt(reqIDStringOrEmpty(reqID), 10, 64)
+	extID := ""
+	extVer := ""
+	var bindID, bindRev int64
+	mode := "enforce"
+	if b != nil {
+		extID = b.Record.ExtensionID
+		bindID = b.Record.ID
+		bindRev = b.Record.Revision
+		mode = b.Record.Mode
+		if b.Extension != nil {
+			extVer = b.Extension.Record.Version
+		}
+	}
+	var candChannelID, candKeyID int
+	if route != nil {
+		candChannelID = route.ChannelID
+		candKeyID = route.KeyID
+	}
+	_ = m.audit.Record(context.WithoutCancel(ctx), model.ExtensionAudit{
+		RequestID:          parsedReqID,
+		ExtensionID:        extID,
+		ExtensionVersion:   extVer,
+		BindingID:          bindID,
+		BindingRevision:    bindRev,
+		CandidateChannelID: candChannelID,
+		CandidateKeyID:     candKeyID,
+		Hook:               string(hook),
+		Mode:               mode,
+		Decision:           string(action),
+		Reason:             reason,
+		AlgorithmVersion:   algoVer,
+		FieldsJSON:         EncodeAuditFields(fields),
+		DurationMS:         duration.Milliseconds(),
+		ErrorCode:          errCode,
+		CreatedAt:          time.Now().Unix(),
+	})
+}
+
+func reqIDStringOrEmpty(id int64) string {
+	if id <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(id, 10)
+}
+
+func parseRequestID(s string) int64 {
+	id, _ := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	return id
+}
+
+func effectiveFailureAction(b *CompiledBinding, hook Hook) (DecisionAction, bool) {
+	if b != nil && b.Record.Mode == "observe" {
+		return ActionPass, false
+	}
+	if b != nil && b.Extension != nil && b.Extension.Manifest != nil {
+		if policy, ok := b.Extension.Manifest.FailurePolicy[hook]; ok {
+			switch policy {
+			case "fail_open":
+				return ActionPass, false
+			case "reject_request":
+				return ActionRejectRequest, true
+			case "skip_candidate", "fail_closed":
+				return ActionSkipCandidate, true
+			}
+		}
+	}
+	if !IsHookFailClosedDefault(hook) {
+		return ActionPass, false
+	}
+	if b != nil && b.Record.OnMismatch == "reject_request" {
+		return ActionRejectRequest, true
+	}
+	return ActionSkipCandidate, true
+}
+
+func algoVersionFromConv(conv map[string]any) string {
+	if conv == nil {
+		return ""
+	}
+	if s, ok := conv["algorithmVersion"].(string); ok {
+		return s
+	}
+	return ""
+}
+
+func mergeVerdictPriority(current *Verdict, nextAction DecisionAction, reason, msg string, status int, b *CompiledBinding, algoVer string, fields map[string]any) {
+	if nextAction == ActionPass {
+		return
+	}
+	if current.Action == ActionRejectRequest || current.Action == ActionStop {
+		return
+	}
+	if current.Action == ActionSkipCandidate && nextAction == ActionDeferCandidate {
+		return
+	}
+	current.Action = nextAction
+	current.Reason = reason
+	current.Message = msg
+	current.StatusCode = status
+	current.BindingID = b.Record.ID
+	current.ExtensionID = b.Record.ExtensionID
+	if b.Extension != nil {
+		current.ExtensionVersion = b.Extension.Record.Version
+	}
+	current.Mode = b.Record.Mode
+	current.AlgorithmVersion = algoVer
+	current.Fields = fields
+}
+
+func (m *Manager) checkRequiredAvailability(ctx context.Context, snap *Snapshot, b *CompiledBinding, route *RouteInfo, hook Hook, reqID int64, verdict *Verdict) bool {
+	if !b.Record.Required {
+		return true
+	}
+	if b.Extension != nil && b.Extension.Available {
+		return true
+	}
+	reason := "required_extension_unavailable"
+	if b.Extension != nil && b.Extension.UnavailableReason != "" {
+		reason = b.Extension.UnavailableReason
+	}
+	action := ActionSkipCandidate
+	if b.Record.OnMismatch == "reject_request" {
+		action = ActionRejectRequest
+	}
+	if b.Record.Mode == "observe" {
+		m.recordAudit(ctx, reqID, b, route, hook, action, reason, reason, "", nil, 0)
+		return false
+	}
+	m.recordAudit(ctx, reqID, b, route, hook, action, reason, reason, "", nil, 0)
+	mergeVerdictPriority(verdict, action, reason, "required extension unavailable", http.StatusServiceUnavailable, b, "", nil)
+	return false
+}
+
+// RunInboundHook 运行入站请求级变换与裁决 Hook（onRequestReceived / onRequestParsed）。
+func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook, in *HookContextInput, body []byte, patchOpts PatchOptions) (*Verdict, error) {
+	verdict := &Verdict{Action: ActionPass, Body: body}
+	if m == nil || snap == nil || !snap.HasHook(hook) {
+		return verdict, nil
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchRequestBindings(0, in.RequestModel, in.APIKeyID)
+	if len(bindings) == 0 {
+		return verdict, nil
+	}
+
+	var mutatedPaths []string
+	currentBody := body
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[hook] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		inCopy := *in
+		if hook == HookOnRequestReceived {
+			inCopy.RawInboundBody = currentBody
+		} else {
+			inCopy.NormalizedBody = currentBody
+		}
+		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, hook, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
+		if err != nil {
+			failAct, block := effectiveFailureAction(b, hook)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			if block {
+				if failAct == ActionRejectRequest || failAct == ActionStop {
+					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, "", nil)
+				} else {
+					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, "", nil)
+				}
+			}
+			continue
+		}
+		if dec == nil || dec.Action == ActionPass {
+			m.recordAudit(ctx, reqID, b, in.Route, hook, ActionPass, decReason(dec), "", algoVersionFromConv(inCopy.InboundConversation), decAudit(dec), dur)
+			continue
+		}
+		if b.Record.Mode == "observe" {
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVersionFromConv(inCopy.InboundConversation), dec.Audit, dur)
+			continue
+		}
+		switch dec.Action {
+		case ActionRejectRequest, ActionStop:
+			status := dec.StatusCode
+			if status == 0 {
+				status = http.StatusForbidden
+			}
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVersionFromConv(inCopy.InboundConversation), dec.Audit, dur)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVersionFromConv(inCopy.InboundConversation), dec.Audit)
+			return verdict, nil
+		case ActionRewriteRequest:
+			if hasPathConflict(mutatedPaths, dec.Patch) {
+				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_conflict", "extension patch conflict", http.StatusInternalServerError, b, "", dec.Audit)
+				return verdict, nil
+			}
+			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, patchOpts)
+			if err != nil {
+				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_error", "extension patch failed", http.StatusBadRequest, b, "", dec.Audit)
+				return verdict, nil
+			}
+			currentBody = nextBody
+			mutatedPaths = append(mutatedPaths, paths...)
+			verdict.Body = currentBody
+			verdict.BodyModified = true
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVersionFromConv(inCopy.InboundConversation), dec.Audit, dur)
+		}
+	}
+	return verdict, nil
+}
+
+// RunBeforeRoute 在已授权且启用的候选集合内执行过滤与重排。
+func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID int, in *HookContextInput) (*Verdict, error) {
+	verdict := &Verdict{Action: ActionPass}
+	if m == nil || snap == nil || !snap.HasHook(HookBeforeRoute) {
+		return verdict, nil
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchRequestBindings(groupID, in.RequestModel, in.APIKeyID)
+	allowedIDs := make(map[int]struct{}, len(in.Candidates))
+	for _, c := range in.Candidates {
+		allowedIDs[c.ChannelID] = struct{}{}
+	}
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookBeforeRoute] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeRoute, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
+		if err != nil {
+			failAct, block := effectiveFailureAction(b, HookBeforeRoute)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			if block && failAct == ActionRejectRequest {
+				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension route hook failed", http.StatusServiceUnavailable, b, "", nil)
+				return verdict, nil
+			}
+			continue
+		}
+		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, dec.Action, dec.Reason, "", algoVersionFromConv(in.InboundConversation), dec.Audit, dur)
+		if b.Record.Mode == "observe" || dec.Action == ActionPass {
+			continue
+		}
+		switch dec.Action {
+		case ActionRejectRequest, ActionStop:
+			status := dec.StatusCode
+			if status == 0 {
+				status = http.StatusServiceUnavailable
+			}
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, "", dec.Audit)
+			return verdict, nil
+		case ActionSkipCandidate:
+			for _, id := range dec.SkipChannelIDs {
+				if _, ok := allowedIDs[id]; ok && !slices.Contains(verdict.SkipChannelIDs, id) {
+					verdict.SkipChannelIDs = append(verdict.SkipChannelIDs, id)
+				}
+			}
+		case ActionRankCandidates:
+			// 仅保留原本存在于已授权候选列表中的渠道 ID，不允许注入新渠道。
+			var filtered []int
+			for _, id := range dec.CandidateOrder {
+				if _, ok := allowedIDs[id]; ok && !slices.Contains(filtered, id) {
+					filtered = append(filtered, id)
+				}
+			}
+			if len(filtered) > 0 && len(verdict.CandidateOrder) == 0 {
+				verdict.CandidateOrder = filtered
+			}
+		}
+	}
+	return verdict, nil
+}
+
+// RunBeforeCandidate 执行候选预筛与 required 绑定可用性校验。
+func (m *Manager) RunBeforeCandidate(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput) *Verdict {
+	verdict := &Verdict{Action: ActionPass}
+	if m == nil || snap == nil {
+		return verdict
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchBindings(scope)
+	for _, b := range bindings {
+		if !m.checkRequiredAvailability(ctx, snap, b, in.Route, HookBeforeCandidate, reqID, verdict) {
+			continue
+		}
+		ae := b.Extension
+		if snap.DisableExtensions || ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookBeforeCandidate] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeCandidate, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
+		if err != nil {
+			failAct, block := effectiveFailureAction(b, HookBeforeCandidate)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			if block {
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension candidate hook failed", http.StatusServiceUnavailable, b, "", nil)
+			}
+			continue
+		}
+		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, dec.Action, dec.Reason, "", algoVersionFromConv(in.InboundConversation), dec.Audit, dur)
+		if b.Record.Mode == "observe" || dec.Action == ActionPass {
+			continue
+		}
+		mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVersionFromConv(in.InboundConversation), dec.Audit)
+	}
+	return verdict
+}
+
+// RunBeforeOutboundTransform 修改本次候选尝试的标准化请求副本。
+func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput, body []byte) *Verdict {
+	verdict := &Verdict{Action: ActionPass, Body: body}
+	if m == nil || snap == nil || !snap.HasHook(HookBeforeOutboundTransform) {
+		return verdict
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchBindings(scope)
+	currentBody := body
+	var mutatedPaths []string
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookBeforeOutboundTransform] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		inCopy := *in
+		inCopy.NormalizedBody = currentBody
+		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeOutboundTransform, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
+		if err != nil {
+			failAct, block := effectiveFailureAction(b, HookBeforeOutboundTransform)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			if block {
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension transform hook failed", http.StatusServiceUnavailable, b, "", nil)
+			}
+			continue
+		}
+		if dec.Action == ActionPass || b.Record.Mode == "observe" {
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVersionFromConv(in.InboundConversation), dec.Audit, dur)
+			continue
+		}
+		if dec.Action == ActionRejectRequest || dec.Action == ActionStop {
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", "", dec.Audit, dur)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, "", dec.Audit)
+			return verdict
+		}
+		if dec.Action == ActionRewriteRequest {
+			if hasPathConflict(mutatedPaths, dec.Patch) {
+				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "extension patch conflict", 0, b, "", dec.Audit)
+				return verdict
+			}
+			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, PatchOptions{RejectRootOp: true})
+			if err != nil {
+				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "extension patch failed", 0, b, "", dec.Audit)
+				return verdict
+			}
+			currentBody = nextBody
+			mutatedPaths = append(mutatedPaths, paths...)
+			verdict.Body = currentBody
+			verdict.BodyModified = true
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", "", dec.Audit, dur)
+		}
+	}
+	return verdict
+}
+
+// RunOnOutboundRequest 在最终出站请求冻结前应用受控 JSON 补丁和请求头补丁。
+func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput, body []byte, headers http.Header, isJSON bool) *Verdict {
+	verdict := &Verdict{Action: ActionPass, Body: body}
+	if m == nil || snap == nil || !snap.HasHook(HookOnOutboundRequest) {
+		return verdict
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchBindings(scope)
+	currentBody := body
+	var mutatedPaths []string
+	var mutatedHeaders []string
+	opts := PatchOptions{
+		ProtectedPaths: []string{"/model", "/stream"},
+		RejectRootOp:   true,
+	}
+
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnOutboundRequest] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		inCopy := *in
+		inCopy.OutboundBody = currentBody
+		inCopy.OutboundHeaders = headers
+		inCopy.OutboundIsJSON = isJSON
+		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnOutboundRequest, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
+		if err != nil {
+			failAct, block := effectiveFailureAction(b, HookOnOutboundRequest)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			if block {
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension outbound hook failed", http.StatusServiceUnavailable, b, "", nil)
+			}
+			continue
+		}
+		if dec.Action == ActionPass || b.Record.Mode == "observe" {
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVersionFromConv(in.OutboundConv), dec.Audit, dur)
+			continue
+		}
+		switch dec.Action {
+		case ActionSkipCandidate, ActionRejectRequest, ActionStop:
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVersionFromConv(in.OutboundConv), dec.Audit, dur)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVersionFromConv(in.OutboundConv), dec.Audit)
+			return verdict
+		case ActionRewriteRequest:
+			if len(dec.Patch) > 0 {
+				if !isJSON {
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "non_json_body", "non_json_body", "", dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "non_json_body", "cannot patch non-json outbound body", 0, b, "", dec.Audit)
+					return verdict
+				}
+				if hasPathConflict(mutatedPaths, dec.Patch) {
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "outbound patch conflict", 0, b, "", dec.Audit)
+					return verdict
+				}
+				nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, opts)
+				if err != nil {
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "outbound patch failed", 0, b, "", dec.Audit)
+					return verdict
+				}
+				currentBody = nextBody
+				mutatedPaths = append(mutatedPaths, paths...)
+				verdict.Body = currentBody
+				verdict.BodyModified = true
+			}
+			if len(dec.HeadersPatch) > 0 {
+				if hasHeaderConflict(mutatedHeaders, dec.HeadersPatch) {
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", "", dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, "", dec.Audit)
+					return verdict
+				}
+				hPaths, err := ApplyHeaderPatch(headers, dec.HeadersPatch)
+				if err != nil {
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, "", dec.Audit)
+					return verdict
+				}
+				mutatedHeaders = append(mutatedHeaders, hPaths...)
+				verdict.HeadersModified = true
+			}
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVersionFromConv(in.OutboundConv), dec.Audit, dur)
+		case ActionRewriteHeaders:
+			if hasHeaderConflict(mutatedHeaders, dec.HeadersPatch) {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", "", dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, "", dec.Audit)
+				return verdict
+			}
+			hPaths, err := ApplyHeaderPatch(headers, dec.HeadersPatch)
+			if err != nil {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, "", dec.Audit)
+				return verdict
+			}
+			mutatedHeaders = append(mutatedHeaders, hPaths...)
+			verdict.HeadersModified = true
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVersionFromConv(in.OutboundConv), dec.Audit, dur)
+		}
+	}
+	return verdict
+}
+
+// RunBeforeDispatch 对冻结后的最终出站请求执行只读准入裁决，并返回需原子预留的配额绑定列表。
+func (m *Manager) RunBeforeDispatch(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput) *Verdict {
+	verdict := &Verdict{Action: ActionPass}
+	if m == nil || snap == nil {
+		return verdict
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchBindings(scope)
+	algoVer := algoVersionFromConv(in.OutboundConv)
+
+	for _, b := range bindings {
+		if b.Quota != nil && b.Record.Mode == "enforce" {
+			verdict.QuotaBindings = append(verdict.QuotaBindings, b)
+		}
+		if !m.checkRequiredAvailability(ctx, snap, b, in.Route, HookBeforeDispatch, reqID, verdict) {
+			continue
+		}
+		ae := b.Extension
+		if snap.DisableExtensions || ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookBeforeDispatch] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeDispatch, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
+		if err != nil {
+			failAct, block := effectiveFailureAction(b, HookBeforeDispatch)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeDispatch, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			if block {
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension dispatch hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
+			}
+			continue
+		}
+		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeDispatch, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+		if b.Record.Mode == "observe" || dec.Action == ActionPass || dec.Action == ActionReserveQuota {
+			continue
+		}
+		// 绑定配置显式要求 on_mismatch == reject_request 且插件获授 route.reject 权限时，升级为请求级拒绝。
+		effectiveAct := dec.Action
+		statusCode := dec.StatusCode
+		if effectiveAct == ActionSkipCandidate && b.Record.OnMismatch == "reject_request" && ae.GrantedPermissions.Has(PermRouteReject) {
+			effectiveAct = ActionRejectRequest
+			if statusCode == 0 {
+				statusCode = http.StatusTooManyRequests
+			}
+		}
+		mergeVerdictPriority(verdict, effectiveAct, dec.Reason, dec.Message, statusCode, b, algoVer, dec.Audit)
+	}
+	return verdict
+}
+
+// RunNotificationHook 执行只读、默认 fail-open 的结束通知 Hook（onAttemptFinished / onRequestFinished）。
+func (m *Manager) RunNotificationHook(ctx context.Context, snap *Snapshot, hook Hook, scope BindingScope, in *HookContextInput) {
+	if m == nil || snap == nil || !snap.HasHook(hook) {
+		return
+	}
+	reqID := parseRequestID(in.RequestID)
+	var bindings []*CompiledBinding
+	if hook == HookOnAttemptFinished {
+		bindings = snap.MatchBindings(scope)
+	} else {
+		bindings = snap.MatchRequestBindings(scope.GroupID, scope.ModelName, scope.APIKeyID)
+	}
+	notifyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(DefaultTimeoutMS*4)*time.Millisecond)
+	defer cancel()
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[hook] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(notifyCtx, ae.Compiled, hook, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
+		if err != nil {
+			m.recordAudit(notifyCtx, reqID, b, in.Route, hook, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			continue
+		}
+		m.recordAudit(notifyCtx, reqID, b, in.Route, hook, ActionPass, decReason(dec), "", "", decAudit(dec), dur)
+	}
+}
+
+func hasPathConflict(mutated []string, ops []JSONPatchOp) bool {
+	if len(mutated) == 0 {
+		return false
+	}
+	for _, op := range ops {
+		if strings.EqualFold(op.Op, "test") {
+			continue
+		}
+		for _, prev := range mutated {
+			if PathsOverlap(prev, op.Path) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasHeaderConflict(mutated []string, ops []HeaderPatchOp) bool {
+	if len(mutated) == 0 {
+		return false
+	}
+	for _, op := range ops {
+		canon := http.CanonicalHeaderKey(strings.TrimSpace(op.Name))
+		if slices.Contains(mutated, canon) {
+			return true
+		}
+	}
+	return false
+}
+
+func decReason(d *Decision) string {
+	if d == nil {
+		return ""
+	}
+	return d.Reason
+}
+
+func decAudit(d *Decision) map[string]any {
+	if d == nil {
+		return nil
+	}
+	return d.Audit
+}
+
+// DescribeDecision 构造人类可读的简短跳过说明。
+func DescribeDecision(v *Verdict) string {
+	if v == nil {
+		return "skipped by extension"
+	}
+	if v.ExtensionID != "" && v.Reason != "" {
+		return fmt.Sprintf("extension %s: %s", v.ExtensionID, v.Reason)
+	}
+	if v.Reason != "" {
+		return v.Reason
+	}
+	return "skipped by extension"
+}

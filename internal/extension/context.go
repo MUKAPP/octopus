@@ -1,0 +1,251 @@
+package extension
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// RouteInfo 描述当前候选路由与尝试的脱敏元信息（不含渠道 Key 明文）。
+type RouteInfo struct {
+	GroupID        int    `json:"groupId"`
+	GroupName      string `json:"groupName"`
+	CandidateIndex int    `json:"candidateIndex"`
+	CandidateCount int    `json:"candidateCount"`
+	ChannelID      int    `json:"channelId"`
+	ChannelName    string `json:"channelName"`
+	ModelName      string `json:"modelName"`
+	KeyID          int    `json:"keyId"`
+	KeyRemark      string `json:"keyRemark"`
+	AttemptNumber  int    `json:"attemptNumber"`
+}
+
+// CandidateSummary 用于 beforeRoute 展示的受限候选列表项。
+type CandidateSummary struct {
+	ChannelID      int     `json:"channelId"`
+	ModelName      string  `json:"modelName"`
+	Priority       int     `json:"priority"`
+	Weight         int     `json:"weight"`
+	RateMultiplier float64 `json:"rateMultiplier"`
+}
+
+// AttemptSummary 用于 onAttemptFinished / onRequestFinished 通知的只读结果摘要。
+type AttemptSummary struct {
+	Status             string `json:"status"`
+	UpstreamStatusCode int    `json:"upstreamStatusCode,omitempty"`
+	DurationMS         int64  `json:"durationMs"`
+	ErrorCode          string `json:"errorCode,omitempty"`
+}
+
+// HookContextInput 承载宿主构造的完整阶段上下文，再由 ProjectContext 按权限严格裁剪。
+type HookContextInput struct {
+	RequestID           string
+	APIKeyID            int
+	ClientProtocol      string
+	RequestModel        string
+	OriginalModel       string
+	RequestType         string
+	Stream              bool
+	Deadline            time.Time
+	SessionIDAvailable  bool
+	SessionRef          string
+	InboundHeaders      http.Header
+	RawInboundBody      []byte
+	NormalizedBody      []byte
+	InboundConversation map[string]any
+	Route               *RouteInfo
+	Candidates          []CandidateSummary
+	OutboundProtocol    string
+	OutboundHeaders     http.Header
+	OutboundBody        []byte
+	OutboundIsJSON      bool
+	OutboundConv        map[string]any
+	AttemptResult       *AttemptSummary
+	RequestSuccess      *bool
+	RequestDurationMS   int64
+}
+
+// RedactHeaders 返回过滤敏感头后的只读 Header 副本。
+func RedactHeaders(headers http.Header) map[string]string {
+	out := make(map[string]string)
+	for k, vals := range headers {
+		if IsHeaderBlocked(k) || len(vals) == 0 {
+			continue
+		}
+		out[strings.ToLower(k)] = vals[0]
+	}
+	return out
+}
+
+// GetSafeHeader 按权限读取非敏感客户端请求头；敏感头永远拒绝。
+func GetSafeHeader(headers http.Header, name string) (string, bool) {
+	if headers == nil || strings.TrimSpace(name) == "" {
+		return "", false
+	}
+	if IsHeaderBlocked(name) {
+		return "", false
+	}
+	val := headers.Get(name)
+	if val == "" {
+		return "", false
+	}
+	return val, true
+}
+
+func decodeBodyForContext(raw []byte) (any, bool, string) {
+	if len(raw) == 0 {
+		return nil, false, "empty"
+	}
+	if len(raw) > MaxJSONBytes {
+		return nil, false, "size_limit"
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, false, "invalid_json"
+	}
+	return doc, true, ""
+}
+
+// ProjectContext 仅投影已授权权限允许访问的字段，杜绝越权读取正文、头或内部对象。
+func ProjectContext(in *HookContextInput, granted PermissionSet, cfg map[string]any) map[string]any {
+	ctxMap := map[string]any{
+		"requestId":      in.RequestID,
+		"apiKeyId":       in.APIKeyID,
+		"clientProtocol": in.ClientProtocol,
+		"requestModel":   in.RequestModel,
+		"requestType":    in.RequestType,
+		"stream":         in.Stream,
+		"config":         DeepCopyMap(cfg),
+	}
+	if in.OriginalModel != "" {
+		ctxMap["originalModel"] = in.OriginalModel
+	}
+	if !in.Deadline.IsZero() {
+		ctxMap["deadline"] = in.Deadline.UTC().Format(time.RFC3339Nano)
+	}
+	if granted.Has(PermSessionRead) {
+		ctxMap["session"] = map[string]any{
+			"available": in.SessionIDAvailable,
+			"ref":       in.SessionRef,
+		}
+	}
+
+	inbound := make(map[string]any)
+	if granted.Has(PermRequestReadHeaders) && in.InboundHeaders != nil {
+		inbound["headers"] = RedactHeaders(in.InboundHeaders)
+	}
+	if granted.Has(PermRequestReadRaw) && len(in.RawInboundBody) > 0 {
+		if doc, ok, reason := decodeBodyForContext(in.RawInboundBody); ok {
+			inbound["rawBody"] = doc
+			inbound["rawBodyAvailable"] = true
+		} else {
+			inbound["rawBodyAvailable"] = false
+			inbound["rawBodyUnavailableReason"] = reason
+		}
+	}
+	if granted.Has(PermRequestReadNormalized) && len(in.NormalizedBody) > 0 {
+		if doc, ok, reason := decodeBodyForContext(in.NormalizedBody); ok {
+			inbound["normalizedRequest"] = doc
+			inbound["normalizedAvailable"] = true
+		} else {
+			inbound["normalizedAvailable"] = false
+			inbound["normalizedUnavailableReason"] = reason
+		}
+	}
+	if granted.Has(PermConversationReadInbound) {
+		if in.InboundConversation != nil {
+			inbound["conversation"] = DeepCopyMap(in.InboundConversation)
+		} else {
+			inbound["conversation"] = map[string]any{
+				"available":         false,
+				"unavailableReason": "analyzer_not_available",
+				"source":            "inbound",
+			}
+		}
+	}
+	if len(inbound) > 0 {
+		ctxMap["inbound"] = inbound
+	}
+
+	if in.Route != nil {
+		ctxMap["route"] = map[string]any{
+			"groupId":        in.Route.GroupID,
+			"groupName":      in.Route.GroupName,
+			"candidateIndex": in.Route.CandidateIndex,
+			"candidateCount": in.Route.CandidateCount,
+			"channelId":      in.Route.ChannelID,
+			"channelName":    in.Route.ChannelName,
+			"modelName":      in.Route.ModelName,
+			"keyId":          in.Route.KeyID,
+			"keyRemark":      in.Route.KeyRemark,
+			"attemptNumber":  in.Route.AttemptNumber,
+		}
+	}
+	if len(in.Candidates) > 0 {
+		cands := make([]map[string]any, len(in.Candidates))
+		for i, c := range in.Candidates {
+			cands[i] = map[string]any{
+				"channelId":      c.ChannelID,
+				"modelName":      c.ModelName,
+				"priority":       c.Priority,
+				"weight":         c.Weight,
+				"rateMultiplier": c.RateMultiplier,
+			}
+		}
+		ctxMap["candidates"] = cands
+	}
+
+	if in.OutboundProtocol != "" || len(in.OutboundBody) > 0 || in.OutboundConv != nil {
+		outbound := map[string]any{
+			"protocol": in.OutboundProtocol,
+			"isJson":   in.OutboundIsJSON,
+		}
+		if granted.Has(PermRequestReadHeaders) && in.OutboundHeaders != nil {
+			outbound["headers"] = RedactHeaders(in.OutboundHeaders)
+		}
+		if granted.Has(PermRequestReadOutbound) && in.OutboundIsJSON && len(in.OutboundBody) > 0 {
+			if doc, ok, reason := decodeBodyForContext(in.OutboundBody); ok {
+				outbound["body"] = doc
+				outbound["bodyAvailable"] = true
+			} else {
+				outbound["bodyAvailable"] = false
+				outbound["bodyUnavailableReason"] = reason
+			}
+		} else if granted.Has(PermRequestReadOutbound) && !in.OutboundIsJSON {
+			outbound["bodyAvailable"] = false
+			outbound["bodyUnavailableReason"] = "non_json"
+		}
+		if granted.Has(PermConversationReadOutbound) {
+			if in.OutboundConv != nil {
+				outbound["conversation"] = DeepCopyMap(in.OutboundConv)
+			} else {
+				outbound["conversation"] = map[string]any{
+					"available":         false,
+					"unavailableReason": "analyzer_not_available",
+					"source":            "outbound",
+				}
+			}
+		}
+		ctxMap["outbound"] = outbound
+	}
+
+	if in.AttemptResult != nil {
+		ctxMap["attempt"] = map[string]any{
+			"status":             in.AttemptResult.Status,
+			"upstreamStatusCode": in.AttemptResult.UpstreamStatusCode,
+			"durationMs":         in.AttemptResult.DurationMS,
+			"errorCode":          in.AttemptResult.ErrorCode,
+		}
+	}
+	if in.RequestSuccess != nil {
+		ctxMap["result"] = map[string]any{
+			"success":    *in.RequestSuccess,
+			"durationMs": in.RequestDurationMS,
+		}
+	}
+	return ctxMap
+}

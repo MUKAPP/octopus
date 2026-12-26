@@ -19,21 +19,35 @@ const (
 	AttemptSkipped      AttemptStatus = "skipped"       // 其他原因跳过（禁用、无Key、类型不兼容等）
 )
 
+// AttemptExtensionDecision 保存候选尝试关联的结构化扩展决策摘要（仅限标量字段）。
+type AttemptExtensionDecision struct {
+	ExtensionID      string         `json:"extension_id"`
+	ExtensionVersion string         `json:"extension_version,omitempty"`
+	BindingID        int64          `json:"binding_id,omitempty"`
+	Hook             string         `json:"hook,omitempty"`
+	Action           string         `json:"action"`
+	Reason           string         `json:"reason,omitempty"`
+	Mode             string         `json:"mode,omitempty"`
+	AlgorithmVersion string         `json:"algorithm_version,omitempty"`
+	Fields           map[string]any `json:"fields,omitempty"`
+}
+
 // ChannelAttempt 记录单次渠道尝试的决策和结果
 type ChannelAttempt struct {
-	ChannelID          int           `json:"channel_id"`
-	ChannelKeyID       int           `json:"channel_key_id,omitempty"`
-	ChannelKeyRemark   string        `json:"channel_key_remark,omitempty"`
-	ChannelName        string        `json:"channel_name"`
-	ModelName          string        `json:"model_name"`
-	RateMultiplier     float64       `json:"rate_multiplier"`
-	AttemptNum         int           `json:"attempt_num"`
-	Status             AttemptStatus `json:"status"`
-	Duration           int           `json:"duration"`
-	StartedAtMS        int64         `json:"started_at_ms,omitempty"` // 本次尝试的服务端开始时刻（Unix 毫秒）；跳过条目为零值
-	Sticky             bool          `json:"sticky,omitempty"`
-	Msg                string        `json:"msg,omitempty"`
-	UpstreamStatusCode int           `json:"upstream_status_code,omitempty"`
+	ChannelID          int                       `json:"channel_id"`
+	ChannelKeyID       int                       `json:"channel_key_id,omitempty"`
+	ChannelKeyRemark   string                    `json:"channel_key_remark,omitempty"`
+	ChannelName        string                    `json:"channel_name"`
+	ModelName          string                    `json:"model_name"`
+	RateMultiplier     float64                   `json:"rate_multiplier"`
+	AttemptNum         int                       `json:"attempt_num"`
+	Status             AttemptStatus             `json:"status"`
+	Duration           int                       `json:"duration"`
+	StartedAtMS        int64                     `json:"started_at_ms,omitempty"` // 本次尝试的服务端开始时刻（Unix 毫秒）；跳过条目为零值
+	Sticky             bool                      `json:"sticky,omitempty"`
+	Msg                string                    `json:"msg,omitempty"`
+	UpstreamStatusCode int                       `json:"upstream_status_code,omitempty"`
+	ExtensionDecision  *AttemptExtensionDecision `json:"extension_decision,omitempty"`
 }
 
 // RelayLogContentOmission 记录结构化预览中被裁剪的一个字段；path 为 JSON Pointer，根为 ""。

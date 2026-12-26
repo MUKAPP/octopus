@@ -71,6 +71,14 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.StatsUsage{},
 		&model.RequestMetadata{},
 		&model.RelayLog{},
+		&model.Extension{},
+		&model.ExtensionRelease{},
+		&model.ExtensionUIGrant{},
+		&model.ExtensionBinding{},
+		&model.ExtensionSessionState{},
+		&model.ExtensionQuotaReservation{},
+		&model.ExtensionKV{},
+		&model.ExtensionAudit{},
 		&migrate.MigrationRecord{},
 	); err != nil {
 		return err

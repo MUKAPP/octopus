@@ -1,0 +1,563 @@
+package extension
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	SupportedAPIVersion = "octopus.extension/v1"
+	SupportedKind       = "Extension"
+	DefaultPriority     = 100
+	DefaultTimeoutMS    = 50
+	MaxTimeoutMS        = 500
+	MaxPackageFileBytes = 8 << 20
+	MaxManifestBytes    = 256 << 10
+)
+
+var (
+	extensionIDPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
+	extensionVersionPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,63}$`)
+	validFailurePolicies    = map[string]struct{}{
+		"fail_closed":    {},
+		"fail_open":      {},
+		"skip_candidate": {},
+		"reject_request": {},
+	}
+)
+
+// ManifestMetadata 描述扩展身份信息。
+type ManifestMetadata struct {
+	ID          string `yaml:"id" json:"id"`
+	Name        string `yaml:"name" json:"name"`
+	Version     string `yaml:"version" json:"version"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+}
+
+// ManifestRuntime 描述服务端扩展运行时入口与默认超时。
+type ManifestRuntime struct {
+	Type       string `yaml:"type" json:"type"`
+	Entrypoint string `yaml:"entrypoint,omitempty" json:"entrypoint,omitempty"`
+	TimeoutMS  int    `yaml:"timeoutMs,omitempty" json:"timeoutMs,omitempty"`
+}
+
+// Manifest 表示扩展包清单文件（manifest.yaml / .yml / .json）的完整结构。
+type Manifest struct {
+	APIVersion          string            `yaml:"apiVersion" json:"apiVersion"`
+	Kind                string            `yaml:"kind" json:"kind"`
+	Metadata            ManifestMetadata  `yaml:"metadata" json:"metadata"`
+	Runtime             ManifestRuntime   `yaml:"runtime,omitempty" json:"runtime,omitempty"`
+	Permissions         []Permission      `yaml:"permissions,omitempty" json:"permissions,omitempty"`
+	Hooks               []Hook            `yaml:"hooks,omitempty" json:"hooks,omitempty"`
+	Priority            *int              `yaml:"priority,omitempty" json:"priority,omitempty"`
+	ConfigSchemaVersion string            `yaml:"configSchemaVersion,omitempty" json:"configSchemaVersion,omitempty"`
+	ConfigSchema        map[string]any    `yaml:"configSchema,omitempty" json:"configSchema,omitempty"`
+	Config              map[string]any    `yaml:"config,omitempty" json:"config,omitempty"`
+	FailurePolicy       map[Hook]string   `yaml:"failurePolicy,omitempty" json:"failurePolicy,omitempty"`
+	UI                  map[string]any    `yaml:"ui,omitempty" json:"ui,omitempty"`
+	Locales             map[string]string `yaml:"locales,omitempty" json:"locales,omitempty"`
+}
+
+// EffectivePriority 返回扩展优先级，未显式设置时默认为 100。
+func (m *Manifest) EffectivePriority() int {
+	if m == nil || m.Priority == nil {
+		return DefaultPriority
+	}
+	return *m.Priority
+}
+
+// EffectiveRuntimeType 返回规范化后的运行时类型。
+func (m *Manifest) EffectiveRuntimeType() string {
+	if m == nil {
+		return ""
+	}
+	rt := strings.TrimSpace(strings.ToLower(m.Runtime.Type))
+	if rt == "" && m.Runtime.Entrypoint == "" && len(m.UI) > 0 {
+		return "ui-only"
+	}
+	if rt == "" {
+		return "javascript"
+	}
+	return rt
+}
+
+// EffectiveTimeoutMS 返回受宿主上限约束的单次执行超时时间（毫秒）。
+func (m *Manifest) EffectiveTimeoutMS() int {
+	if m == nil || m.Runtime.TimeoutMS <= 0 {
+		return DefaultTimeoutMS
+	}
+	if m.Runtime.TimeoutMS > MaxTimeoutMS {
+		return MaxTimeoutMS
+	}
+	return m.Runtime.TimeoutMS
+}
+
+// HasHook 判断清单是否声明了指定 Hook。
+func (m *Manifest) HasHook(h Hook) bool {
+	if m == nil {
+		return false
+	}
+	return slices.Contains(m.Hooks, h)
+}
+
+// ScannedPackage 是磁盘扫描结果，仅校验元数据和计算摘要，绝不执行入口脚本。
+type ScannedPackage struct {
+	ID            string    `json:"id"`
+	Version       string    `json:"version"`
+	PackagePath   string    `json:"package_path"`
+	ContentDigest string    `json:"content_digest"`
+	UIAssetDigest string    `json:"ui_asset_digest,omitempty"`
+	Manifest      *Manifest `json:"manifest"`
+	ManifestJSON  string    `json:"manifest_json"`
+	HasServerCode bool      `json:"has_server_code"`
+	HasUI         bool      `json:"has_ui"`
+}
+
+// ParseManifestBytes 解析并严格校验 YAML 或 JSON 清单内容。
+func ParseManifestBytes(data []byte) (*Manifest, error) {
+	if len(data) == 0 {
+		return nil, errors.New("empty manifest")
+	}
+	if len(data) > MaxManifestBytes {
+		return nil, fmt.Errorf("manifest exceeds max size %d bytes", MaxManifestBytes)
+	}
+	var m Manifest
+	if err := yaml.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("parse manifest: %w", err)
+	}
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// Validate 对 Manifest 执行完整的静态契约校验。
+func (m *Manifest) Validate() error {
+	if m == nil {
+		return errors.New("nil manifest")
+	}
+	if m.APIVersion != SupportedAPIVersion {
+		return fmt.Errorf("unsupported apiVersion: %q (expected %s)", m.APIVersion, SupportedAPIVersion)
+	}
+	if m.Kind != SupportedKind {
+		return fmt.Errorf("unsupported kind: %q (expected %s)", m.Kind, SupportedKind)
+	}
+	if !extensionIDPattern.MatchString(m.Metadata.ID) {
+		return fmt.Errorf("invalid extension id: %q", m.Metadata.ID)
+	}
+	if strings.TrimSpace(m.Metadata.Name) == "" {
+		return errors.New("metadata.name is required")
+	}
+	if !extensionVersionPattern.MatchString(m.Metadata.Version) {
+		return fmt.Errorf("invalid extension version: %q", m.Metadata.Version)
+	}
+	rt := m.EffectiveRuntimeType()
+	switch rt {
+	case "javascript":
+		if len(m.Hooks) > 0 && strings.TrimSpace(m.Runtime.Entrypoint) == "" {
+			return errors.New("runtime.entrypoint is required when hooks are declared")
+		}
+		if m.Runtime.Entrypoint != "" {
+			if err := validateRelativeAssetPath(m.Runtime.Entrypoint); err != nil {
+				return fmt.Errorf("invalid runtime.entrypoint: %w", err)
+			}
+		}
+	case "ui-only":
+		if len(m.Hooks) > 0 {
+			return errors.New("ui-only extension cannot declare server hooks")
+		}
+	default:
+		return fmt.Errorf("unsupported runtime.type: %q", m.Runtime.Type)
+	}
+	if m.Runtime.TimeoutMS < 0 {
+		return errors.New("runtime.timeoutMs must be non-negative")
+	}
+	if m.Runtime.TimeoutMS > MaxTimeoutMS {
+		return fmt.Errorf("runtime.timeoutMs %d exceeds host limit %d", m.Runtime.TimeoutMS, MaxTimeoutMS)
+	}
+
+	seenPerms := make(map[Permission]struct{}, len(m.Permissions))
+	for _, p := range m.Permissions {
+		if err := ValidatePermission(p); err != nil {
+			return err
+		}
+		if _, dup := seenPerms[p]; dup {
+			return fmt.Errorf("duplicate permission: %q", p)
+		}
+		seenPerms[p] = struct{}{}
+	}
+
+	seenHooks := make(map[Hook]struct{}, len(m.Hooks))
+	for _, h := range m.Hooks {
+		if err := ValidateHook(h); err != nil {
+			return err
+		}
+		if _, dup := seenHooks[h]; dup {
+			return fmt.Errorf("duplicate hook: %q", h)
+		}
+		seenHooks[h] = struct{}{}
+	}
+
+	for h, policy := range m.FailurePolicy {
+		if err := ValidateHook(h); err != nil {
+			return fmt.Errorf("failurePolicy key: %w", err)
+		}
+		if _, ok := validFailurePolicies[policy]; !ok {
+			return fmt.Errorf("invalid failurePolicy %q for hook %q", policy, h)
+		}
+	}
+
+	if m.ConfigSchema != nil && m.Config != nil {
+		if err := ValidateConfig(m.ConfigSchema, m.Config); err != nil {
+			return fmt.Errorf("default config validation failed: %w", err)
+		}
+	}
+	return nil
+}
+
+// validateRelativeAssetPath 检查扩展包内相对路径不包含绝对路径、盘符或上级跳转。
+func validateRelativeAssetPath(rel string) error {
+	trimmed := strings.TrimSpace(rel)
+	if trimmed == "" {
+		return errors.New("empty path")
+	}
+	if strings.ContainsRune(trimmed, 0) {
+		return errors.New("path contains NUL byte")
+	}
+	if strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "\\") || filepath.IsAbs(trimmed) {
+		return fmt.Errorf("absolute path not allowed: %q", rel)
+	}
+	normalized := filepath.ToSlash(trimmed)
+	if len(normalized) >= 2 && normalized[1] == ':' {
+		return fmt.Errorf("drive-prefixed path not allowed: %q", rel)
+	}
+	clean := filepath.Clean(filepath.FromSlash(normalized))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("path escapes package root: %q", rel)
+	}
+	return nil
+}
+
+// resolveSafePackageDir 验证 rootDir/<extID>/<version> 存在且未通过符号链接逃逸 rootDir。
+func resolveSafePackageDir(rootDir, extID, version string) (string, error) {
+	if !extensionIDPattern.MatchString(extID) {
+		return "", fmt.Errorf("invalid extension id: %q", extID)
+	}
+	if !extensionVersionPattern.MatchString(version) {
+		return "", fmt.Errorf("invalid extension version: %q", version)
+	}
+	absRoot, err := filepath.Abs(rootDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve extensions root: %w", err)
+	}
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return "", fmt.Errorf("eval extensions root symlink: %w", err)
+	}
+
+	idDir := filepath.Join(absRoot, extID)
+	if info, err := os.Lstat(idDir); err != nil {
+		return "", fmt.Errorf("stat extension dir: %w", err)
+	} else if info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("symlink extension dir rejected: %s", extID)
+	}
+
+	pkgDir := filepath.Join(idDir, version)
+	info, err := os.Lstat(pkgDir)
+	if err != nil {
+		return "", fmt.Errorf("stat package dir: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("symlink package dir rejected: %s/%s", extID, version)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("package path is not a directory: %s/%s", extID, version)
+	}
+
+	realPkg, err := filepath.EvalSymlinks(pkgDir)
+	if err != nil {
+		return "", fmt.Errorf("eval package dir symlink: %w", err)
+	}
+	if !isWithinDir(realRoot, realPkg) {
+		return "", fmt.Errorf("package dir escapes extensions root: %s/%s", extID, version)
+	}
+	return realPkg, nil
+}
+
+func isWithinDir(base, target string) bool {
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func readRegularFileBounded(path string, maxBytes int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("symlink rejected: %s", filepath.Base(path))
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("non-regular file rejected: %s", filepath.Base(path))
+	}
+	if info.Size() > maxBytes {
+		return nil, fmt.Errorf("file %s exceeds max size %d bytes", filepath.Base(path), maxBytes)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("file %s exceeds max size %d bytes", filepath.Base(path), maxBytes)
+	}
+	return data, nil
+}
+
+func computeDirDigest(pkgDir string, relPrefix string) (string, bool, error) {
+	var files []string
+	err := filepath.WalkDir(pkgDir, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if p == pkgDir {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("symlink inside package rejected: %s", p)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("non-regular entry inside package rejected: %s", p)
+		}
+		rel, err := filepath.Rel(pkgDir, p)
+		if err != nil {
+			return err
+		}
+		slashRel := filepath.ToSlash(rel)
+		if relPrefix != "" && !strings.HasPrefix(slashRel, relPrefix) {
+			return nil
+		}
+		files = append(files, slashRel)
+		return nil
+	})
+	if err != nil {
+		return "", false, err
+	}
+	if len(files) == 0 {
+		return "", false, nil
+	}
+	slices.Sort(files)
+	hasher := sha256.New()
+	for _, rel := range files {
+		full := filepath.Join(pkgDir, filepath.FromSlash(rel))
+		realFull, err := filepath.EvalSymlinks(full)
+		if err != nil {
+			return "", false, err
+		}
+		if !isWithinDir(pkgDir, realFull) {
+			return "", false, fmt.Errorf("file escapes package dir: %s", rel)
+		}
+		data, err := readRegularFileBounded(realFull, MaxPackageFileBytes)
+		if err != nil {
+			return "", false, err
+		}
+		_, _ = hasher.Write([]byte(rel))
+		_, _ = hasher.Write([]byte{0})
+		_, _ = fmt.Fprintf(hasher, "%d\n", len(data))
+		_, _ = hasher.Write(data)
+		_, _ = hasher.Write([]byte{0})
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), true, nil
+}
+
+func findManifestFile(pkgDir string) (string, error) {
+	for _, name := range []string{"manifest.yaml", "manifest.yml", "manifest.json"} {
+		candidate := filepath.Join(pkgDir, name)
+		info, err := os.Lstat(candidate)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return "", err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("manifest symlink rejected: %s", name)
+		}
+		if info.Mode().IsRegular() {
+			return candidate, nil
+		}
+	}
+	return "", errors.New("manifest.yaml not found in package directory")
+}
+
+// ScanPackageDir 校验并摘要单个 <rootDir>/<extID>/<version> 扩展包，不执行任何脚本。
+func ScanPackageDir(rootDir, extID, version string) (*ScannedPackage, error) {
+	pkgDir, err := resolveSafePackageDir(rootDir, extID, version)
+	if err != nil {
+		return nil, err
+	}
+	manifestPath, err := findManifestFile(pkgDir)
+	if err != nil {
+		return nil, err
+	}
+	manifestBytes, err := readRegularFileBounded(manifestPath, MaxManifestBytes)
+	if err != nil {
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	manifest, err := ParseManifestBytes(manifestBytes)
+	if err != nil {
+		return nil, err
+	}
+	if manifest.Metadata.ID != extID {
+		return nil, fmt.Errorf("manifest id %q does not match directory %q", manifest.Metadata.ID, extID)
+	}
+	if manifest.Metadata.Version != version {
+		return nil, fmt.Errorf("manifest version %q does not match directory %q", manifest.Metadata.Version, version)
+	}
+
+	hasServerCode := false
+	if manifest.EffectiveRuntimeType() == "javascript" && manifest.Runtime.Entrypoint != "" {
+		entryPath := filepath.Join(pkgDir, filepath.FromSlash(filepath.ToSlash(manifest.Runtime.Entrypoint)))
+		realEntry, err := filepath.EvalSymlinks(entryPath)
+		if err != nil {
+			return nil, fmt.Errorf("resolve entrypoint %q: %w", manifest.Runtime.Entrypoint, err)
+		}
+		if !isWithinDir(pkgDir, realEntry) {
+			return nil, fmt.Errorf("entrypoint escapes package root: %s", manifest.Runtime.Entrypoint)
+		}
+		if _, err := readRegularFileBounded(realEntry, MaxPackageFileBytes); err != nil {
+			return nil, fmt.Errorf("read entrypoint: %w", err)
+		}
+		hasServerCode = true
+	}
+
+	contentDigest, _, err := computeDirDigest(pkgDir, "")
+	if err != nil {
+		return nil, fmt.Errorf("compute package digest: %w", err)
+	}
+	uiDigest, hasUI, err := computeDirDigest(pkgDir, "ui/")
+	if err != nil {
+		return nil, fmt.Errorf("compute ui digest: %w", err)
+	}
+	if !hasUI && len(manifest.UI) > 0 {
+		hasUI = true
+	}
+
+	manifestJSONBytes, err := json.Marshal(manifest)
+	if err != nil {
+		return nil, fmt.Errorf("marshal manifest: %w", err)
+	}
+	return &ScannedPackage{
+		ID:            manifest.Metadata.ID,
+		Version:       manifest.Metadata.Version,
+		PackagePath:   filepath.ToSlash(filepath.Join(extID, version)),
+		ContentDigest: contentDigest,
+		UIAssetDigest: uiDigest,
+		Manifest:      manifest,
+		ManifestJSON:  string(manifestJSONBytes),
+		HasServerCode: hasServerCode,
+		HasUI:         hasUI,
+	}, nil
+}
+
+// ReadPackageEntrypoint 在校验路径与摘要边界后读取服务端 JS 入口源码。
+func ReadPackageEntrypoint(rootDir, extID, version, entrypoint string) (string, error) {
+	if err := validateRelativeAssetPath(entrypoint); err != nil {
+		return "", err
+	}
+	pkgDir, err := resolveSafePackageDir(rootDir, extID, version)
+	if err != nil {
+		return "", err
+	}
+	entryPath := filepath.Join(pkgDir, filepath.FromSlash(filepath.ToSlash(entrypoint)))
+	info, err := os.Lstat(entryPath)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("entrypoint symlink rejected: %s", entrypoint)
+	}
+	realEntry, err := filepath.EvalSymlinks(entryPath)
+	if err != nil {
+		return "", err
+	}
+	if !isWithinDir(pkgDir, realEntry) {
+		return "", fmt.Errorf("entrypoint escapes package root: %s", entrypoint)
+	}
+	data, err := readRegularFileBounded(realEntry, MaxPackageFileBytes)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// ScanDirectory 遍历 rootDir 下所有 <id>/<version> 扩展包，仅发现不启用、不执行脚本。
+func ScanDirectory(rootDir string) ([]ScannedPackage, []string, error) {
+	if strings.TrimSpace(rootDir) == "" {
+		return nil, nil, nil
+	}
+	entries, err := os.ReadDir(rootDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil, nil
+		}
+		return nil, nil, err
+	}
+	var packages []ScannedPackage
+	var warnings []string
+	for _, idEntry := range entries {
+		if !idEntry.IsDir() || idEntry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		extID := idEntry.Name()
+		if !extensionIDPattern.MatchString(extID) {
+			continue
+		}
+		verEntries, err := os.ReadDir(filepath.Join(rootDir, extID))
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: %v", extID, err))
+			continue
+		}
+		for _, verEntry := range verEntries {
+			if !verEntry.IsDir() || verEntry.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			version := verEntry.Name()
+			pkg, err := ScanPackageDir(rootDir, extID, version)
+			if err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s/%s: %v", extID, version, err))
+				continue
+			}
+			packages = append(packages, *pkg)
+		}
+	}
+	slices.SortFunc(packages, func(a, b ScannedPackage) int {
+		if a.ID != b.ID {
+			return strings.Compare(a.ID, b.ID)
+		}
+		return strings.Compare(a.Version, b.Version)
+	})
+	return packages, warnings, nil
+}

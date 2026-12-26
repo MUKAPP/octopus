@@ -1,0 +1,348 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/bestruirui/octopus/internal/extension"
+	"github.com/bestruirui/octopus/internal/model"
+	"github.com/bestruirui/octopus/internal/server/middleware"
+	"github.com/bestruirui/octopus/internal/server/resp"
+	"github.com/bestruirui/octopus/internal/server/router"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+func init() {
+	router.NewGroupRouter("/api/v1/extensions").
+		Use(middleware.Auth()).
+		AddRoute(router.NewRoute("", http.MethodGet).Handle(listExtensions)).
+		AddRoute(router.NewRoute("/scan", http.MethodPost).Handle(scanExtensions)).
+		AddRoute(router.NewRoute("/bindings", http.MethodGet).Handle(listExtensionBindings)).
+		AddRoute(router.NewRoute("/audits", http.MethodGet).Handle(listExtensionAudits)).
+		AddRoute(router.NewRoute("/quota", http.MethodGet).Handle(listExtensionQuotas)).
+		AddRoute(router.NewRoute("/:id", http.MethodGet).Handle(getExtension)).
+		AddRoute(router.NewRoute("/:id", http.MethodDelete).Handle(uninstallExtension)).
+		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodDelete).Handle(deleteExtensionBinding))
+
+	router.NewGroupRouter("/api/v1/extensions").
+		Use(middleware.Auth()).
+		Use(middleware.RequireJSON()).
+		AddRoute(router.NewRoute("/install", http.MethodPost).Handle(installExtension)).
+		AddRoute(router.NewRoute("/:id/enable", http.MethodPost).Handle(enableExtension)).
+		AddRoute(router.NewRoute("/:id/config", http.MethodPut).Handle(updateExtensionConfig)).
+		AddRoute(router.NewRoute("/:id/permissions", http.MethodPost).Handle(updateExtensionPermissions)).
+		AddRoute(router.NewRoute("/:id/rollback", http.MethodPost).Handle(rollbackExtension)).
+		AddRoute(router.NewRoute("/bindings", http.MethodPost).Handle(createExtensionBinding)).
+		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodPut).Handle(updateExtensionBinding))
+}
+
+func requireExtensionManager(c *gin.Context) *extension.Manager {
+	mgr := extension.DefaultManager()
+	if mgr == nil {
+		resp.Error(c, http.StatusServiceUnavailable, "extension manager not initialized")
+		return nil
+	}
+	return mgr
+}
+
+func listExtensions(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	items, err := mgr.ListExtensions(c.Request.Context())
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	snap := mgr.Snapshot()
+	rev := int64(0)
+	if snap != nil {
+		rev = snap.Revision
+	}
+	resp.Success(c, gin.H{
+		"revision": rev,
+		"items":    items,
+	})
+}
+
+func scanExtensions(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	pkgs, warnings, err := mgr.Scan()
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, gin.H{
+		"packages": pkgs,
+		"warnings": warnings,
+	})
+}
+
+func installExtension(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req extension.InstallInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	ext, err := mgr.Install(c.Request.Context(), req)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, ext)
+}
+
+func getExtension(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	detail, err := mgr.GetExtension(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+			return
+		}
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, detail)
+}
+
+func enableExtension(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	ext, err := mgr.SetEnabled(c.Request.Context(), c.Param("id"), req.Enabled)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+			return
+		}
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, ext)
+}
+
+func updateExtensionConfig(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		Config map[string]any `json:"config"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	ext, err := mgr.UpdateConfig(c.Request.Context(), c.Param("id"), req.Config)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+			return
+		}
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, ext)
+}
+
+func updateExtensionPermissions(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		Permissions []extension.Permission `json:"permissions"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	ext, err := mgr.UpdatePermissions(c.Request.Context(), c.Param("id"), req.Permissions)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+			return
+		}
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, ext)
+}
+
+func rollbackExtension(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		Version string `json:"version" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	ext, err := mgr.Rollback(c.Request.Context(), c.Param("id"), req.Version)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+			return
+		}
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, ext)
+}
+
+func uninstallExtension(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	if err := mgr.Uninstall(c.Request.Context(), c.Param("id")); err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, nil)
+}
+
+func listExtensionBindings(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	items, err := mgr.ListBindings(c.Request.Context(), c.Query("extension_id"))
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, items)
+}
+
+func createExtensionBinding(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req model.ExtensionBinding
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	created, err := mgr.CreateBinding(c.Request.Context(), &req)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, created)
+}
+
+func updateExtensionBinding(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("binding_id"), 10, 64)
+	if err != nil || id <= 0 {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	var req model.ExtensionBinding
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	updated, err := mgr.UpdateBinding(c.Request.Context(), id, &req)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
+			return
+		}
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	resp.Success(c, updated)
+}
+
+func deleteExtensionBinding(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("binding_id"), 10, 64)
+	if err != nil || id <= 0 {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+		return
+	}
+	if err := mgr.DeleteBinding(c.Request.Context(), id); err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, nil)
+}
+
+func listExtensionAudits(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var reqID int64
+	if raw := c.Query("request_id"); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || parsed <= 0 {
+			resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+			return
+		}
+		reqID = parsed
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	items, err := mgr.Audit().List(c.Request.Context(), extension.AuditFilter{
+		RequestID:   reqID,
+		ExtensionID: c.Query("extension_id"),
+		Hook:        c.Query("hook"),
+		Decision:    c.Query("decision"),
+		Limit:       limit,
+		Offset:      offset,
+	})
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, items)
+}
+
+func listExtensionQuotas(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	items, err := mgr.State().ListQuotaStates(c.Request.Context(), c.Query("extension_id"), c.Query("quota_scope_id"), limit)
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, items)
+}

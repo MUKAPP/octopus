@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/helper"
 	dbmodel "github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
@@ -103,9 +104,33 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		clientHeaders = c.Request.Header.Clone()
 	}
 
-	internalRequest, err := parseRequest(c, inboundType, inAdapter)
+	extMgr := extension.DefaultManager()
+	var extSnap *extension.Snapshot
+	if extMgr != nil {
+		extSnap = extMgr.Snapshot()
+	}
+
+	internalRequest, err := parseRequest(c, inboundType, inAdapter, extMgr, extSnap)
 	if err != nil {
 		return nil, err
+	}
+	originalModel := internalRequest.Model
+
+	var rawHeaders http.Header
+	if clientHeaders != nil {
+		rawHeaders = clientHeaders
+	} else {
+		rawHeaders = c.Request.Header
+	}
+	internalRequest, rejErr, err := runInboundParsedExtension(c, inboundType, internalRequest, rawHeaders, extMgr, extSnap)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return nil, err
+	}
+	if rejErr != nil {
+		tmp := &relayRun{c: c, inboundType: inboundType}
+		tmp.writeExtensionRejectError(rejErr.statusCode, rejErr.errType, rejErr.message)
+		return nil, rejErr
 	}
 
 	if err := validateSupportedModel(c, internalRequest.Model); err != nil {
@@ -120,19 +145,16 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 
 	apiKeyID := c.GetInt("api_key_id")
 	iter := balancer.NewIterator(group, apiKeyID, internalRequest.Model)
-	if iter.Len() == 0 {
-		err := errors.New("no available channel")
-		resp.Error(c, http.StatusServiceUnavailable, err.Error())
-		return nil, err
-	}
-
 	debugEnabled, _ := op.SettingGetBool(dbmodel.SettingKeyDebugMode)
-	return &relayRun{
-		c:               c,
-		inAdapter:       inAdapter,
-		inboundType:     inboundType,
-		internalRequest: internalRequest,
-		clientHeaders:   clientHeaders,
+	runObj := &relayRun{
+		c:                    c,
+		inAdapter:            inAdapter,
+		inboundType:          inboundType,
+		internalRequest:      internalRequest,
+		clientHeaders:        clientHeaders,
+		extManager:           extMgr,
+		extSnapshot:          extSnap,
+		originalRequestModel: originalModel,
 		metrics: &RelayMetrics{
 			DebugEnabled:    debugEnabled,
 			ClientProtocol:  string(inboundType),
@@ -144,7 +166,21 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		iter:  iter,
 		group: group,
 		tried: make(map[relaySelectionKey]struct{}),
-	}, nil
+	}
+	if err := runObj.runBeforeRouteExtensions(c.Request.Context(), group.ID, iter); err != nil {
+		if runObj.extRejectedErr != nil {
+			runObj.writeExtensionRejectError(runObj.extRejectedErr.statusCode, runObj.extRejectedErr.errType, runObj.extRejectedErr.message)
+			return nil, runObj.extRejectedErr
+		}
+		resp.Error(c, http.StatusServiceUnavailable, err.Error())
+		return nil, err
+	}
+	if iter.Len() == 0 {
+		err := errors.New("no available channel")
+		resp.Error(c, http.StatusServiceUnavailable, err.Error())
+		return nil, err
+	}
+	return runObj, nil
 }
 
 func (r *relayRun) run() {
@@ -173,6 +209,13 @@ func (r *relayRun) run() {
 				}
 
 				attempt, err := r.prepareAttempt()
+				if r.extRejectedErr != nil {
+					r.removeActive()
+					r.writeExtensionRejectError(r.extRejectedErr.statusCode, r.extRejectedErr.errType, r.extRejectedErr.message)
+					r.metrics.Save(ctx, false, r.extRejectedErr, r.iter.Attempts())
+					r.notifyRequestFinished(ctx, false)
+					return
+				}
 				if err != nil {
 					lastErr = err
 				}
@@ -184,6 +227,7 @@ func (r *relayRun) run() {
 				if err == nil {
 					r.removeActive()
 					r.metrics.Save(ctx, true, nil, r.iter.Attempts())
+					r.notifyRequestFinished(ctx, true)
 					return
 				}
 				if responseFinalized {
@@ -197,6 +241,7 @@ func (r *relayRun) run() {
 					}
 					r.removeActive()
 					r.metrics.Save(ctx, false, err, r.iter.Attempts())
+					r.notifyRequestFinished(ctx, false)
 					return
 				}
 				lastErr = err
@@ -210,6 +255,7 @@ func (r *relayRun) run() {
 	r.removeActive()
 	r.writeFinalError(ctx, lastErr)
 	r.metrics.Save(ctx, false, lastErr, r.iter.Attempts())
+	r.notifyRequestFinished(ctx, false)
 }
 
 // registerActive 在请求开始时登记为进行中状态；ID 同时用于最终日志，便于前端关联。
@@ -463,6 +509,10 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		r.candidateDone = true
 		return nil, nil
 	}
+	if r.isExtSkippedChannel(item.ChannelID) {
+		r.candidateDone = true
+		return nil, nil
+	}
 
 	if !r.candidateLoaded {
 		r.candidateLoaded = true
@@ -548,8 +598,84 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 			r.emitAttemptsSince(start)
 			continue
 		}
+
+		var preparedOutbound *httpclient.Request
+		var preparedReq *llm.Request
+		var preparedOverride, preparedAppend string
+		var quotaLeases []*extension.QuotaLease
+		if r.hasExtensionWork() {
+			scope := extension.BindingScope{
+				ChannelID: channel.ID,
+				GroupID:   r.group.ID,
+				ModelName: r.metrics.RequestModel,
+				APIKeyID:  r.metrics.APIKeyID,
+			}
+			if r.extSnapshot.HasCandidateWork(scope) {
+				candIn := r.buildCandidateExtensionInput(item, channel, usedKey, len(r.iter.Attempts())+1)
+				if v := r.extManager.RunBeforeCandidate(r.c.Request.Context(), r.extSnapshot, scope, candIn); v.Action != extension.ActionPass {
+					if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop {
+						r.setExtensionReject(v)
+						r.candidateDone = true
+						return nil, r.extRejectedErr
+					}
+					start := len(r.iter.Attempts())
+					r.iter.SkipWithExtension(channel.ID, usedKey.ID, channel.Name, extension.DescribeDecision(v), v.AttemptDecision(extension.HookBeforeCandidate))
+					r.emitAttemptsSince(start)
+					if v.Action == extension.ActionDeferCandidate {
+						r.deferSelection(selection, relayDeferExtension)
+						continue
+					}
+					r.markExtSkippedChannel(channel.ID)
+					r.candidateDone = true
+					return nil, errors.New(extension.DescribeDecision(v))
+				}
+
+				if r.extSnapshot.HasHook(extension.HookBeforeOutboundTransform) ||
+					r.extSnapshot.HasHook(extension.HookOnOutboundRequest) ||
+					r.extSnapshot.HasHook(extension.HookBeforeDispatch) ||
+					r.extSnapshot.HasRequiredBindingFor(scope) ||
+					r.extSnapshot.HasAnyQuotaBinding {
+					var verdict *extension.Verdict
+					var prepErr error
+					preparedOutbound, preparedReq, preparedOverride, preparedAppend, quotaLeases, verdict, prepErr = r.prepareCandidateWithExtensions(r.c.Request.Context(), item, channel, usedKey, outAdapter, scope)
+					if prepErr != nil {
+						start := len(r.iter.Attempts())
+						r.iter.Skip(channel.ID, usedKey.ID, channel.Name, prepErr.Error())
+						r.emitAttemptsSince(start)
+						continue
+					}
+					if verdict != nil {
+						if verdict.Action == extension.ActionRejectRequest || verdict.Action == extension.ActionStop {
+							r.setExtensionReject(verdict)
+							r.candidateDone = true
+							return nil, r.extRejectedErr
+						}
+						start := len(r.iter.Attempts())
+						hookName := extension.HookBeforeDispatch
+						if verdict.Reason == "non_json_body" || verdict.Reason == "patch_conflict" || verdict.Reason == "patch_error" || verdict.Reason == "header_patch_conflict" || verdict.Reason == "header_patch_error" {
+							hookName = extension.HookOnOutboundRequest
+						}
+						r.iter.SkipWithExtension(channel.ID, usedKey.ID, channel.Name, extension.DescribeDecision(verdict), verdict.AttemptDecision(hookName))
+						r.emitAttemptsSince(start)
+						if verdict.Action == extension.ActionDeferCandidate {
+							r.deferSelection(selection, relayDeferExtension)
+							continue
+						}
+						if verdict.Reason == "session_limit_reached" || verdict.Reason == "session_identity_unknown" || verdict.Action == extension.ActionSkipCandidate {
+							r.markExtSkippedChannel(channel.ID)
+							r.candidateDone = true
+						}
+						return nil, errors.New(extension.DescribeDecision(verdict))
+					}
+				}
+			}
+		}
+
 		if !r.reopenCircuits && (!r.probe || !balancer.Probe(channel.ID, usedKey.ID, item.ModelName)) {
 			if tripped, _ := balancer.IsTripped(channel.ID, usedKey.ID, item.ModelName); tripped {
+				for _, lease := range quotaLeases {
+					_, _ = r.extManager.State().RollbackQuota(context.WithoutCancel(r.c.Request.Context()), lease.DispatchID)
+				}
 				r.deferSelection(selection, relayDeferCircuit)
 				start := len(r.iter.Attempts())
 				r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name)
@@ -557,7 +683,19 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 				continue
 			}
 		}
-		return r.preparedAttempt(item, channel, usedKey, outAdapter), nil
+		attempt := r.preparedAttempt(item, channel, usedKey, outAdapter)
+		attempt.preparedOutbound = preparedOutbound
+		attempt.quotaLeases = quotaLeases
+		if preparedReq != nil {
+			attempt.attemptRequest = preparedReq
+		}
+		if preparedOverride != "" {
+			r.metrics.ParamOverride = preparedOverride
+		}
+		if preparedAppend != "" {
+			r.metrics.ParamAppend = preparedAppend
+		}
+		return attempt, nil
 	}
 	r.candidateDone = true
 	return nil, nil
@@ -569,6 +707,7 @@ func (ra *relayAttempt) run() (bool, error) {
 	ra.attemptIndex = attemptIndex
 	_, cancel := ra.beginAttemptContext()
 	defer func() {
+		ra.finalizeQuotaLeases(ra.c.Request.Context(), context.Canceled)
 		op.RelayLogStoreClearAttemptCancel(ra.metrics.ID, attemptIndex)
 		ra.endAttemptContext()
 	}()
@@ -577,6 +716,7 @@ func (ra *relayAttempt) run() (bool, error) {
 	op.RelayLogStoreRegisterAttemptCancel(ra.metrics.ID, attemptIndex, cancel)
 
 	upstreamStatusCode, fwdErr := ra.forward()
+	ra.finalizeQuotaLeases(ra.c.Request.Context(), fwdErr)
 	fwdErr = ra.normalizeUpstreamError(fwdErr)
 	observedStatusCode := int(ra.upstreamStatusCode.Load())
 	ra.metrics.UpstreamStatusCode = observedStatusCode
@@ -590,6 +730,7 @@ func (ra *relayAttempt) run() (bool, error) {
 	}
 	ra.usedKey.StatusCode = upstreamStatusCode
 	ra.usedKey.LastUseTimeStamp = time.Now().Unix()
+	attemptModel := ra.effectiveRequest().Model
 
 	if fwdErr == nil {
 		op.ChannelKeyUpdate(ra.usedKey, ra.metrics.Stats.InputCost+ra.metrics.Stats.OutputCost)
@@ -600,8 +741,9 @@ func (ra *relayAttempt) run() (bool, error) {
 			WaitTime:       span.Duration().Milliseconds(),
 			RequestSuccess: 1,
 		})
-		balancer.RecordSuccess(ra.channel.ID, ra.usedKey.ID, ra.internalRequest.Model)
+		balancer.RecordSuccess(ra.channel.ID, ra.usedKey.ID, attemptModel)
 		balancer.SetSticky(ra.metrics.APIKeyID, ra.metrics.RequestModel, ra.channel.ID, ra.usedKey.ID)
+		ra.notifyAttemptFinished(ra.c.Request.Context(), ra, string(dbmodel.AttemptSuccess), observedStatusCode, span.Duration().Milliseconds(), "")
 		return false, nil
 	}
 
@@ -612,7 +754,8 @@ func (ra *relayAttempt) run() (bool, error) {
 		WaitTime:      span.Duration().Milliseconds(),
 		RequestFailed: 1,
 	})
-	balancer.RecordFailure(ra.channel.ID, ra.usedKey.ID, ra.internalRequest.Model)
+	balancer.RecordFailure(ra.channel.ID, ra.usedKey.ID, attemptModel)
+	ra.notifyAttemptFinished(ra.c.Request.Context(), ra, string(dbmodel.AttemptFailed), observedStatusCode, span.Duration().Milliseconds(), "attempt_failed")
 	finalized := ra.responseFinalized()
 	if errors.Is(fwdErr, context.Canceled) && ra.responseCommitted {
 		finalized = true
@@ -621,7 +764,7 @@ func (ra *relayAttempt) run() (bool, error) {
 }
 
 // parseRequest 解析并验证入站请求
-func parseRequest(c *gin.Context, inboundType llm.APIFormat, inAdapter transformer.Inbound) (*llm.Request, error) {
+func parseRequest(c *gin.Context, inboundType llm.APIFormat, inAdapter transformer.Inbound, extMgr *extension.Manager, extSnap *extension.Snapshot) (*llm.Request, error) {
 	if inAdapter == nil {
 		err := fmt.Errorf("unsupported inbound type: %s", inboundType)
 		resp.Error(c, http.StatusBadRequest, err.Error())
@@ -632,6 +775,15 @@ func parseRequest(c *gin.Context, inboundType llm.APIFormat, inAdapter transform
 	if err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return nil, err
+	}
+
+	if rejErr, extErr := runInboundRawExtension(c, inboundType, httpRequest, extMgr, extSnap); extErr != nil {
+		resp.Error(c, http.StatusBadRequest, extErr.Error())
+		return nil, extErr
+	} else if rejErr != nil {
+		tmp := &relayRun{c: c, inboundType: inboundType}
+		tmp.writeExtensionRejectError(rejErr.statusCode, rejErr.errType, rejErr.message)
+		return nil, rejErr
 	}
 
 	internalRequest, err := inAdapter.TransformRequest(c.Request.Context(), httpRequest)
@@ -656,7 +808,8 @@ func (ra *relayAttempt) forward() (int, error) {
 	if ctx == nil {
 		ctx = ra.c.Request.Context()
 	}
-	if ra.internalRequest.RawRequest == nil {
+	req := ra.effectiveRequest()
+	if req.RawRequest == nil {
 		return 0, fmt.Errorf("missing raw request")
 	}
 
@@ -667,32 +820,42 @@ func (ra *relayAttempt) forward() (int, error) {
 	}
 	// 浅拷贝共享 client，仅包裹当前尝试的 transport；保留原连接池、代理和 client 配置。
 	attemptClient := *httpClient
+	if len(ra.quotaLeases) > 0 {
+		// 对受配额保护的调用禁止透明重定向重发，确保每次发包经过同一发送门。
+		attemptClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+	}
 	transport := &relayStatusTransport{
 		base:         httpClient.Transport,
 		statusCode:   &ra.upstreamStatusCode,
 		protocol:     ra.outAdapter.APIFormat(),
 		debugAttempt: ra,
 	}
-	if ra.internalRequest.Stream != nil && *ra.internalRequest.Stream {
+	if req.Stream != nil && *req.Stream {
 		transport.captureStreamError = ra.captureUpstreamError
 	}
 	attemptClient.Transport = transport
 
+	outAdapter := ra.outAdapter
+	if ra.preparedOutbound != nil {
+		outAdapter = wrapPreparedOutbound(outAdapter, ra.preparedOutbound)
+	}
 	relayMiddleware := &relayPipelineMiddleware{attempt: ra}
 	process := func(processCtx context.Context) (*pipeline.Result, error) {
 		return pipeline.NewFactory(httpclient.NewHttpClientWithClient(&attemptClient)).
 			Pipeline(
-				&parsedRequestInbound{Inbound: ra.inAdapter, request: ra.internalRequest},
-				ra.outAdapter,
+				&parsedRequestInbound{Inbound: ra.inAdapter, request: req},
+				outAdapter,
 				// 启用库的输出前预读；出站转换器不实现库的重试接口，失败仍交给 fork 的 balancer。
 				pipeline.WithRetry(1, 0, 0),
 				pipeline.WithMiddlewares(stream.EnsureUsage(), relayMiddleware),
 				pipeline.WithEmptyResponseDetection(),
 			).
-			Process(processCtx, ra.internalRequest.RawRequest)
+			Process(processCtx, req.RawRequest)
 	}
 
-	if ra.internalRequest.Stream != nil && *ra.internalRequest.Stream {
+	if req.Stream != nil && *req.Stream {
 		heartbeatTicker := newRelaySSEHeartbeatTicker(relaySSEHeartbeatInterval)
 		result, heartbeatTicker, processCancel, err := ra.processStreamWithHeartbeat(ctx, heartbeatTicker, process)
 		if err != nil {
@@ -1123,28 +1286,12 @@ func (m *relayPipelineMiddleware) Name() string {
 }
 
 func (m *relayPipelineMiddleware) OnOutboundRawRequest(ctx context.Context, request *httpclient.Request) (*httpclient.Request, error) {
-	if request.Headers == nil {
-		request.Headers = make(http.Header)
-	}
-	// 新版 axonhub 不自动合并客户端 UA；显式补回后，仍允许渠道自定义头覆盖。
-	clientHeaders := m.attempt.clientHeaders
-	if clientHeaders == nil && m.attempt.c != nil && m.attempt.c.Request != nil {
-		clientHeaders = m.attempt.c.Request.Header
-	}
-	if userAgent := clientHeaders.Get("User-Agent"); userAgent != "" {
-		request.Headers.Set("User-Agent", userAgent)
-	}
-	m.attempt.applyChannelRequestOptions(request)
 	outboundFormat := m.attempt.outboundFormat()
-	if m.attempt.channel != nil && m.attempt.internalRequest != nil {
-		thinkingEnabled := m.attempt.internalRequest.ReasoningEffort != "none"
-		if _, err := ensureDeepSeekChatReasoningContent(
-			request,
-			outboundFormat,
-			thinkingEnabled,
-		); err != nil {
-			log.Warnf("failed to preserve DeepSeek reasoning_content: %v", err)
-		}
+	if m.attempt.preparedOutbound != nil {
+		// 预准备阶段已应用参数覆盖/追加、扩展补丁和 DeepSeek 修补，发送门直接复用冻结字节。
+		request = m.attempt.preparedOutbound
+	} else {
+		m.attempt.finalizeOutboundRawRequest(request)
 	}
 	if m.attempt.metrics.DebugEnabled {
 		op.RelayLogStoreDebugRequest(m.attempt.metrics.ID, m.attempt.attemptIndex, request.Body, request.Headers)

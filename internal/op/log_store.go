@@ -28,21 +28,22 @@ const (
 // RelayLogAttempt is the stream/detail representation of a channel decision.
 // Duration is kept in milliseconds for compatibility with model.ChannelAttempt.
 type RelayLogAttempt struct {
-	AttemptIndex       int                 `json:"attempt_index"`
-	ChannelID          int                 `json:"channel_id,omitempty"`
-	ChannelKeyID       int                 `json:"channel_key_id,omitempty"`
-	ChannelKeyRemark   string              `json:"channel_key_remark,omitempty"`
-	ChannelName        string              `json:"channel_name"`
-	ModelName          string              `json:"model_name"`
-	Error              string              `json:"error,omitempty"`
-	Status             model.AttemptStatus `json:"status"`
-	Duration           int                 `json:"duration"`
-	StartedAtMS        int64               `json:"started_at_ms,omitempty"`
-	RateMultiplier     float64             `json:"rate_multiplier"`
-	Sticky             bool                `json:"sticky,omitempty"`
-	AttemptNum         int                 `json:"attempt_num,omitempty"`
-	Msg                string              `json:"msg,omitempty"`
-	UpstreamStatusCode int                 `json:"upstream_status_code,omitempty"`
+	AttemptIndex       int                             `json:"attempt_index"`
+	ChannelID          int                             `json:"channel_id,omitempty"`
+	ChannelKeyID       int                             `json:"channel_key_id,omitempty"`
+	ChannelKeyRemark   string                          `json:"channel_key_remark,omitempty"`
+	ChannelName        string                          `json:"channel_name"`
+	ModelName          string                          `json:"model_name"`
+	Error              string                          `json:"error,omitempty"`
+	Status             model.AttemptStatus             `json:"status"`
+	Duration           int                             `json:"duration"`
+	StartedAtMS        int64                           `json:"started_at_ms,omitempty"`
+	RateMultiplier     float64                         `json:"rate_multiplier"`
+	Sticky             bool                            `json:"sticky,omitempty"`
+	AttemptNum         int                             `json:"attempt_num,omitempty"`
+	Msg                string                          `json:"msg,omitempty"`
+	UpstreamStatusCode int                             `json:"upstream_status_code,omitempty"`
+	ExtensionDecision  *model.AttemptExtensionDecision `json:"extension_decision,omitempty"`
 }
 
 // RelayLogOverview combines the current RelayLog JSON contract with the
@@ -131,11 +132,30 @@ var relayLogStore = struct {
 	detailSubs:   make(map[int64]map[chan RelayLogDetailEvent]struct{}),
 }
 
+func cloneExtensionDecision(dec *model.AttemptExtensionDecision) *model.AttemptExtensionDecision {
+	if dec == nil {
+		return nil
+	}
+	cloned := *dec
+	if len(dec.Fields) > 0 {
+		cloned.Fields = make(map[string]any, len(dec.Fields))
+		for k, v := range dec.Fields {
+			cloned.Fields[k] = v
+		}
+	}
+	return &cloned
+}
+
 func cloneChannelAttempts(attempts []model.ChannelAttempt) []model.ChannelAttempt {
 	if len(attempts) == 0 {
 		return nil
 	}
-	return append([]model.ChannelAttempt(nil), attempts...)
+	cloned := make([]model.ChannelAttempt, len(attempts))
+	for i, a := range attempts {
+		a.ExtensionDecision = cloneExtensionDecision(a.ExtensionDecision)
+		cloned[i] = a
+	}
+	return cloned
 }
 
 func cloneRelayLog(log model.RelayLog) model.RelayLog {
@@ -161,6 +181,7 @@ func cloneContentPreview(preview *model.RelayLogContentPreview) *model.RelayLogC
 }
 
 func cloneRelayLogAttempt(attempt RelayLogAttempt) RelayLogAttempt {
+	attempt.ExtensionDecision = cloneExtensionDecision(attempt.ExtensionDecision)
 	return attempt
 }
 
@@ -181,6 +202,7 @@ func relayLogAttemptFromModel(index int, attempt model.ChannelAttempt) RelayLogA
 		AttemptNum:         attempt.AttemptNum,
 		Msg:                attempt.Msg,
 		UpstreamStatusCode: attempt.UpstreamStatusCode,
+		ExtensionDecision:  cloneExtensionDecision(attempt.ExtensionDecision),
 	}
 }
 
@@ -199,6 +221,7 @@ func modelAttemptFromRelay(attempt RelayLogAttempt) model.ChannelAttempt {
 		Sticky:             attempt.Sticky,
 		Msg:                attempt.Msg,
 		UpstreamStatusCode: attempt.UpstreamStatusCode,
+		ExtensionDecision:  cloneExtensionDecision(attempt.ExtensionDecision),
 	}
 }
 

@@ -30,6 +30,12 @@ type relayStatusTransport struct {
 }
 
 func (t *relayStatusTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if attempt := t.debugAttempt; attempt != nil && len(attempt.quotaLeases) > 0 {
+		if err := attempt.chargeQuotaLeases(request.Context()); err != nil {
+			t.statusCode.Store(0)
+			return nil, err
+		}
+	}
 	var debugVersion uint64
 	if attempt := t.debugAttempt; attempt != nil && attempt.metrics.DebugEnabled {
 		if request != nil {

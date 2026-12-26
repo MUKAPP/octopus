@@ -7,10 +7,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/extension"
 	dbmodel "github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/relay/balancer"
 	"github.com/gin-gonic/gin"
 	"github.com/looplj/axonhub/llm"
+	"github.com/looplj/axonhub/llm/httpclient"
 	"github.com/looplj/axonhub/llm/transformer"
 )
 
@@ -27,6 +29,7 @@ type relayDeferReason uint8
 const (
 	relayDeferCircuit relayDeferReason = iota
 	relayDeferCooldown
+	relayDeferExtension
 )
 
 type relayRun struct {
@@ -43,6 +46,13 @@ type relayRun struct {
 	// clientHeaders 保存受支持压缩编码解码前的入站头快照，供 {client_header:NAME} 占位符使用；
 	// nil 表示普通请求，占位符直接读取现有 Gin 入站头。
 	clientHeaders http.Header
+
+	// 扩展运行时在请求初始化时固定快照，热重载不影响在途请求。
+	extManager           *extension.Manager
+	extSnapshot          *extension.Snapshot
+	originalRequestModel string
+	extSkippedChannels   map[int]struct{}
+	extRejectedErr       *relayExtensionRejectError
 
 	tried    map[relaySelectionKey]struct{}
 	deferred map[relaySelectionKey]relayDeferReason
@@ -63,10 +73,14 @@ type relayRun struct {
 type relayAttempt struct {
 	*relayRun
 
-	outAdapter   transformer.Outbound
-	channel      *dbmodel.Channel
-	usedKey      dbmodel.ChannelKey
-	attemptIndex int
+	outAdapter       transformer.Outbound
+	channel          *dbmodel.Channel
+	usedKey          dbmodel.ChannelKey
+	attemptIndex     int
+	attemptRequest   *llm.Request
+	preparedOutbound *httpclient.Request
+	quotaLeases      []*extension.QuotaLease
+	quotaCharged     bool
 
 	// 原始模型名只归属当前尝试，取消后晚到的流事件不能写入共享 metrics。
 	modelNamesMu      sync.Mutex
@@ -92,6 +106,13 @@ type relayAttempt struct {
 	// streamTerminated 表示终止帧已经写入客户端；它不计入首 token。
 	streamTerminated        bool
 	clientStreamWriteFailed bool
+}
+
+func (ra *relayAttempt) effectiveRequest() *llm.Request {
+	if ra.attemptRequest != nil {
+		return ra.attemptRequest
+	}
+	return ra.internalRequest
 }
 
 func (ra *relayAttempt) responseFinalized() bool {

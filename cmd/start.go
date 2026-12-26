@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"context"
 	"path/filepath"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/conf"
 	"github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/server"
 	"github.com/bestruirui/octopus/internal/task"
@@ -14,7 +17,12 @@ import (
 	"github.com/spf13/viper"
 )
 
-var cfgFile string
+var (
+	cfgFile             string
+	extensionsDirFlag   string
+	disableExtensions   bool
+	disableUIExtensions bool
+)
 
 var startCmd = &cobra.Command{
 	Use:   "start",
@@ -49,12 +57,29 @@ var startCmd = &cobra.Command{
 			log.Warnf("relay log image cache init failed: %v", err)
 		}
 
+		extMgr, err := extension.Init(context.Background(), extension.Options{
+			Dir:                 extensionsDirectory(),
+			DisableExtensions:   disableExtensions,
+			DisableUIExtensions: disableUIExtensions,
+			DB:                  db.GetDB(),
+		})
+		if err != nil {
+			log.Errorf("extension manager init error: %v", err)
+			return
+		}
+		shutdown.Register(extension.Close)
+
 		if err := server.Start(); err != nil {
 			log.Errorf("server start error: %v", err)
 			return
 		}
 		shutdown.Register(server.Close)
 
+		task.Register("extension_quota_lease_reclaim", time.Minute, false, func() {
+			if _, err := extMgr.ReclaimExpiredLeases(context.Background()); err != nil {
+				log.Warnf("extension lease reclaim failed: %v", err)
+			}
+		})
 		task.Init()
 		go task.RUN()
 	},
@@ -62,7 +87,24 @@ var startCmd = &cobra.Command{
 
 func init() {
 	startCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is ./data/config.json)")
+	startCmd.PersistentFlags().StringVar(&extensionsDirFlag, "extensions-dir", "", "extensions directory (default is <config-dir>/extensions)")
+	startCmd.PersistentFlags().BoolVar(&disableExtensions, "disable-extensions", false, "disable third-party backend extensions (required bindings still fail closed)")
+	startCmd.PersistentFlags().BoolVar(&disableUIExtensions, "disable-ui-extensions", false, "disable serving UI extension assets")
 	rootCmd.AddCommand(startCmd)
+}
+
+func extensionsDirectory() string {
+	if extensionsDirFlag != "" {
+		return extensionsDirFlag
+	}
+	configFile := cfgFile
+	if configFile == "" {
+		configFile = viper.ConfigFileUsed()
+	}
+	if configFile == "" {
+		return filepath.Join("data", "extensions")
+	}
+	return filepath.Join(filepath.Dir(configFile), "extensions")
 }
 
 // relayLogImageDirectory 返回日志图片缓存目录：默认位于配置旁（默认 data/log-images），
