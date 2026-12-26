@@ -8,7 +8,7 @@ import { ContentLoader } from '@/route/content-loader';
 import { useNavStore } from '@/components/modules/navbar';
 import Logo from '@/components/modules/logo';
 import { Toolbar } from '@/components/modules/toolbar';
-import { AppShell } from '@/components/app-shell';
+import { AppShell, BuiltinToolbar } from '@/components/app-shell';
 import { ExtensionBoundary, ExtensionHostProvider, ExtensionSlot, extensionRegistry } from '@/extensions';
 import { useResolvedRoutes } from '@/route/config';
 import {
@@ -220,11 +220,19 @@ export function AppContainer() {
         </div>
     );
 
-    const actionsNode = (
+    const actions = (
         <div className="flex items-center gap-2">
             <ExtensionSlot id="toolbar.actions" />
             <Toolbar />
         </div>
+    );
+    // 自定义外壳或页头复用 actions 时，也要应用工具栏的扩展贡献。
+    const actionsNode = (
+        <ExtensionBoundary
+            id="core.layout.toolbar"
+            defaultComponent={BuiltinToolbar}
+            componentProps={{ actions }}
+        />
     );
 
     // 主界面：将 core.layout.shell 边界置于 AppShell 之外，允许私有工作台接管整站外壳。

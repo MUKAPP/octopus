@@ -72,16 +72,12 @@ function BuiltinHeader({ actions }: { actions?: ReactNode }) {
                     </AnimatePresence>
                 </div>
             </div>
-            <ExtensionBoundary
-                id="core.layout.toolbar"
-                defaultComponent={BuiltinToolbar}
-                componentProps={{ actions }}
-            />
+            {actions}
         </header>
     );
 }
 
-function BuiltinToolbar({ actions }: { actions?: ReactNode }) {
+export function BuiltinToolbar({ actions }: { actions?: ReactNode }) {
     const { activeItem } = useNavStore();
     const expandedPage = useSearchStore((s) => s.expandedPage);
     const isMobileSearchExpanded = expandedPage === activeItem;

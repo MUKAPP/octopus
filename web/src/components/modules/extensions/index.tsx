@@ -14,6 +14,7 @@ import {
     ShieldCheck,
     Trash2,
 } from 'lucide-react';
+import { ChannelType } from '@/api/channel';
 import {
     DANGEROUS_PERMISSIONS,
     type DryRunResult,
@@ -766,6 +767,13 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     );
 }
 
+const DRY_RUN_PROTOCOLS = [
+    ChannelType.OpenAIResponse,
+    ChannelType.OpenAIChat,
+    'normalized',
+    ChannelType.Anthropic,
+];
+
 function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const t = useTranslations('extensions');
     const dryRunMutation = useDryRunExtension();
@@ -774,7 +782,7 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const [version, setVersion] = useState('');
     const [compareVersion, setCompareVersion] = useState('');
     const [stage, setStage] = useState('beforeDispatch');
-    const [protocol, setProtocol] = useState('openai/responses');
+    const [protocol, setProtocol] = useState(DRY_RUN_PROTOCOLS[0]);
     const [requestId, setRequestId] = useState('');
     const [attemptIndex, setAttemptIndex] = useState('');
     const [requestModel, setRequestModel] = useState('');
@@ -870,10 +878,9 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="openai/responses">responses-v1</SelectItem>
-                                <SelectItem value="openai/chat_completions">chat-v1</SelectItem>
-                                <SelectItem value="normalized">normalized-v1</SelectItem>
-                                <SelectItem value="anthropic/messages">anthropic-v1</SelectItem>
+                                {DRY_RUN_PROTOCOLS.map((id) => (
+                                    <SelectItem key={id} value={id}>{id}</SelectItem>
+                                ))}
                             </SelectContent>
                         </Select>
                     </div>
