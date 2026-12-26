@@ -129,8 +129,8 @@ func decodeBodyForContext(raw []byte) (any, bool, string) {
 	if len(raw) > MaxJSONBytes {
 		return nil, false, "size_limit"
 	}
+	// 脚本视图用 float64 映射为 JS Number；补丁引擎另从原文解码以保留精度。
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
 	var doc any
 	if err := dec.Decode(&doc); err != nil {
 		return nil, false, "invalid_json"

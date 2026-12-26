@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -166,14 +167,15 @@ func (r *relayRun) requestIDString() string {
 func (r *relayRun) baseExtensionInput() *extension.HookContextInput {
 	reqType := ""
 	stream := false
-	reqModel := ""
 	if r.internalRequest != nil {
 		reqType = string(r.internalRequest.RequestType)
 		stream = r.internalRequest.Stream != nil && *r.internalRequest.Stream
-		reqModel = r.internalRequest.Model
 	}
+	reqModel := ""
 	apiKeyID := 0
 	if r.metrics != nil {
+		// internalRequest.Model 会随尝试改变；逻辑模型与绑定匹配保持一致。
+		reqModel = r.metrics.RequestModel
 		apiKeyID = r.metrics.APIKeyID
 	}
 	in := &extension.HookContextInput{
@@ -519,21 +521,19 @@ func (r *relayRun) prepareCandidateWithExtensions(
 		return nil, nil, "", "", nil, nil, err
 	}
 
-	// 使用临时 relayAttempt 应用渠道参数覆盖与 DeepSeek 修补，确保检查与发送逐字节一致。
-	scratchRun := *r
-	scratchRun.metrics = &RelayMetrics{ID: r.metrics.ID}
+	// 预处理只借用入站头，独立记录渠道参数，避免复制请求锁或污染其他候选。
+	scratchMetrics := &RelayMetrics{}
 	scratch := &relayAttempt{
-		relayRun:       &scratchRun,
+		relayRun:       &relayRun{c: r.c, clientHeaders: r.clientHeaders, metrics: scratchMetrics},
 		outAdapter:     outAdapter,
 		channel:        channel,
-		usedKey:        usedKey,
 		attemptRequest: candReq,
 	}
 	scratch.finalizeOutboundRawRequest(httpReq)
-	paramOverride := scratchRun.metrics.ParamOverride
-	paramAppend := scratchRun.metrics.ParamAppend
 
 	isJSON := isJSONContentType(httpReq.Headers.Get("Content-Type") + " " + httpReq.ContentType)
+	// 同一适配器可发送聊天、嵌入或图片请求，优先使用转换后的实际协议。
+	in.OutboundProtocol = cmp.Or(httpReq.APIFormat, string(outAdapter.APIFormat()))
 	if r.extSnapshot.HasHook(extension.HookOnOutboundRequest) {
 		v := r.extManager.RunOnOutboundRequest(ctx, r.extSnapshot, scope, in, httpReq.Body, httpReq.Headers, isJSON)
 		if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop || v.Action == extension.ActionSkipCandidate || v.Action == extension.ActionDeferCandidate {
@@ -545,13 +545,12 @@ func (r *relayRun) prepareCandidateWithExtensions(
 		}
 	}
 
-	in.OutboundProtocol = string(outAdapter.APIFormat())
 	in.OutboundHeaders = httpReq.Headers.Clone()
 	in.OutboundBody = httpReq.Body
 	in.OutboundIsJSON = isJSON
 	if r.extSnapshot.NeedsOutboundConversation(scope) {
 		if isJSON {
-			conv := conversation.Analyze(string(outAdapter.APIFormat()), httpReq.Body, "outbound", conversation.AnalyzeOptions{
+			conv := conversation.Analyze(in.OutboundProtocol, httpReq.Body, "outbound", conversation.AnalyzeOptions{
 				Profile: conversation.DefaultClientProfile(),
 			})
 			in.OutboundConv = conv.ToMap()
@@ -575,7 +574,7 @@ func (r *relayRun) prepareCandidateWithExtensions(
 		return nil, nil, "", "", nil, quotaVerdict, nil
 	}
 
-	return httpReq, candReq, paramOverride, paramAppend, leases, nil, nil
+	return httpReq, candReq, scratchMetrics.ParamOverride, scratchMetrics.ParamAppend, leases, nil, nil
 }
 
 func (ra *relayAttempt) chargeQuotaLeases(ctx context.Context) error {
