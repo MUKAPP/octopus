@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useTranslations } from 'use-intl';
 import {
     AlertTriangle,
@@ -72,8 +72,6 @@ import {
     DeclarativeConfigForm,
     enterSafeUIMode,
     extensionRegistry,
-    useExtensionRevision,
-    useExtensionUIRevision,
 } from '@/extensions';
 
 function parseJSONObject(raw?: string): Record<string, unknown> {
@@ -135,7 +133,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
 
     const activeGrant = (grantsQuery.data ?? []).find((g) => g.surface === surface && g.enabled);
     const releases = detailQuery.data?.releases ?? [];
-    const pluginRuntime = extensionRegistry.getPluginInfos().find((p) => p.id === ext.id);
+    const pluginRuntime = useSyncExternalStore(extensionRegistry.subscribeUI, () => extensionRegistry.getPluginInfo(ext.id));
 
     const handleFormConfigChange = (next: Record<string, unknown>) => {
         setConfigObj(next);
@@ -1015,8 +1013,6 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
 
 export function Extensions() {
     const t = useTranslations('extensions');
-    useExtensionRevision();
-    useExtensionUIRevision();
 
     const listQuery = useExtensionList();
     const providersQuery = useExtensionProviders();
@@ -1028,7 +1024,7 @@ export function Extensions() {
     const items = listQuery.data?.items ?? [];
     const providers = providersQuery.data ?? [];
     const scanned = scanMutation.data;
-    const inspectorActive = extensionRegistry.isInspectorActive();
+    const inspectorActive = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.isInspectorActive);
 
     return (
         <PageContent

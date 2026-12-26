@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { extensionRegistry, type TargetRuntimeInfo } from './registry';
-import { useExtensionUIRevision } from './use-revision';
 
 interface InspectedInfo {
     targetId: string;
@@ -15,9 +14,8 @@ interface InspectedInfo {
 
 /** 界面检查器：点选页面元素查看最近组件边界 ID、提供者与包装顺序，不读取表单值。 */
 export function UITargetInspector() {
-    useExtensionUIRevision();
     const t = useTranslations('extensions');
-    const active = extensionRegistry.isInspectorActive();
+    const active = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.isInspectorActive);
     const [selected, setSelected] = useState<InspectedInfo | null>(null);
     const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
 

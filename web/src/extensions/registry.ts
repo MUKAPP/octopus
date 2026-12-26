@@ -47,6 +47,14 @@ export interface ExtensionMenuRequest {
 
 export type ErasedComponent = ComponentType<Record<string, unknown>>;
 
+interface ComponentResolution<P extends object> {
+    component: ComponentType<P> | null;
+    hidden: boolean;
+    failed?: boolean;
+    ownerId?: string;
+    ownerVersion?: string;
+}
+
 export interface ReplacementEntry {
     extensionId: string;
     extensionVersion: string;
@@ -94,6 +102,30 @@ export interface PluginLoadedInfo {
     error?: string;
 }
 
+// setup 尚未返回时也可能已经安装全局资源。释放后的迟到注册须立即回收。
+class ExtensionResources {
+    private cleanups: Array<() => void> = [];
+    disposed = false;
+
+    add(cleanup: () => void) {
+        if (this.disposed) this.run(cleanup);
+        else this.cleanups.push(cleanup);
+    }
+
+    dispose() {
+        this.disposed = true;
+        for (const cleanup of this.cleanups.splice(0).reverse()) this.run(cleanup);
+    }
+
+    private run(cleanup: () => void) {
+        try {
+            cleanup();
+        } catch {
+            // 单个清理函数失败不阻塞其余资源回收。
+        }
+    }
+}
+
 interface StagingRecord {
     extensionId: string;
     extensionVersion: string;
@@ -105,7 +137,7 @@ interface StagingRecord {
     wrappers: Array<{ targetId: string; entry: WrapperEntry }>;
     propsModifiers: Array<{ targetId: string; entry: PropsModifierEntry }>;
     hides: Array<{ targetId: string; entry: TargetHideEntry }>;
-    disposers: Array<() => void>;
+    resources: ExtensionResources;
 }
 
 type Listener = () => void;
@@ -114,6 +146,7 @@ class ExtensionRegistry {
     private componentRevision = 0;
     private uiRevision = 0;
     private listeners = new Set<Listener>();
+    private uiListeners = new Set<Listener>();
     private targets = new Map<string, TargetMetadata>();
     private originals = new Map<string, ErasedComponent>();
     private slots = new Map<string, SlotContribution[]>();
@@ -124,9 +157,9 @@ class ExtensionRegistry {
     private wrappers = new Map<string, WrapperEntry[]>();
     private propsModifiers = new Map<string, PropsModifierEntry[]>();
     private hides = new Map<string, TargetHideEntry[]>();
-    private disposers = new Map<string, Array<() => void>>();
+    private resources = new Map<string, ExtensionResources>();
     private pluginInfos = new Map<string, PluginLoadedInfo>();
-    private resolvedCache = new Map<string, { rev: number; base: ErasedComponent; component: ErasedComponent; ownerId?: string; ownerVersion?: string }>();
+    private resolvedCache = new Map<string, { base: ErasedComponent; result: ComponentResolution<Record<string, unknown>> }>();
     private menuRequest: ExtensionMenuRequest | null = null;
     private inspectorActive = false;
     private safeMode = false;
@@ -141,9 +174,9 @@ class ExtensionRegistry {
     getRevision = () => this.componentRevision;
 
     subscribeUI = (listener: Listener) => {
-        this.listeners.add(listener);
+        this.uiListeners.add(listener);
         return () => {
-            this.listeners.delete(listener);
+            this.uiListeners.delete(listener);
         };
     };
 
@@ -159,7 +192,7 @@ class ExtensionRegistry {
 
     private emitUI() {
         this.uiRevision += 1;
-        for (const listener of this.listeners) {
+        for (const listener of this.uiListeners) {
             listener();
         }
     }
@@ -180,13 +213,9 @@ class ExtensionRegistry {
         this.emitUI();
     }
 
-    isInspectorActive(): boolean {
-        return this.inspectorActive;
-    }
+    isInspectorActive = () => this.inspectorActive;
 
-    getMenuRequest(): ExtensionMenuRequest | null {
-        return this.menuRequest;
-    }
+    getMenuRequest = () => this.menuRequest;
 
     openMenu(req: ExtensionMenuRequest) {
         this.menuRequest = req;
@@ -243,6 +272,10 @@ class ExtensionRegistry {
         this.emitUI();
     }
 
+    getPluginInfo(extensionId: string) {
+        return this.pluginInfos.get(extensionId);
+    }
+
     getPluginInfos(): PluginLoadedInfo[] {
         return Array.from(this.pluginInfos.values()).sort((a, b) => a.id.localeCompare(b.id));
     }
@@ -259,7 +292,7 @@ class ExtensionRegistry {
             wrappers: [],
             propsModifiers: [],
             hides: [],
-            disposers: [],
+            resources: new ExtensionResources(),
         };
     }
 
@@ -323,24 +356,14 @@ class ExtensionRegistry {
             const list = [...(this.hides.get(item.targetId) ?? []), item.entry];
             this.hides.set(item.targetId, list);
         }
-        if (staging.disposers.length > 0) {
-            this.disposers.set(staging.extensionId, staging.disposers);
-        }
+        // 挂载后的组件仍能通过 SDK 注册清理函数，即便 setup 没有创建资源。
+        this.resources.set(staging.extensionId, staging.resources);
         this.emit();
     }
 
     private removePluginContributions(extensionId: string) {
-        const oldDisposers = this.disposers.get(extensionId);
-        if (oldDisposers) {
-            for (let i = oldDisposers.length - 1; i >= 0; i--) {
-                try {
-                    oldDisposers[i]();
-                } catch {
-                    // 单个清理函数失败不阻塞其余资源回收。
-                }
-            }
-            this.disposers.delete(extensionId);
-        }
+        this.resources.get(extensionId)?.dispose();
+        this.resources.delete(extensionId);
 
         for (const [slotId, list] of this.slots.entries()) {
             const next = list.filter((item) => item.extensionId !== extensionId);
@@ -379,17 +402,19 @@ class ExtensionRegistry {
         this.removePluginContributions(extensionId);
         this.pluginInfos.delete(extensionId);
         this.emit();
+        this.emitUI();
     }
 
     disposeAll() {
-        const ids = Array.from(this.pluginInfos.keys());
-        for (const id of ids) {
+        for (const id of this.resources.keys()) {
             this.removePluginContributions(id);
         }
         this.pluginInfos.clear();
         this.hiddenSlots.clear();
         this.menuRequest = null;
+        this.inspectorActive = false;
         this.emit();
+        this.emitUI();
     }
 
     getShellContentMode(): 'default' | 'custom' {
@@ -435,12 +460,7 @@ class ExtensionRegistry {
     resolveComponent<P extends object>(
         targetId: string,
         defaultComponent: ComponentType<P>,
-    ): {
-        component: ComponentType<P> | null;
-        hidden: boolean;
-        ownerId?: string;
-        ownerVersion?: string;
-    } {
+    ): ComponentResolution<P> {
         if (this.safeMode) {
             return { component: defaultComponent, hidden: false };
         }
@@ -456,13 +476,8 @@ class ExtensionRegistry {
 
         const baseErased = defaultComponent as unknown as ErasedComponent;
         const cached = this.resolvedCache.get(targetId);
-        if (cached && cached.rev === this.componentRevision && cached.base === baseErased) {
-            return {
-                component: cached.component as unknown as ComponentType<P>,
-                hidden: false,
-                ownerId: cached.ownerId,
-                ownerVersion: cached.ownerVersion,
-            };
+        if (cached?.base === baseErased) {
+            return cached.result as unknown as ComponentResolution<P>;
         }
 
         let Current: ErasedComponent = repls[0]?.component ?? baseErased;
@@ -482,28 +497,24 @@ class ExtensionRegistry {
             ownerId = ownerId ?? modSnapshot[0].extensionId;
         }
 
-        // wrap 优先级数值小的在外层，因此从内层（末尾）向最外层（0）依次套包。
+        // 工厂在 React 渲染组件前执行；失败时丢弃整条包装链，直到贡献变更再重试。
+        let failed = false;
         for (let i = wraps.length - 1; i >= 0; i--) {
             const wrapper = wraps[i];
-            const Next = Current;
-            Current = wrapper.factory(Next);
             ownerId = wrapper.extensionId;
             ownerVersion = wrapper.extensionVersion;
+            try {
+                Current = wrapper.factory(Current);
+            } catch {
+                Current = baseErased;
+                failed = true;
+                break;
+            }
         }
 
-        this.resolvedCache.set(targetId, {
-            rev: this.componentRevision,
-            base: baseErased,
-            component: Current,
-            ownerId,
-            ownerVersion,
-        });
-        return {
-            component: Current as unknown as ComponentType<P>,
-            hidden: false,
-            ownerId,
-            ownerVersion,
-        };
+        const result = { component: Current, hidden: false, failed, ownerId, ownerVersion };
+        this.resolvedCache.set(targetId, { base: baseErased, result });
+        return result as unknown as ComponentResolution<P>;
     }
 }
 

@@ -1,22 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'use-intl';
 import { ShieldAlert, RotateCcw } from 'lucide-react';
 import { fetchExtensionUIManifest } from '@/api/extensions';
+import { useAuthStore } from '@/api/user';
 import { resolveAppURL } from '@/lib/base-url';
 import { logger } from '@/lib/logger';
 import { useNavStore } from '@/components/modules/navbar';
 import { Button } from '@/components/ui/button';
 import { extensionRegistry } from './registry';
-import { useExtensionUIRevision } from './use-revision';
 import { createExtensionSDKContext, ensureGlobalExtensionHost } from './sdk';
 import { exitSafeUIMode, isSafeUIMode } from './safe-mode';
 import { UITargetInspector } from './inspector';
 import { IsolatedExtensionFrame } from './isolated-frame';
 
 function ContextMenuPortal() {
-    useExtensionUIRevision();
-    const menu = extensionRegistry.getMenuRequest();
+    const menu = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.getMenuRequest);
 
     useEffect(() => {
         if (!menu) return;
@@ -85,7 +84,6 @@ export function ExtensionHostProvider({
     const t = useTranslations('extensions');
     const setActiveItem = useNavStore((s) => s.setActiveItem);
     const safeMode = isSafeUIMode();
-    const loadedTrustedRef = useRef(false);
     const [ready, setReady] = useState(safeMode || !enabled);
 
     useEffect(() => {
@@ -93,24 +91,14 @@ export function ExtensionHostProvider({
     }, [safeMode]);
 
     useEffect(() => {
-        if (!enabled) {
-            if (loadedTrustedRef.current) {
-                extensionRegistry.disposeAll();
-                loadedTrustedRef.current = false;
-                // 退出登录或身份切换时重载文档，确保同页代码不会滞留到下一会话。
-                window.location.reload();
-                return;
-            }
-            onReady?.();
-            return;
-        }
-        if (safeMode) {
+        if (!enabled || safeMode) {
             onReady?.();
             return;
         }
 
         let cancelled = false;
-        ensureGlobalExtensionHost(queryClient);
+        let releaseHost: (() => void) | undefined;
+        let pending: ReturnType<typeof extensionRegistry.createStaging> | undefined;
 
         (async () => {
             try {
@@ -180,10 +168,13 @@ export function ExtensionHostProvider({
                     }
 
                     const staging = extensionRegistry.createStaging(item.id, item.version);
+                    pending = staging;
                     try {
+                        releaseHost ??= ensureGlobalExtensionHost(queryClient);
                         const mod = (await import(/* @vite-ignore */ resolveAppURL(item.client_entry_url))) as {
                             setup?: (ctx: ReturnType<typeof createExtensionSDKContext>) => void | (() => void) | Promise<void | (() => void)>;
                         };
+                        if (cancelled) break;
                         if (typeof mod.setup !== 'function') {
                             throw new Error('UI module must export setup(ctx)');
                         }
@@ -192,18 +183,10 @@ export function ExtensionHostProvider({
                             navigate: (routeId) => setActiveItem(routeId),
                             locale,
                         });
-                         const maybeCleanup = await mod.setup(sdkCtx);
-                         if (typeof maybeCleanup === 'function') {
-                             staging.disposers.push(maybeCleanup);
-                         }
-                         if (cancelled) {
-                             for (let i = staging.disposers.length - 1; i >= 0; i--) {
-                                 try { staging.disposers[i](); } catch { /* ignore cancelled setup cleanup failure */ }
-                             }
-                             break;
-                         }
-                         extensionRegistry.commitStaging(staging, item.client?.requiredTargets);
-                        loadedTrustedRef.current = true;
+                        const cleanup = await mod.setup(sdkCtx);
+                        if (typeof cleanup === 'function') staging.resources.add(cleanup);
+                        if (cancelled) break;
+                        extensionRegistry.commitStaging(staging, item.client?.requiredTargets);
                         extensionRegistry.setPluginInfo({
                             id: item.id,
                             name: item.name,
@@ -213,13 +196,8 @@ export function ExtensionHostProvider({
                             status: 'active',
                         });
                     } catch (err) {
-                        for (let i = staging.disposers.length - 1; i >= 0; i--) {
-                            try {
-                                staging.disposers[i]();
-                            } catch {
-                                // ignore cleanup failure on failed staging
-                            }
-                        }
+                        staging.resources.dispose();
+                        if (cancelled) break;
                         const message = err instanceof Error ? err.message : String(err);
                         logger.warn(`UI extension ${item.id}@${item.version} failed to load:`, err);
                         extensionRegistry.setPluginInfo({
@@ -231,6 +209,8 @@ export function ExtensionHostProvider({
                             status: 'failed',
                             error: message,
                         });
+                    } finally {
+                        pending = undefined;
                     }
                 }
             } catch (err) {
@@ -245,8 +225,19 @@ export function ExtensionHostProvider({
 
         return () => {
             cancelled = true;
+            pending?.resources.dispose();
             extensionRegistry.disposeAll();
-            loadedTrustedRef.current = false;
+            if (!releaseHost) return;
+            releaseHost();
+            // 同页模块不能真正卸载。等退出请求清除认证 Cookie 后再重载，避免中断注销。
+            const { isAuthenticated, isAPIKeyAuth, logoutRequest } = useAuthStore.getState();
+            if (isAPIKeyAuth) {
+                window.location.reload();
+            } else if (!isAuthenticated) {
+                void logoutRequest?.then((success) => {
+                    if (success) window.location.reload();
+                });
+            }
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [enabled, safeMode]);

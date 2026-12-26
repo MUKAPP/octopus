@@ -122,6 +122,20 @@ func (s *StateStore) KVGet(ctx context.Context, extensionID, scope, key string) 
 	return val, row.Version, true, nil
 }
 
+// 新键和重新启用的过期键都占用一个名额，所有作用域共用扩展上限。
+func checkKVCapacity(tx *gorm.DB, extensionID string, now int64) error {
+	var count int64
+	if err := tx.Model(&model.ExtensionKV{}).
+		Where("extension_id = ? AND (expires_at IS NULL OR expires_at > ?)", extensionID, now).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count >= MaxKVKeysPerExt {
+		return fmt.Errorf("kv key limit %d reached for extension %s", MaxKVKeysPerExt, extensionID)
+	}
+	return nil
+}
+
 // KVPut 写入私有键值并递增版本号。
 func (s *StateStore) KVPut(ctx context.Context, extensionID, scope, key string, value any, ttlSeconds int64) (int64, error) {
 	if err := validateKVIdentifiers(extensionID, scope, key); err != nil {
@@ -146,16 +160,16 @@ func (s *StateStore) KVPut(ctx context.Context, extensionID, scope, key string, 
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var existing model.ExtensionKV
 			findErr := tx.Where("extension_id = ? AND scope = ? AND kv_key = ?", extensionID, scope, key).First(&existing).Error
-			if errors.Is(findErr, gorm.ErrRecordNotFound) {
-				var count int64
-				if err := tx.Model(&model.ExtensionKV{}).
-					Where("extension_id = ? AND (expires_at IS NULL OR expires_at > ?)", extensionID, now).
-					Count(&count).Error; err != nil {
+			missing := errors.Is(findErr, gorm.ErrRecordNotFound)
+			if findErr != nil && !missing {
+				return findErr
+			}
+			if missing || (existing.ExpiresAt != nil && *existing.ExpiresAt <= now) {
+				if err := checkKVCapacity(tx, extensionID, now); err != nil {
 					return err
 				}
-				if count >= MaxKVKeysPerExt {
-					return fmt.Errorf("kv key limit %d reached for extension %s", MaxKVKeysPerExt, extensionID)
-				}
+			}
+			if missing {
 				row := model.ExtensionKV{
 					ExtensionID: extensionID,
 					Scope:       scope,
@@ -170,9 +184,6 @@ func (s *StateStore) KVPut(ctx context.Context, extensionID, scope, key string, 
 				}
 				version = 1
 				return nil
-			}
-			if findErr != nil {
-				return findErr
 			}
 			nextVer := existing.Version + 1
 			res := tx.Model(&model.ExtensionKV{}).
@@ -233,19 +244,22 @@ func (s *StateStore) KVCompareAndSwap(ctx context.Context, extensionID, scope, k
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var existing model.ExtensionKV
 			findErr := tx.Where("extension_id = ? AND scope = ? AND kv_key = ?", extensionID, scope, key).First(&existing).Error
-			if errors.Is(findErr, gorm.ErrRecordNotFound) {
+			missing := errors.Is(findErr, gorm.ErrRecordNotFound)
+			if findErr != nil && !missing {
+				return findErr
+			}
+			if missing || (existing.ExpiresAt != nil && *existing.ExpiresAt <= now) {
 				if expectedVersion != 0 {
 					return nil
 				}
-				var count int64
-				if err := tx.Model(&model.ExtensionKV{}).
-					Where("extension_id = ? AND (expires_at IS NULL OR expires_at > ?)", extensionID, now).
-					Count(&count).Error; err != nil {
+				if err := checkKVCapacity(tx, extensionID, now); err != nil {
 					return err
 				}
-				if count >= MaxKVKeysPerExt {
-					return fmt.Errorf("kv key limit %d reached for extension %s", MaxKVKeysPerExt, extensionID)
-				}
+			} else if existing.Version != expectedVersion {
+				currentVer = existing.Version
+				return nil
+			}
+			if missing {
 				row := model.ExtensionKV{
 					ExtensionID: extensionID,
 					Scope:       scope,
@@ -260,18 +274,6 @@ func (s *StateStore) KVCompareAndSwap(ctx context.Context, extensionID, scope, k
 				}
 				swapped = true
 				currentVer = 1
-				return nil
-			}
-			if findErr != nil {
-				return findErr
-			}
-			expired := existing.ExpiresAt != nil && *existing.ExpiresAt <= now
-			if !expired && existing.Version != expectedVersion {
-				currentVer = existing.Version
-				return nil
-			}
-			if expired && expectedVersion != 0 && existing.Version != expectedVersion {
-				currentVer = 0
 				return nil
 			}
 			nextVer := existing.Version + 1

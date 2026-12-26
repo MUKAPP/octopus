@@ -1200,6 +1200,7 @@
         "safeModeBanner": "当前处于安全界面模式（?safe-ui=1），本次加载已跳过所有扩展界面代码。",
         "openCenter": "打开扩展中心",
         "exitSafeMode": "退出安全模式",
+        "componentFallback": "{owner} 加载失败，已恢复内置界面。",
         "channelBindingsTitle": "已生效扩展绑定",
         "logDecisionTitle": "扩展决策",
         "inspector": {

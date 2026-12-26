@@ -22,6 +22,7 @@ interface AuthState {
     isLoading: boolean;
     isAPIKeyAuth: boolean;
     token: string | null;
+    logoutRequest: Promise<boolean> | null;
 
     setAuth: () => void;
     setAPIKeyAuth: (apiKey: string) => void;
@@ -39,10 +40,12 @@ export const useAuthStore = create<AuthState>()(
             isLoading: true,
             isAPIKeyAuth: false,
             token: null,
+            logoutRequest: null,
 
             setAuth: () => {
                 setAPIKey(null);
                 set({
+                    logoutRequest: null,
                     isAuthenticated: true,
                     isAPIKeyAuth: false,
                     token: null,
@@ -53,6 +56,7 @@ export const useAuthStore = create<AuthState>()(
             setAPIKeyAuth: (apiKey: string) => {
                 setAPIKey(apiKey);
                 set({
+                    logoutRequest: null,
                     isAuthenticated: true,
                     isAPIKeyAuth: true,
                     token: apiKey,
@@ -92,17 +96,19 @@ export const useAuthStore = create<AuthState>()(
             },
 
             logout: () => {
+                if (get().logoutRequest) return;
                 setAPIKey(null);
+                const logoutRequest = apiRequest('/api/v1/user/logout', {
+                    method: 'POST',
+                    dispatchUnauthorized: false,
+                }).then(() => true, () => false);
                 set({
+                    logoutRequest,
                     isAuthenticated: false,
                     isAPIKeyAuth: false,
                     token: null,
                     isLoading: false,
                 });
-                void apiRequest('/api/v1/user/logout', {
-                    method: 'POST',
-                    dispatchUnauthorized: false,
-                }).catch(() => undefined);
             },
         }),
         {
@@ -204,4 +210,3 @@ export function useAuth() {
         logout: store.logout,
     };
 }
-

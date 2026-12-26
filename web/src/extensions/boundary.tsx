@@ -1,4 +1,5 @@
 import { Component, type ComponentType, type ReactNode } from 'react';
+import { useTranslations } from 'use-intl';
 import { extensionRegistry } from './registry';
 import { useExtensionRevision } from './use-revision';
 
@@ -17,8 +18,8 @@ interface ErrorBoundaryState {
 export class ExtensionErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     state: ErrorBoundaryState = { hasError: false, error: null };
 
-    static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-        return { hasError: true, error };
+    static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+        return { hasError: true, error: error instanceof Error ? error : new Error('Extension render failed') };
     }
 
     componentDidUpdate(prevProps: ErrorBoundaryProps) {
@@ -42,6 +43,18 @@ export class ExtensionErrorBoundary extends Component<ErrorBoundaryProps, ErrorB
     }
 }
 
+function BuiltinFallback({ owner, children }: { owner: string; children: ReactNode }) {
+    const t = useTranslations('extensions');
+    return (
+        <div className="contents">
+            <div role="alert" className="mb-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+                {t('componentFallback', { owner })}
+            </div>
+            {children}
+        </div>
+    );
+}
+
 /**
  * 宿主组件边界：支持 L3 replace / wrap / modifyProps / hide / remove，
  * 并在扩展渲染报错时回退到未经包装的内置默认实现。
@@ -62,55 +75,26 @@ export function ExtensionBoundary<P extends object>({
     wrapElement?: boolean;
 }) {
     const rev = useExtensionRevision();
-    let resolved: ReturnType<typeof extensionRegistry.resolveComponent<P>>;
-    let resolveError: Error | null = null;
-    try {
-        resolved = extensionRegistry.resolveComponent(id, DefaultComponent);
-    } catch (error) {
-        resolveError = error instanceof Error ? error : new Error(String(error));
-        resolved = { component: DefaultComponent, hidden: false };
-    }
-
+    const resolved = extensionRegistry.resolveComponent(id, DefaultComponent);
     if (resolved.hidden || !resolved.component) {
         return null;
     }
 
     const ActiveComponent = resolved.component;
-    const isCustomized = ActiveComponent !== DefaultComponent;
-    if (resolveError) {
+    let content = <DefaultComponent {...componentProps} />;
+    if (resolved.failed || ActiveComponent !== DefaultComponent) {
+        const owner = resolved.ownerId ?? id;
         const fallback = (
-            <div className="contents">
-                <div role="alert" className="mb-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-                    {id} failed to load; reverted to built-in view.
-                </div>
-                <DefaultComponent {...componentProps} />
-            </div>
+            <BuiltinFallback owner={resolved.ownerVersion ? `${owner} @ ${resolved.ownerVersion}` : owner}>
+                {content}
+            </BuiltinFallback>
         );
-        return wrapElement ? (
-            <div data-octopus-id={id} data-octopus-instance={instanceId} className={wrapperClassName}>{fallback}</div>
-        ) : fallback;
+        content = resolved.failed ? fallback : (
+            <ExtensionErrorBoundary resetKey={`${id}-${rev}`} fallback={fallback}>
+                <ActiveComponent {...componentProps} />
+            </ExtensionErrorBoundary>
+        );
     }
-    const content = isCustomized ? (
-        <ExtensionErrorBoundary
-            resetKey={`${id}-${rev}`}
-            fallback={
-                <div className="contents">
-                    <div
-                        role="alert"
-                        className="mb-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
-                    >
-                        {resolved.ownerId ?? id}
-                        {resolved.ownerVersion ? ` @ ${resolved.ownerVersion}` : ''} failed to render; reverted to built-in view.
-                    </div>
-                    <DefaultComponent {...componentProps} />
-                </div>
-            }
-        >
-            <ActiveComponent {...componentProps} />
-        </ExtensionErrorBoundary>
-    ) : (
-        <DefaultComponent {...componentProps} />
-    );
 
     if (!wrapElement) {
         return content;

@@ -120,6 +120,9 @@ export function ensureGlobalExtensionHost(queryClient: QueryClient) {
         apiRequest,
         queryClient,
     });
+    return () => {
+        delete w.__OCTOPUS_EXTENSION_HOST__;
+    };
 }
 
 export function createExtensionSDKContext(
@@ -132,7 +135,7 @@ export function createExtensionSDKContext(
     },
 ): ExtensionSDKContext {
     const addDisposer = (fn: () => void) => {
-        staging.disposers.push(fn);
+        staging.resources.add(fn);
     };
 
     const ctx: ExtensionSDKContext = {
@@ -149,7 +152,9 @@ export function createExtensionSDKContext(
             request: apiRequest,
             queryClient: deps.queryClient,
         },
-        navigate: deps.navigate,
+        navigate: (routeId) => {
+            if (!staging.resources.disposed) deps.navigate(routeId);
+        },
         t: (key, fallback) => resolveLocaleText(item.locales, deps.locale, key, fallback),
         onDispose: addDisposer,
         ui: {
@@ -231,7 +236,9 @@ export function createExtensionSDKContext(
                     extensionId: item.id,
                 });
             },
-            openMenu: (req) => extensionRegistry.openMenu(req),
+            openMenu: (req) => {
+                if (!staging.resources.disposed) extensionRegistry.openMenu(req);
+            },
             injectCSS: (cssText) => {
                 const style = document.createElement('style');
                 style.setAttribute('data-octopus-extension-css', item.id);

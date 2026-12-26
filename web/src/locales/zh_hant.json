@@ -1200,6 +1200,7 @@
         "safeModeBanner": "目前處於安全介面模式（?safe-ui=1），本次載入已跳過所有擴充功能介面程式碼。",
         "openCenter": "開啟擴充中心",
         "exitSafeMode": "退出安全模式",
+        "componentFallback": "{owner} 載入失敗，已還原內建介面。",
         "channelBindingsTitle": "已生效擴充繫結",
         "logDecisionTitle": "擴充決策",
         "inspector": {
