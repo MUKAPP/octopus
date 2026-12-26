@@ -6,7 +6,7 @@ export type {
     PluginLoadedInfo,
 } from './registry';
 export { ExtensionBoundary, ExtensionErrorBoundary, ExtensionSlot } from './boundary';
-export { useExtensionRevision } from './use-revision';
+export { useExtensionRevision, useExtensionUIRevision } from './use-revision';
 export { ExtensionHostProvider } from './provider';
 export { IsolatedExtensionFrame } from './isolated-frame';
 export {

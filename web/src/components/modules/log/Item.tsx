@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useMemo, useState, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown, Code2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
@@ -13,7 +13,7 @@ import { LogDebugBodyPanel } from './DebugBody';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { CopyIconButton } from '@/components/common/CopyButton';
-import { ExtensionSlot, LogAttemptExtensionDecisionView } from '@/extensions';
+import { ExtensionBoundary, ExtensionSlot, LogAttemptExtensionDecisionView } from '@/extensions';
 import {
     MorphingDialog,
     MorphingDialogTrigger,
@@ -58,6 +58,14 @@ function formatAttemptStartedAt(timestampMs: number | undefined, locale: string)
 
 function formatRateMultiplier(rate: number, locale: string): string {
     return rate >= 0 ? rate.toLocaleString(locale, { maximumFractionDigits: 4 }) : '';
+}
+
+function BuiltinLogDetail({ instanceId, children }: { instanceId: string; children: ReactNode }) {
+    return (
+        <div data-octopus-id="core.log.detail" data-octopus-instance={instanceId} className="flex h-full min-h-0 flex-col gap-3">
+            {children}
+        </div>
+    );
 }
 
 function formatCacheRate(cachedTokens: number | undefined, inputTokens: number, locale: string): string {
@@ -1081,7 +1089,7 @@ function LegacyResponseBody({ log }: { log: RelayLog }) {
     );
 }
 
-export function LogCard({ log }: { log: RelayLog }) {
+function BuiltinLogCard({ log }: { log: RelayLog }) {
     const t = useTranslations('log.card');
     const locale = useLocale();
     const { resolvedTheme } = useTheme();
@@ -1256,7 +1264,14 @@ export function LogCard({ log }: { log: RelayLog }) {
                         </MorphingDialogTitle>
 
                         <MorphingDialogDescription className="flex-1 min-h-0">
-                            <div data-octopus-id="core.log.detail" data-octopus-instance={String(log.id)} className="flex h-full min-h-0 flex-col gap-3">
+                            <ExtensionBoundary
+                                id="core.log.detail"
+                                instanceId={String(log.id)}
+                                defaultComponent={BuiltinLogDetail}
+                                componentProps={{
+                                    instanceId: String(log.id),
+                                    children: (
+                                        <>
                                 {log.is_overview ? (
                                     <LiveOverviewDetails log={log} brandColor={brandColor} />
                                 ) : (
@@ -1375,12 +1390,26 @@ export function LogCard({ log }: { log: RelayLog }) {
                                 </div>
                                 )}
                                 <ExtensionSlot id="log.request.detail" context={{ log }} />
-                            </div>
+                                        </>
+                                    ),
+                                }}
+                            />
                         </MorphingDialogDescription>
 
                         {!log.is_overview && <LogMetrics log={log} brandColor={brandColor} />}
                     </MorphingDialogContent>
                 </MorphingDialogContainer>
             </MorphingDialog>
+    );
+}
+
+export function LogCard({ log }: { log: RelayLog }) {
+    return (
+        <ExtensionBoundary
+            id="core.log.item"
+            instanceId={String(log.id)}
+            defaultComponent={BuiltinLogCard}
+            componentProps={{ log }}
+        />
     );
 }

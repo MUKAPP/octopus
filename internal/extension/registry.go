@@ -719,11 +719,16 @@ func (m *Manager) Rollback(ctx context.Context, id, targetVersion string) (*mode
 		return nil, err
 	}
 	rec.Version = release.Version
+	rec.Name = pkg.Manifest.Metadata.Name
+	rec.Runtime = pkg.Manifest.EffectiveRuntimeType()
+	rec.Priority = pkg.Manifest.EffectivePriority()
 	rec.ContentDigest = release.ContentDigest
 	rec.PackagePath = release.PackagePath
+	rec.APIVersion = pkg.Manifest.APIVersion
 	rec.ManifestJSON = release.ManifestJSON
 	rec.ConfigJSON = release.ConfigJSON
 	rec.GrantedPermissionsJSON = release.GrantedPermissionsJSON
+	rec.ConfigSchemaVersion = pkg.Manifest.ConfigSchemaVersion
 	rec.Revision++
 	rec.UpdatedAt = time.Now().Unix()
 	if err := m.db.WithContext(ctx).Save(&rec).Error; err != nil {

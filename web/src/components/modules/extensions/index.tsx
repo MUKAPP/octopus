@@ -73,6 +73,7 @@ import {
     enterSafeUIMode,
     extensionRegistry,
     useExtensionRevision,
+    useExtensionUIRevision,
 } from '@/extensions';
 
 function parseJSONObject(raw?: string): Record<string, unknown> {
@@ -775,7 +776,7 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const [version, setVersion] = useState('');
     const [compareVersion, setCompareVersion] = useState('');
     const [stage, setStage] = useState('beforeDispatch');
-    const [protocol, setProtocol] = useState('responses-v1');
+    const [protocol, setProtocol] = useState('openai/responses');
     const [requestId, setRequestId] = useState('');
     const [attemptIndex, setAttemptIndex] = useState('');
     const [requestModel, setRequestModel] = useState('');
@@ -871,10 +872,10 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="responses-v1">responses-v1</SelectItem>
-                                <SelectItem value="chat-v1">chat-v1</SelectItem>
-                                <SelectItem value="normalized-v1">normalized-v1</SelectItem>
-                                <SelectItem value="anthropic-v1">anthropic-v1</SelectItem>
+                                <SelectItem value="openai/responses">responses-v1</SelectItem>
+                                <SelectItem value="openai/chat_completions">chat-v1</SelectItem>
+                                <SelectItem value="normalized">normalized-v1</SelectItem>
+                                <SelectItem value="anthropic/messages">anthropic-v1</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -1015,6 +1016,7 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
 export function Extensions() {
     const t = useTranslations('extensions');
     useExtensionRevision();
+    useExtensionUIRevision();
 
     const listQuery = useExtensionList();
     const providersQuery = useExtensionProviders();

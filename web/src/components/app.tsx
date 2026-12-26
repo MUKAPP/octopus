@@ -91,6 +91,12 @@ export function AppContainer() {
         }
     }, []);
 
+    useEffect(() => {
+        if (!authLoading && (!isAuthenticated || isAPIKeyAuth)) {
+            extensionRegistry.disposeAll();
+        }
+    }, [authLoading, isAuthenticated, isAPIKeyAuth]);
+
     // 首屏最早的 server-rendered loader：一旦客户端开始渲染，就淡出移除
     useEffect(() => {
         const el = document.getElementById('initial-loader');

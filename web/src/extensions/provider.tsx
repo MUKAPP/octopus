@@ -8,14 +8,14 @@ import { logger } from '@/lib/logger';
 import { useNavStore } from '@/components/modules/navbar';
 import { Button } from '@/components/ui/button';
 import { extensionRegistry } from './registry';
-import { useExtensionRevision } from './use-revision';
+import { useExtensionUIRevision } from './use-revision';
 import { createExtensionSDKContext, ensureGlobalExtensionHost } from './sdk';
 import { exitSafeUIMode, isSafeUIMode } from './safe-mode';
 import { UITargetInspector } from './inspector';
 import { IsolatedExtensionFrame } from './isolated-frame';
 
 function ContextMenuPortal() {
-    useExtensionRevision();
+    useExtensionUIRevision();
     const menu = extensionRegistry.getMenuRequest();
 
     useEffect(() => {
@@ -192,11 +192,17 @@ export function ExtensionHostProvider({
                             navigate: (routeId) => setActiveItem(routeId),
                             locale,
                         });
-                        const maybeCleanup = await mod.setup(sdkCtx);
-                        if (typeof maybeCleanup === 'function') {
-                            staging.disposers.push(maybeCleanup);
-                        }
-                        extensionRegistry.commitStaging(staging, item.client?.requiredTargets);
+                         const maybeCleanup = await mod.setup(sdkCtx);
+                         if (typeof maybeCleanup === 'function') {
+                             staging.disposers.push(maybeCleanup);
+                         }
+                         if (cancelled) {
+                             for (let i = staging.disposers.length - 1; i >= 0; i--) {
+                                 try { staging.disposers[i](); } catch { /* ignore cancelled setup cleanup failure */ }
+                             }
+                             break;
+                         }
+                         extensionRegistry.commitStaging(staging, item.client?.requiredTargets);
                         loadedTrustedRef.current = true;
                         extensionRegistry.setPluginInfo({
                             id: item.id,
@@ -239,6 +245,8 @@ export function ExtensionHostProvider({
 
         return () => {
             cancelled = true;
+            extensionRegistry.disposeAll();
+            loadedTrustedRef.current = false;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [enabled, safeMode]);

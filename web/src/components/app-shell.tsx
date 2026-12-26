@@ -19,8 +19,7 @@ function BuiltinNavBar() {
     return <NavBar />;
 }
 
-// AppShell 保持普通用户界面的稳定布局，统一渲染导航、顶栏和页面内容。
-export function AppShell({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+function BuiltinHeader({ actions }: { actions?: ReactNode }) {
     const { activeItem, direction } = useNavStore();
     const resolvedRoutes = useResolvedRoutes();
     const expandedPage = useSearchStore((s) => s.expandedPage);
@@ -34,6 +33,72 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
     const activeTitle = activeRouteMeta?.isExtension
         ? activeRouteMeta.label
         : (t.has(activeItem) ? t(activeItem) : (activeRouteMeta?.label ?? activeItem));
+
+    return (
+        <header
+            data-octopus-id="core.layout.header"
+            className={cn(
+                'sticky top-0 z-30 -ml-[calc(0.75rem+var(--safe-area-left))] -mr-[calc(0.75rem+var(--safe-area-right))] flex flex-none items-center pl-[calc(1.25rem+var(--safe-area-left))] pr-[calc(1.25rem+var(--safe-area-right))] pt-[calc(0.75rem+var(--safe-area-top))] pb-4 md:-mx-3 md:px-5 md:pt-[calc(1.5rem+var(--safe-area-top))] md:pb-6',
+                isMobileSearchExpanded ? 'gap-x-0 sm:gap-x-2' : 'gap-x-2'
+            )}
+        >
+            <div aria-hidden="true" className="progressive-blur-top">
+                <span />
+                <span />
+                <span />
+                <span />
+            </div>
+            <div className={cn(
+                'flex min-w-0 items-center gap-x-2 transition-opacity duration-200 motion-reduce:transition-none',
+                isMobileSearchExpanded
+                    ? 'pointer-events-none w-0 overflow-hidden opacity-0 sm:pointer-events-auto sm:w-auto sm:flex-1 sm:overflow-visible sm:opacity-100'
+                    : 'flex-1 opacity-100'
+            )}>
+                <Logo size={48} />
+                <div className="relative min-w-0 flex-1">
+                    <AnimatePresence mode="popLayout" custom={direction} initial={false}>
+                        <motion.div
+                            key={activeItem}
+                            custom={direction}
+                            variants={routeTitleVariants}
+                            initial="initial"
+                            animate="animate"
+                            exit="exit"
+                            transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutCubic }}
+                            className="flex min-w-0 max-w-full items-center"
+                        >
+                            <h1 className="mt-1 truncate text-3xl font-bold">{activeTitle}</h1>
+                        </motion.div>
+                    </AnimatePresence>
+                </div>
+            </div>
+            <ExtensionBoundary
+                id="core.layout.toolbar"
+                defaultComponent={BuiltinToolbar}
+                componentProps={{ actions }}
+            />
+        </header>
+    );
+}
+
+function BuiltinToolbar({ actions }: { actions?: ReactNode }) {
+    const { activeItem } = useNavStore();
+    const expandedPage = useSearchStore((s) => s.expandedPage);
+    const isMobileSearchExpanded = expandedPage === activeItem;
+    if (!actions) return null;
+    return (
+        <div
+            data-octopus-id="core.layout.toolbar"
+            className={cn('ml-auto min-w-0', isMobileSearchExpanded ? 'w-full shrink-0 sm:w-auto' : 'shrink-0')}
+        >
+            {actions}
+        </div>
+    );
+}
+
+// AppShell 保持普通用户界面的稳定布局，统一渲染导航、顶栏和页面内容。
+export function AppShell({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+    const shouldReduceMotion = useReducedMotion() ?? false;
 
     return (
         <motion.div
@@ -51,53 +116,11 @@ export function AppShell({ children, actions }: { children: ReactNode; actions?:
                 componentProps={{}}
             />
             <main className="flex min-h-dvh w-full min-w-0 flex-1 flex-col">
-                <header
-                    data-octopus-id="core.layout.header"
-                    className={cn(
-                        'sticky top-0 z-30 -ml-[calc(0.75rem+var(--safe-area-left))] -mr-[calc(0.75rem+var(--safe-area-right))] flex flex-none items-center pl-[calc(1.25rem+var(--safe-area-left))] pr-[calc(1.25rem+var(--safe-area-right))] pt-[calc(0.75rem+var(--safe-area-top))] pb-4 md:-mx-3 md:px-5 md:pt-[calc(1.5rem+var(--safe-area-top))] md:pb-6',
-                        isMobileSearchExpanded ? 'gap-x-0 sm:gap-x-2' : 'gap-x-2'
-                    )}
-                >
-                    <div aria-hidden="true" className="progressive-blur-top">
-                        <span />
-                        <span />
-                        <span />
-                        <span />
-                    </div>
-                    <div className={cn(
-                        'flex min-w-0 items-center gap-x-2 transition-opacity duration-200 motion-reduce:transition-none',
-                        isMobileSearchExpanded
-                            ? 'pointer-events-none w-0 overflow-hidden opacity-0 sm:pointer-events-auto sm:w-auto sm:flex-1 sm:overflow-visible sm:opacity-100'
-                            : 'flex-1 opacity-100'
-                    )}>
-                        <Logo size={48} />
-                        <div className="relative min-w-0 flex-1">
-                            <AnimatePresence mode="popLayout" custom={direction} initial={false}>
-                                <motion.div
-                                    key={activeItem}
-                                    custom={direction}
-                                    variants={routeTitleVariants}
-                                    initial="initial"
-                                    animate="animate"
-                                    exit="exit"
-                                    transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutCubic }}
-                                    className="flex min-w-0 max-w-full items-center"
-                                >
-                                    <h1 className="mt-1 truncate text-3xl font-bold">{activeTitle}</h1>
-                                </motion.div>
-                            </AnimatePresence>
-                        </div>
-                    </div>
-                    {/* 收起时标题先恢复 flex 布局，保留搜索框完整宽度直到 Motion 量完退出起点。 */}
-                    {actions && (
-                        <div
-                            data-octopus-id="core.layout.toolbar"
-                            className={cn('ml-auto min-w-0', isMobileSearchExpanded ? 'w-full shrink-0 sm:w-auto' : 'shrink-0')}
-                        >
-                            {actions}
-                        </div>
-                    )}
-                </header>
+                <ExtensionBoundary
+                    id="core.layout.header"
+                    defaultComponent={BuiltinHeader}
+                    componentProps={{ actions }}
+                />
                 {children}
             </main>
             <div aria-hidden="true" className="mobile-bottom-fade md:hidden" />

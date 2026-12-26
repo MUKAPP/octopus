@@ -60,6 +60,25 @@ func cloneLLMRequestShallow(src *llm.Request) *llm.Request {
 	return &copied
 }
 
+// preserveImageRequestBinaryFields restores image bytes that are intentionally
+// omitted from the JSON view exposed to extensions. The metadata remains
+// patchable, while the original image and mask payloads stay available to the
+// outbound transformer.
+func preserveImageRequestBinaryFields(dst, src *llm.Request) {
+	if dst == nil || src == nil || src.Image == nil {
+		return
+	}
+	if dst.Image == nil {
+		image := *src.Image
+		dst.Image = &image
+	}
+	dst.Image.Images = make([][]byte, len(src.Image.Images))
+	for i, data := range src.Image.Images {
+		dst.Image.Images[i] = append([]byte(nil), data...)
+	}
+	dst.Image.Mask = append([]byte(nil), src.Image.Mask...)
+}
+
 func cloneHTTPRequestForDispatch(src *httpclient.Request) *httpclient.Request {
 	if src == nil {
 		return nil
@@ -191,6 +210,15 @@ func (r *relayRun) writeExtensionRejectError(status int, errType, message string
 		message = "request rejected by extension policy"
 	}
 	var body []byte
+	if r.c.Writer.Written() && strings.HasPrefix(strings.ToLower(r.c.Writer.Header().Get("Content-Type")), "text/event-stream") {
+		body = relaySSEErrorBody(r.inboundType, llm.ErrorDetail{Type: errType, Message: message})
+		if r.metrics != nil {
+			r.metrics.InternalResponse = body
+		}
+		_ = r.writeSSEEvent(&httpclient.StreamEvent{Type: "error", Data: body})
+		r.c.Abort()
+		return
+	}
 	switch r.inboundType {
 	case llm.APIFormatAnthropicMessage:
 		body, _ = json.Marshal(map[string]any{
@@ -470,6 +498,7 @@ func (r *relayRun) prepareCandidateWithExtensions(
 				}
 				patched.RawRequest = candReq.RawRequest
 				patched.Model = item.ModelName
+				preserveImageRequestBinaryFields(&patched, candReq)
 				candReq = &patched
 			}
 		}
@@ -799,6 +828,7 @@ func runInboundParsedExtension(c *gin.Context, inboundType llm.APIFormat, intern
 			return internalRequest, nil, err
 		}
 		patched.RawRequest = internalRequest.RawRequest
+		preserveImageRequestBinaryFields(&patched, internalRequest)
 		return &patched, nil, nil
 	}
 	return internalRequest, nil, nil

@@ -62,7 +62,14 @@ export function ExtensionBoundary<P extends object>({
     wrapElement?: boolean;
 }) {
     const rev = useExtensionRevision();
-    const resolved = extensionRegistry.resolveComponent(id, DefaultComponent);
+    let resolved: ReturnType<typeof extensionRegistry.resolveComponent<P>>;
+    let resolveError: Error | null = null;
+    try {
+        resolved = extensionRegistry.resolveComponent(id, DefaultComponent);
+    } catch (error) {
+        resolveError = error instanceof Error ? error : new Error(String(error));
+        resolved = { component: DefaultComponent, hidden: false };
+    }
 
     if (resolved.hidden || !resolved.component) {
         return null;
@@ -70,6 +77,19 @@ export function ExtensionBoundary<P extends object>({
 
     const ActiveComponent = resolved.component;
     const isCustomized = ActiveComponent !== DefaultComponent;
+    if (resolveError) {
+        const fallback = (
+            <div className="contents">
+                <div role="alert" className="mb-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+                    {id} failed to load; reverted to built-in view.
+                </div>
+                <DefaultComponent {...componentProps} />
+            </div>
+        );
+        return wrapElement ? (
+            <div data-octopus-id={id} data-octopus-instance={instanceId} className={wrapperClassName}>{fallback}</div>
+        ) : fallback;
+    }
     const content = isCustomized ? (
         <ExtensionErrorBoundary
             resetKey={`${id}-${rev}`}

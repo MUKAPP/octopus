@@ -62,19 +62,26 @@ export function DeclarativeConfigForm({
                 }
 
                 if (Array.isArray(rule.enum) && rule.enum.length > 0) {
-                    const strVal = current == null ? '' : String(current);
+                    const currentIndex = rule.enum.findIndex((option) => Object.is(option, current));
+                    const strVal = currentIndex < 0 ? '' : String(currentIndex);
                     return (
                         <div key={key} className="space-y-1">
                             <Label htmlFor={`ext-cfg-${key}`} className="text-xs font-medium">
                                 {label}
                             </Label>
-                            <Select value={strVal} onValueChange={(next) => onChange({ ...value, [key]: next })}>
+                            <Select
+                                value={strVal}
+                                onValueChange={(next) => {
+                                    const option = rule.enum?.[Number(next)];
+                                    if (option !== undefined) onChange({ ...value, [key]: option });
+                                }}
+                            >
                                 <SelectTrigger id={`ext-cfg-${key}`} className="h-9 rounded-xl">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {rule.enum.map((opt) => (
-                                        <SelectItem key={String(opt)} value={String(opt)}>
+                                    {rule.enum.map((opt, index) => (
+                                        <SelectItem key={`${index}-${String(opt)}`} value={String(index)}>
                                             {String(opt)}
                                         </SelectItem>
                                     ))}

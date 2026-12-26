@@ -383,7 +383,7 @@ func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID in
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookBeforeRoute)
 			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
-			if block && failAct == ActionRejectRequest {
+			if block {
 				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension route hook failed", http.StatusServiceUnavailable, b, "", nil)
 				return verdict, nil
 			}

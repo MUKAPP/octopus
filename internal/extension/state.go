@@ -148,7 +148,9 @@ func (s *StateStore) KVPut(ctx context.Context, extensionID, scope, key string, 
 			findErr := tx.Where("extension_id = ? AND scope = ? AND kv_key = ?", extensionID, scope, key).First(&existing).Error
 			if errors.Is(findErr, gorm.ErrRecordNotFound) {
 				var count int64
-				if err := tx.Model(&model.ExtensionKV{}).Where("extension_id = ?", extensionID).Count(&count).Error; err != nil {
+				if err := tx.Model(&model.ExtensionKV{}).
+					Where("extension_id = ? AND (expires_at IS NULL OR expires_at > ?)", extensionID, now).
+					Count(&count).Error; err != nil {
 					return err
 				}
 				if count >= MaxKVKeysPerExt {
@@ -236,7 +238,9 @@ func (s *StateStore) KVCompareAndSwap(ctx context.Context, extensionID, scope, k
 					return nil
 				}
 				var count int64
-				if err := tx.Model(&model.ExtensionKV{}).Where("extension_id = ?", extensionID).Count(&count).Error; err != nil {
+				if err := tx.Model(&model.ExtensionKV{}).
+					Where("extension_id = ? AND (expires_at IS NULL OR expires_at > ?)", extensionID, now).
+					Count(&count).Error; err != nil {
 					return err
 				}
 				if count >= MaxKVKeysPerExt {

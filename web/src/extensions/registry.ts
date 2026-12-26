@@ -111,7 +111,8 @@ interface StagingRecord {
 type Listener = () => void;
 
 class ExtensionRegistry {
-    private revision = 0;
+    private componentRevision = 0;
+    private uiRevision = 0;
     private listeners = new Set<Listener>();
     private targets = new Map<string, TargetMetadata>();
     private originals = new Map<string, ErasedComponent>();
@@ -137,11 +138,27 @@ class ExtensionRegistry {
         };
     };
 
-    getRevision = () => this.revision;
+    getRevision = () => this.componentRevision;
+
+    subscribeUI = (listener: Listener) => {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    };
+
+    getUIRevision = () => this.uiRevision;
 
     private emit() {
-        this.revision += 1;
+        this.componentRevision += 1;
         this.resolvedCache.clear();
+        for (const listener of this.listeners) {
+            listener();
+        }
+    }
+
+    private emitUI() {
+        this.uiRevision += 1;
         for (const listener of this.listeners) {
             listener();
         }
@@ -160,7 +177,7 @@ class ExtensionRegistry {
     setInspectorActive(active: boolean) {
         if (this.inspectorActive === active) return;
         this.inspectorActive = active;
-        this.emit();
+        this.emitUI();
     }
 
     isInspectorActive(): boolean {
@@ -173,13 +190,13 @@ class ExtensionRegistry {
 
     openMenu(req: ExtensionMenuRequest) {
         this.menuRequest = req;
-        this.emit();
+        this.emitUI();
     }
 
     closeMenu() {
         if (!this.menuRequest) return;
         this.menuRequest = null;
-        this.emit();
+        this.emitUI();
     }
 
     registerTarget<P extends object>(meta: TargetMetadata, defaultComponent?: ComponentType<P>) {
@@ -223,7 +240,7 @@ class ExtensionRegistry {
 
     setPluginInfo(info: PluginLoadedInfo) {
         this.pluginInfos.set(info.id, info);
-        this.emit();
+        this.emitUI();
     }
 
     getPluginInfos(): PluginLoadedInfo[] {
@@ -439,7 +456,7 @@ class ExtensionRegistry {
 
         const baseErased = defaultComponent as unknown as ErasedComponent;
         const cached = this.resolvedCache.get(targetId);
-        if (cached && cached.rev === this.revision && cached.base === baseErased) {
+        if (cached && cached.rev === this.componentRevision && cached.base === baseErased) {
             return {
                 component: cached.component as unknown as ComponentType<P>,
                 hidden: false,
@@ -475,7 +492,7 @@ class ExtensionRegistry {
         }
 
         this.resolvedCache.set(targetId, {
-            rev: this.revision,
+            rev: this.componentRevision,
             base: baseErased,
             component: Current,
             ownerId,
