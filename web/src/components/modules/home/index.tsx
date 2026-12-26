@@ -20,11 +20,11 @@ import { OpsInspectorCard } from './OpsInspectorCard';
 import { PulseCards } from './PulseCards';
 import { useHomeLiveStore } from './store';
 
-function BuiltinHourlyChart() {
+export function BuiltinHourlyChart() {
     return <HourlyPulseChart />;
 }
 
-function BuiltinHomeActivity() {
+export function BuiltinHomeActivity() {
     return <Activity />;
 }
 

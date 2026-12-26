@@ -33,7 +33,7 @@ interface DefaultChannelCardBodyProps {
 	layout?: "grid" | "list";
 }
 
-function DefaultChannelCardBody({
+export function DefaultChannelCardBody({
 	channel,
 	stats,
 	layout = "grid",
@@ -220,7 +220,7 @@ interface DefaultChannelEditDialogBodyProps {
 	maxWidth?: string;
 }
 
-function DefaultChannelEditDialogBody({
+export function DefaultChannelEditDialogBody({
 	channel,
 	stats,
 	maxWidth,

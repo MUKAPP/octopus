@@ -1173,7 +1173,7 @@ export function Extensions() {
                                 ))}
                             </div>
                         )}
-                        {!scanned || scanned.packages.length === 0 ? (
+                        {!scanned?.packages?.length ? (
                             <div className="rounded-3xl border border-dashed border-border bg-card/50 p-10 text-center text-sm text-muted-foreground">
                                 {t('discover.empty')}
                             </div>

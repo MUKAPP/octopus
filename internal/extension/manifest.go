@@ -594,18 +594,18 @@ func ReadPackageEntrypoint(rootDir, extID, version, entrypoint string) (string, 
 
 // ScanDirectory 遍历 rootDir 下所有 <id>/<version> 扩展包，仅发现不启用、不执行脚本。
 func ScanDirectory(rootDir string) ([]ScannedPackage, []string, error) {
+	packages := []ScannedPackage{}
+	warnings := []string{}
 	if strings.TrimSpace(rootDir) == "" {
-		return nil, nil, nil
+		return packages, warnings, nil
 	}
 	entries, err := os.ReadDir(rootDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil, nil
+			return packages, warnings, nil
 		}
 		return nil, nil, err
 	}
-	var packages []ScannedPackage
-	var warnings []string
 	for _, idEntry := range entries {
 		if !idEntry.IsDir() || idEntry.Type()&os.ModeSymlink != 0 {
 			continue

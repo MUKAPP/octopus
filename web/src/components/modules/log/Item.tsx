@@ -60,7 +60,7 @@ function formatRateMultiplier(rate: number, locale: string): string {
     return rate >= 0 ? rate.toLocaleString(locale, { maximumFractionDigits: 4 }) : '';
 }
 
-function BuiltinLogDetail({ instanceId, children }: { instanceId: string; children: ReactNode }) {
+export function BuiltinLogDetail({ instanceId, children }: { instanceId: string; children: ReactNode }) {
     return (
         <div data-octopus-id="core.log.detail" data-octopus-instance={instanceId} className="flex h-full min-h-0 flex-col gap-3">
             {children}
@@ -1089,7 +1089,7 @@ function LegacyResponseBody({ log }: { log: RelayLog }) {
     );
 }
 
-function BuiltinLogCard({ log }: { log: RelayLog }) {
+export function BuiltinLogCard({ log }: { log: RelayLog }) {
     const t = useTranslations('log.card');
     const locale = useLocale();
     const { resolvedTheme } = useTheme();

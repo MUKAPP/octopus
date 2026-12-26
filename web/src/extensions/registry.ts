@@ -22,6 +22,29 @@ export interface SlotContribution {
     component: ComponentType<Record<string, unknown>>;
 }
 
+/** 同一插槽内按相对约束做稳定拓扑排序；没有前置依赖的项沿用原有顺序。 */
+function sortSlotItems(slotId: string, items: SlotContribution[]): SlotContribution[] {
+    items.sort((a, b) =>
+        (a.order ?? 100) - (b.order ?? 100) || a.priority - b.priority || a.id.localeCompare(b.id),
+    );
+    if (!items.some((item) => item.before || item.after)) return items;
+
+    // 只在贡献变更时解析引用。锚点不存在时不加约束，之后加载或卸载锚点会重新排序。
+    const pending = items.map((item) => ({
+        item,
+        predecessors: new Set(items.filter((other) => other.id === item.after || other.before === item.id)),
+    }));
+    const ordered: SlotContribution[] = [];
+    while (pending.length > 0) {
+        const index = pending.findIndex(({ predecessors }) => predecessors.size === 0);
+        if (index < 0) throw new Error(`Cyclic ordering in slot "${slotId}"`);
+        const [{ item }] = pending.splice(index, 1);
+        ordered.push(item);
+        for (const entry of pending) entry.predecessors.delete(item);
+    }
+    return ordered;
+}
+
 export interface ExtensionPageDefinition {
     id: string;
     extensionId: string;
@@ -147,8 +170,7 @@ class ExtensionRegistry {
     private uiRevision = 0;
     private listeners = new Set<Listener>();
     private uiListeners = new Set<Listener>();
-    private targets = new Map<string, TargetMetadata>();
-    private originals = new Map<string, ErasedComponent>();
+    private targets = new Map<string, TargetMetadata & { original: ErasedComponent }>();
     private slots = new Map<string, SlotContribution[]>();
     private hiddenSlots = new Map<string, Set<string>>();
     private pages = new Map<string, ExtensionPageDefinition>();
@@ -228,12 +250,9 @@ class ExtensionRegistry {
         this.emitUI();
     }
 
-    registerTarget<P extends object>(meta: TargetMetadata, defaultComponent?: ComponentType<P>) {
+    registerTarget<P extends object>(meta: TargetMetadata, defaultComponent: ComponentType<P>) {
         const changed = !this.targets.has(meta.id);
-        this.targets.set(meta.id, meta);
-        if (defaultComponent && !this.originals.has(meta.id)) {
-            this.originals.set(meta.id, defaultComponent as unknown as ErasedComponent);
-        }
+        this.targets.set(meta.id, { ...meta, original: defaultComponent as unknown as ErasedComponent });
         if (changed) {
             this.emit();
         }
@@ -244,7 +263,7 @@ class ExtensionRegistry {
     }
 
     original(id: string): ErasedComponent | undefined {
-        return this.originals.get(id);
+        return this.targets.get(id)?.original;
     }
 
     listTargets(): TargetRuntimeInfo[] {
@@ -316,13 +335,19 @@ class ExtensionRegistry {
             }
         }
 
-        // 先移除旧修订贡献，再一次性写入新贡献。
-        this.removePluginContributions(staging.extensionId);
-
+        // 先验证整批槽位，避免循环依赖导致旧修订被部分替换。
+        const nextSlots = new Map<string, SlotContribution[]>();
         for (const slot of staging.slots) {
-            const list = [...(this.slots.get(slot.slotId) ?? []), slot];
-            this.slots.set(slot.slotId, list);
+            const list = nextSlots.get(slot.slotId) ?? (this.slots.get(slot.slotId) ?? []).filter(
+                (item) => item.extensionId !== staging.extensionId,
+            );
+            list.push(slot);
+            nextSlots.set(slot.slotId, list);
         }
+        for (const [slotId, list] of nextSlots) nextSlots.set(slotId, sortSlotItems(slotId, list));
+
+        this.removePluginContributions(staging.extensionId);
+        for (const [slotId, list] of nextSlots) this.slots.set(slotId, list);
         for (const hs of staging.hiddenSlots) {
             const set = new Set(this.hiddenSlots.get(hs.slotId) ?? []);
             set.add(hs.itemId);
@@ -367,7 +392,8 @@ class ExtensionRegistry {
 
         for (const [slotId, list] of this.slots.entries()) {
             const next = list.filter((item) => item.extensionId !== extensionId);
-            if (next.length > 0) this.slots.set(slotId, next);
+            if (next.length === list.length) continue;
+            if (next.length > 0) this.slots.set(slotId, sortSlotItems(slotId, next));
             else this.slots.delete(slotId);
         }
         for (const [pageId, page] of this.pages.entries()) {
@@ -438,14 +464,7 @@ class ExtensionRegistry {
         if (this.safeMode) return [];
         const raw = this.slots.get(slotId) ?? [];
         const hidden = this.hiddenSlots.get(slotId);
-        const visible = raw.filter((item) => !hidden?.has(item.id));
-        visible.sort(
-            (a, b) =>
-                (a.order ?? 100) - (b.order ?? 100) ||
-                a.priority - b.priority ||
-                a.id.localeCompare(b.id),
-        );
-        return visible;
+        return raw.filter((item) => !hidden?.has(item.id));
     }
 
     isTargetHidden(targetId: string): boolean {

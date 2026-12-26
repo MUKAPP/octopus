@@ -361,8 +361,11 @@ Billing and statistics use upstream usage captured before any response rewrite. 
 
 - The manifest's `priority` defaults to `100`. Lower values run first, including an explicit `0`.
 - `POST /api/v1/extensions/bindings` enables a binding by default. Set `enabled: false` to create an inactive binding, even when `required: true`.
+- The channel overview applies `match_json.channel_ids` even to global bindings. A channel binding also includes its `scope_id`. Other filters are evaluated per request.
 - UI grants require an installed extension and are independent of the backend enable switch. Uninstalling revokes UI grants on all surfaces but preserves release history. Reinstalling the same ID and version requires the original package and fresh UI approval. Publish a new version if the contents change.
 - The admin console syncs UI grants and configuration after changes and when you click **Refresh** in the extension center. Isolated pages use `isolated:<extension-id>` and update in place. Changing the set or configuration of loaded `trusted-page` modules reloads the page. Open `?safe-ui=1` to manage extensions without loading their UI.
+- During `setup`, `ctx.ui.original(id)` returns the unmodified React component for every target reported by `ctx.ui.has(id)`. Lazy-loaded pages and cards still load on demand.
+- In `ctx.ui.add`, `before` and `after` reference contribution IDs in the same slot. Among items with no unmet constraints, the lowest `order` (default `100`), extension priority, then ID wins. Missing references are ignored. A cycle rejects the incoming extension's UI contributions.
 
 ---
 

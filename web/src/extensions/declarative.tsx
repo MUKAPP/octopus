@@ -143,23 +143,25 @@ export function DeclarativeConfigForm({
     );
 }
 
-/** 渠道编辑面板展示当前渠道命中的只读扩展绑定概览。 */
+/** 展示全局或明确关联当前渠道的绑定；其他维度仍需在实际请求中匹配。 */
 export function ChannelExtensionBindingsSection({ channelId }: { channelId: number }) {
     const t = useTranslations('extensions');
     const { data: bindings } = useExtensionBindings();
     const matched = (bindings ?? []).filter((b) => {
         if (!b.enabled) return false;
-        if (b.scope_type === 'global') return true;
-        if (b.scope_type === 'channel' && Number(b.scope_id) === channelId) return true;
+        let channelIds: number[] = [];
         if (b.match_json) {
             try {
-                const parsed = JSON.parse(b.match_json) as { channel_ids?: number[] };
-                return Array.isArray(parsed.channel_ids) && parsed.channel_ids.includes(channelId);
+                const match = JSON.parse(b.match_json);
+                channelIds = match?.channel_ids ?? [];
+                if (!Array.isArray(channelIds)) return false;
             } catch {
                 return false;
             }
         }
-        return false;
+        // parseBindingMatch 将 channel 的 scope_id 追加到 channel_ids，而非覆盖原过滤条件。
+        if (b.scope_type === 'channel' && Number(b.scope_id) === channelId) return true;
+        return channelIds.length > 0 ? channelIds.includes(channelId) : b.scope_type === 'global';
     });
 
     if (matched.length === 0) return null;

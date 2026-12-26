@@ -15,11 +15,11 @@ import {
     ROUTE_TITLE_VARIANTS,
 } from '@/lib/animations/fluid-transitions';
 
-function BuiltinNavBar() {
+export function BuiltinNavBar() {
     return <NavBar />;
 }
 
-function BuiltinHeader({ actions }: { actions?: ReactNode }) {
+export function BuiltinHeader({ actions }: { actions?: ReactNode }) {
     const { activeItem, direction } = useNavStore();
     const resolvedRoutes = useResolvedRoutes();
     const expandedPage = useSearchStore((s) => s.expandedPage);

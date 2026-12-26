@@ -1,16 +1,17 @@
 
-import { useState, useEffect, useRef } from 'react';
+import { lazy, useState, useEffect, useRef, type ComponentType } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from "motion/react"
 import { useAuth } from '@/api/user';
 import { LoginForm } from '@/components/modules/login';
 import { APIKeyDashboard } from '@/components/modules/apikey-dashboard';
+import { ChannelForm } from '@/components/modules/channel/Form';
 import { ContentLoader } from '@/route/content-loader';
 import { useNavStore } from '@/components/modules/navbar';
 import Logo from '@/components/modules/logo';
 import { Toolbar } from '@/components/modules/toolbar';
-import { AppShell, BuiltinToolbar } from '@/components/app-shell';
-import { ExtensionBoundary, ExtensionHostProvider, ExtensionSlot, extensionRegistry } from '@/extensions';
-import { useResolvedRoutes } from '@/route/config';
+import { AppShell, BuiltinHeader, BuiltinNavBar, BuiltinToolbar } from '@/components/app-shell';
+import { ExtensionBoundary, ExtensionHostProvider, ExtensionSlot, extensionRegistry, type TargetMetadata } from '@/extensions';
+import { CONTENT_MAP, ROUTES, useResolvedRoutes } from '@/route/config';
 import {
     DURATION,
     EASING,
@@ -30,7 +31,6 @@ import {
     statsTotalQueryOptions,
 } from '@/api/queries';
 import { useQueryClient } from '@tanstack/react-query';
-import { CONTENT_MAP } from '@/route';
 import { logger } from '@/lib/logger';
 
 function timeout(ms: number) {
@@ -53,27 +53,33 @@ function DefaultWorkbenchShell({ content, actions }: ShellBoundaryProps) {
     );
 }
 
-const CORE_TARGETS = [
-    { id: 'core.layout.shell', type: 'layout' as const, propsVersion: 1, description: 'Authenticated admin layout shell' },
-    { id: 'core.layout.navbar', type: 'component' as const, propsVersion: 1, description: 'Primary navigation bar' },
-    { id: 'core.layout.header', type: 'component' as const, propsVersion: 1, description: 'Top page header' },
-    { id: 'core.layout.toolbar', type: 'component' as const, propsVersion: 1, description: 'Page toolbar actions' },
-    { id: 'core.page.home', type: 'page' as const, propsVersion: 1 },
-    { id: 'core.page.analytics', type: 'page' as const, propsVersion: 1 },
-    { id: 'core.page.channel', type: 'page' as const, propsVersion: 1 },
-    { id: 'core.page.group', type: 'page' as const, propsVersion: 1 },
-    { id: 'core.page.model', type: 'page' as const, propsVersion: 1 },
-    { id: 'core.page.log', type: 'page' as const, propsVersion: 1 },
-    { id: 'core.page.extensions', type: 'page' as const, propsVersion: 1 },
-    { id: 'core.page.setting', type: 'page' as const, propsVersion: 1 },
-    { id: 'core.home.activity', type: 'component' as const, propsVersion: 1 },
-    { id: 'core.home.hourlyChart', type: 'component' as const, propsVersion: 1 },
-    { id: 'core.channel.card', type: 'component' as const, propsVersion: 1 },
-    { id: 'core.channel.edit.dialog', type: 'component' as const, propsVersion: 1 },
-    { id: 'core.channel.edit.form', type: 'component' as const, propsVersion: 1 },
-    { id: 'core.log.item', type: 'component' as const, propsVersion: 1 },
-    { id: 'core.log.detail', type: 'component' as const, propsVersion: 1 },
-];
+function registerCoreTarget<P extends object>(
+    id: string, type: TargetMetadata['type'], original: ComponentType<P>, description?: string,
+) {
+    extensionRegistry.registerTarget({ id, type, propsVersion: 1, description }, original);
+}
+
+// 在扩展 setup 前提供原实现。直接引用边界内部的组件，避免递归解析同一目标或提前加载页面。
+registerCoreTarget('core.layout.shell', 'layout', DefaultWorkbenchShell, 'Authenticated admin layout shell');
+registerCoreTarget('core.layout.navbar', 'component', BuiltinNavBar, 'Primary navigation bar');
+registerCoreTarget('core.layout.header', 'component', BuiltinHeader, 'Top page header');
+registerCoreTarget('core.layout.toolbar', 'component', BuiltinToolbar, 'Page toolbar actions');
+for (const route of ROUTES) {
+    registerCoreTarget(`core.page.${route.id}`, 'page', route.component);
+}
+registerCoreTarget('core.home.activity', 'component', lazy(() =>
+    import('@/components/modules/home').then(m => ({ default: m.BuiltinHomeActivity }))));
+registerCoreTarget('core.home.hourlyChart', 'component', lazy(() =>
+    import('@/components/modules/home').then(m => ({ default: m.BuiltinHourlyChart }))));
+registerCoreTarget('core.channel.card', 'component', lazy(() =>
+    import('@/components/modules/channel/Card').then(m => ({ default: m.DefaultChannelCardBody }))));
+registerCoreTarget('core.channel.edit.dialog', 'component', lazy(() =>
+    import('@/components/modules/channel/Card').then(m => ({ default: m.DefaultChannelEditDialogBody }))));
+registerCoreTarget('core.channel.edit.form', 'component', ChannelForm);
+registerCoreTarget('core.log.item', 'component', lazy(() =>
+    import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogCard }))));
+registerCoreTarget('core.log.detail', 'component', lazy(() =>
+    import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogDetail }))));
 
 export function AppContainer() {
     const { isAuthenticated, isAPIKeyAuth, isLoading: authLoading } = useAuth();
@@ -84,12 +90,6 @@ export function AppContainer() {
 
     const [bootstrapComplete, setBootstrapComplete] = useState(false);
     const bootstrapStartedRef = useRef(false);
-
-    useEffect(() => {
-        for (const meta of CORE_TARGETS) {
-            extensionRegistry.registerTarget(meta, meta.id === 'core.layout.shell' ? DefaultWorkbenchShell : undefined);
-        }
-    }, []);
 
     // 首屏最早的 server-rendered loader：一旦客户端开始渲染，就淡出移除
     useEffect(() => {

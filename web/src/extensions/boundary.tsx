@@ -121,6 +121,7 @@ export function ExtensionSlot({
     context?: Record<string, unknown>;
     className?: string;
 }) {
+    'use no memo'; // 同一插槽的贡献和顺序会随注册表修订变化。
     const rev = useExtensionRevision();
     const items = extensionRegistry.getSlotItems(id);
     if (items.length === 0) return null;
