@@ -50,6 +50,8 @@ type HookContextInput struct {
 	Stream              bool
 	Deadline            time.Time
 	SessionIDAvailable  bool
+	SessionTrusted      bool
+	SessionSource       string
 	SessionRef          string
 	InboundHeaders      http.Header
 	RawInboundBody      []byte
@@ -130,6 +132,8 @@ func ProjectContext(in *HookContextInput, granted PermissionSet, cfg map[string]
 	if granted.Has(PermSessionRead) {
 		ctxMap["session"] = map[string]any{
 			"available": in.SessionIDAvailable,
+			"trusted":   in.SessionTrusted,
+			"source":    in.SessionSource,
 			"ref":       in.SessionRef,
 		}
 	}

@@ -167,6 +167,14 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		group: group,
 		tried: make(map[relaySelectionKey]struct{}),
 	}
+	if err := runObj.resolveSessionAndInboundConversation(c.Request.Context(), group.ID); err != nil {
+		if runObj.extRejectedErr != nil {
+			runObj.writeExtensionRejectError(runObj.extRejectedErr.statusCode, runObj.extRejectedErr.errType, runObj.extRejectedErr.message)
+			return nil, runObj.extRejectedErr
+		}
+		resp.Error(c, http.StatusServiceUnavailable, err.Error())
+		return nil, err
+	}
 	if err := runObj.runBeforeRouteExtensions(c.Request.Context(), group.ID, iter); err != nil {
 		if runObj.extRejectedErr != nil {
 			runObj.writeExtensionRejectError(runObj.extRejectedErr.statusCode, runObj.extRejectedErr.errType, runObj.extRejectedErr.message)
@@ -733,6 +741,7 @@ func (ra *relayAttempt) run() (bool, error) {
 	attemptModel := ra.effectiveRequest().Model
 
 	if fwdErr == nil {
+		ra.commitResponseChain()
 		op.ChannelKeyUpdate(ra.usedKey, ra.metrics.Stats.InputCost+ra.metrics.Stats.OutputCost)
 
 		span.End(dbmodel.AttemptSuccess, "", observedStatusCode)
@@ -1303,6 +1312,7 @@ func (m *relayPipelineMiddleware) OnOutboundRawRequest(ctx context.Context, requ
 func (m *relayPipelineMiddleware) OnOutboundRawResponse(ctx context.Context, response *httpclient.Response) (*httpclient.Response, error) {
 	if response != nil {
 		m.attempt.recordResponseModelName(response.Body, false)
+		m.attempt.recordResponseID(response.Body, false)
 		m.attempt.recordUsageMetadata(response.Body)
 		// 普通成功响应只查找字节标记；明确错误候选才进行 JSON 解码。
 		if bytes.Contains(response.Body, []byte(`"error"`)) || bytes.Contains(response.Body, []byte(`"errors"`)) || bytes.Contains(response.Body, []byte(`"response.failed"`)) {
@@ -1335,6 +1345,7 @@ func (m *relayPipelineMiddleware) OnOutboundRawStream(ctx context.Context, strea
 			return nil, nil
 		}
 		m.attempt.recordResponseModelName(event.Data, true)
+		m.attempt.recordResponseID(event.Data, true)
 		m.attempt.recordUsageMetadata(event.Data)
 		explicit := event.Type == "error" || event.Type == "response.failed"
 		var detail llm.ErrorDetail

@@ -42,6 +42,7 @@ var allKnownHooks = map[Hook]struct{}{
 var supportedHooks = map[Hook]struct{}{
 	HookOnRequestReceived:       {},
 	HookOnRequestParsed:         {},
+	HookOnSessionResolved:       {},
 	HookBeforeRoute:             {},
 	HookBeforeCandidate:         {},
 	HookBeforeOutboundTransform: {},
@@ -54,6 +55,7 @@ var supportedHooks = map[Hook]struct{}{
 var failClosedDefaultHooks = map[Hook]struct{}{
 	HookOnRequestReceived:       {},
 	HookOnRequestParsed:         {},
+	HookOnSessionResolved:       {},
 	HookBeforeRoute:             {},
 	HookBeforeCandidate:         {},
 	HookBeforeOutboundTransform: {},
@@ -89,6 +91,8 @@ func IsActionAllowedForHook(h Hook, action DecisionAction) bool {
 	switch h {
 	case HookOnRequestReceived, HookOnRequestParsed, HookBeforeOutboundTransform:
 		return action == ActionPass || action == ActionRewriteRequest || action == ActionRejectRequest || action == ActionStop
+	case HookOnSessionResolved:
+		return action == ActionPass || action == ActionRejectRequest || action == ActionStop
 	case HookBeforeRoute:
 		return action == ActionPass || action == ActionRankCandidates || action == ActionSkipCandidate || action == ActionRejectRequest || action == ActionStop
 	case HookBeforeCandidate:

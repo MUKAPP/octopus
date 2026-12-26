@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bestruirui/octopus/internal/extension"
+	"github.com/bestruirui/octopus/internal/extension/conversation"
 	dbmodel "github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/relay/balancer"
 	"github.com/gin-gonic/gin"
@@ -51,6 +52,8 @@ type relayRun struct {
 	extManager           *extension.Manager
 	extSnapshot          *extension.Snapshot
 	originalRequestModel string
+	sessionIdentity      conversation.SessionIdentity
+	inboundConv          map[string]any
 	extSkippedChannels   map[int]struct{}
 	extRejectedErr       *relayExtensionRejectError
 
@@ -83,10 +86,11 @@ type relayAttempt struct {
 	quotaCharged     bool
 
 	// 原始模型名只归属当前尝试，取消后晚到的流事件不能写入共享 metrics。
-	modelNamesMu      sync.Mutex
-	upstreamModelName string
-	responseModelName string
-	usageMetadata     relayUsageCollector
+	modelNamesMu       sync.Mutex
+	upstreamModelName  string
+	responseModelName  string
+	capturedResponseID string
+	usageMetadata      relayUsageCollector
 
 	// 原始 HTTP 响应和错误只归属当前尝试，避免取消后的晚到响应污染下一次尝试。
 	upstreamStatusCode atomic.Int32

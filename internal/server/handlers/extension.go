@@ -7,6 +7,7 @@ import (
 
 	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
+	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/server/middleware"
 	"github.com/bestruirui/octopus/internal/server/resp"
 	"github.com/bestruirui/octopus/internal/server/router"
@@ -30,6 +31,7 @@ func init() {
 		Use(middleware.Auth()).
 		Use(middleware.RequireJSON()).
 		AddRoute(router.NewRoute("/install", http.MethodPost).Handle(installExtension)).
+		AddRoute(router.NewRoute("/dry-run", http.MethodPost).Handle(dryRunExtension)).
 		AddRoute(router.NewRoute("/:id/enable", http.MethodPost).Handle(enableExtension)).
 		AddRoute(router.NewRoute("/:id/config", http.MethodPut).Handle(updateExtensionConfig)).
 		AddRoute(router.NewRoute("/:id/permissions", http.MethodPost).Handle(updateExtensionPermissions)).
@@ -345,4 +347,69 @@ func listExtensionQuotas(c *gin.Context) {
 		return
 	}
 	resp.Success(c, items)
+}
+
+func dryRunExtension(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		extension.DryRunInput
+		AttemptIndex *int `json:"attempt_index,omitempty"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+
+	input := req.DryRunInput
+	if input.RequestID > 0 && input.Body == "" {
+		overview, exists := op.RelayLogStoreGet(input.RequestID)
+		if !exists {
+			resp.Error(c, http.StatusNotFound, "log not found")
+			return
+		}
+		if input.RequestModel == "" {
+			input.RequestModel = overview.RequestModelName
+		}
+		if input.Protocol == "" {
+			input.Protocol = overview.ClientProtocol
+		}
+
+		useOutbound := req.AttemptIndex != nil || input.Stage == "" || input.Stage == string(extension.HookBeforeDispatch) || input.Stage == string(extension.HookOnOutboundRequest)
+		if useOutbound {
+			idx := 0
+			if req.AttemptIndex != nil {
+				idx = *req.AttemptIndex
+			}
+			if debugBody, ok := op.RelayLogStoreDebugBody(input.RequestID, idx, false); ok {
+				input.Body = debugBody.Content
+				input.Truncated = !debugBody.Complete
+				if len(debugBody.Headers) > 0 && len(input.Headers) == 0 {
+					hdrs := make(map[string]string, len(debugBody.Headers))
+					for _, kv := range debugBody.Headers {
+						if kv.Name != "" && !extension.IsHeaderBlocked(kv.Name) {
+							hdrs[kv.Name] = kv.Value
+						}
+					}
+					input.Headers = hdrs
+				}
+			} else if body, ok := op.RelayLogStoreBody(input.RequestID, false); ok {
+				input.Body = body.Content
+				input.Truncated = body.Truncated
+			}
+		} else if body, ok := op.RelayLogStoreBody(input.RequestID, false); ok {
+			input.Body = body.Content
+			input.Truncated = body.Truncated
+		}
+	}
+
+	result, err := mgr.DryRun(c.Request.Context(), input)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	resp.Success(c, result)
 }

@@ -320,6 +320,46 @@ func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook,
 	return verdict, nil
 }
 
+// RunOnSessionResolved 在会话身份解析完成后、路由前执行请求级裁决。
+func (m *Manager) RunOnSessionResolved(ctx context.Context, snap *Snapshot, groupID int, in *HookContextInput) *Verdict {
+	verdict := &Verdict{Action: ActionPass}
+	if m == nil || snap == nil || !snap.HasHook(HookOnSessionResolved) {
+		return verdict
+	}
+	reqID := parseRequestID(in.RequestID)
+	bindings := snap.MatchRequestBindings(groupID, in.RequestModel, in.APIKeyID)
+	algoVer := algoVersionFromConv(in.InboundConversation)
+	for _, b := range bindings {
+		ae := b.Extension
+		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnSessionResolved] {
+			continue
+		}
+		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
+		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnSessionResolved, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
+		if err != nil {
+			failAct, block := effectiveFailureAction(b, HookOnSessionResolved)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnSessionResolved, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			if block {
+				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension session hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
+				return verdict
+			}
+			continue
+		}
+		m.recordAudit(ctx, reqID, b, in.Route, HookOnSessionResolved, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+		if b.Record.Mode == "observe" || dec.Action == ActionPass {
+			continue
+		}
+		status := dec.StatusCode
+		if status == 0 {
+			status = http.StatusForbidden
+		}
+		mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit)
+		return verdict
+	}
+	return verdict
+}
+
 // RunBeforeRoute 在已授权且启用的候选集合内执行过滤与重排。
 func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID int, in *HookContextInput) (*Verdict, error) {
 	verdict := &Verdict{Action: ActionPass}

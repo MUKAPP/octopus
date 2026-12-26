@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bestruirui/octopus/internal/extension"
+	"github.com/bestruirui/octopus/internal/extension/conversation"
 	dbmodel "github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/relay/balancer"
 	"github.com/bestruirui/octopus/internal/utils/log"
@@ -74,13 +75,6 @@ func cloneHTTPRequestForDispatch(src *httpclient.Request) *httpclient.Request {
 	return &copied
 }
 
-func extractSessionIDFromHeaders(headers http.Header) string {
-	if headers == nil {
-		return ""
-	}
-	return strings.TrimSpace(headers.Get("X-Octopus-Session-ID"))
-}
-
 func (r *relayRun) effectiveInboundHeaders() http.Header {
 	if r.clientHeaders != nil {
 		return r.clientHeaders
@@ -89,6 +83,48 @@ func (r *relayRun) effectiveInboundHeaders() http.Header {
 		return r.c.Request.Header
 	}
 	return nil
+}
+
+func (ra *relayAttempt) recordResponseID(rawBody []byte, isStreamEvent bool) {
+	if ra.extManager == nil {
+		return
+	}
+	ra.modelNamesMu.Lock()
+	alreadySet := ra.capturedResponseID != ""
+	ra.modelNamesMu.Unlock()
+	if alreadySet {
+		return
+	}
+	if id := conversation.ExtractResponseID(rawBody, isStreamEvent); id != "" {
+		ra.modelNamesMu.Lock()
+		if ra.capturedResponseID == "" {
+			ra.capturedResponseID = id
+		}
+		ra.modelNamesMu.Unlock()
+	}
+}
+
+func (ra *relayAttempt) commitResponseChain() {
+	if ra.extManager == nil || ra.extManager.ResponseChain() == nil {
+		return
+	}
+	ra.modelNamesMu.Lock()
+	rid := ra.capturedResponseID
+	ra.modelNamesMu.Unlock()
+	if rid == "" {
+		return
+	}
+	apiKeyID := 0
+	if ra.metrics != nil {
+		apiKeyID = ra.metrics.APIKeyID
+	}
+	root := ""
+	if ra.sessionIdentity.Available && ra.sessionIdentity.Trusted && ra.sessionIdentity.RawKey != "" {
+		// 仅保留无 apiKeyID 前缀的 root 字符串，确保与 ResponseChainStore 键格式一致。
+		prefix := fmt.Sprintf("ak:%d:", apiKeyID)
+		root = strings.TrimPrefix(ra.sessionIdentity.RawKey, prefix)
+	}
+	ra.extManager.ResponseChain().RecordResponse(apiKeyID, rid, root)
 }
 
 func (r *relayRun) hasExtensionWork() bool {
@@ -116,22 +152,24 @@ func (r *relayRun) baseExtensionInput() *extension.HookContextInput {
 		apiKeyID = r.metrics.APIKeyID
 	}
 	in := &extension.HookContextInput{
-		RequestID:      r.requestIDString(),
-		APIKeyID:       apiKeyID,
-		ClientProtocol: string(r.inboundType),
-		RequestModel:   reqModel,
-		OriginalModel:  r.originalRequestModel,
-		RequestType:    reqType,
-		Stream:         stream,
-		InboundHeaders: r.effectiveInboundHeaders(),
+		RequestID:           r.requestIDString(),
+		APIKeyID:            apiKeyID,
+		ClientProtocol:      string(r.inboundType),
+		RequestModel:        reqModel,
+		OriginalModel:       r.originalRequestModel,
+		RequestType:         reqType,
+		Stream:              stream,
+		InboundHeaders:      r.effectiveInboundHeaders(),
+		InboundConversation: r.inboundConv,
+		SessionIDAvailable:  r.sessionIdentity.Available,
+		SessionTrusted:      r.sessionIdentity.Trusted,
+		SessionSource:       r.sessionIdentity.Source,
+		SessionRef:          r.sessionIdentity.Ref,
 	}
 	if r.c != nil && r.c.Request != nil {
 		if deadline, ok := r.c.Request.Context().Deadline(); ok {
 			in.Deadline = deadline
 		}
-	}
-	if sid := extractSessionIDFromHeaders(in.InboundHeaders); sid != "" {
-		in.SessionIDAvailable = true
 	}
 	return in
 }
@@ -290,7 +328,11 @@ func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*exten
 	if len(bindings) == 0 {
 		return nil, nil
 	}
-	rawSessionID := extractSessionIDFromHeaders(r.effectiveInboundHeaders())
+	// 硬调用上限必须依赖可信会话身份；降级指纹或未映射的 previous_response_id 一律按 unknown 处理。
+	rawSessionID := ""
+	if r.sessionIdentity.Available && r.sessionIdentity.Trusted {
+		rawSessionID = r.sessionIdentity.RawKey
+	}
 	var leases []*extension.QuotaLease
 	rollbackAll := func() {
 		for _, lease := range leases {
@@ -452,6 +494,21 @@ func (r *relayRun) prepareCandidateWithExtensions(
 	in.OutboundHeaders = httpReq.Headers.Clone()
 	in.OutboundBody = httpReq.Body
 	in.OutboundIsJSON = isJSON
+	if r.extSnapshot.NeedsOutboundConversation(scope) {
+		if isJSON {
+			conv := conversation.Analyze(string(outAdapter.APIFormat()), httpReq.Body, "outbound", conversation.AnalyzeOptions{
+				Profile: conversation.DefaultClientProfile(),
+			})
+			in.OutboundConv = conv.ToMap()
+		} else {
+			in.OutboundConv = conversation.Analysis{
+				Available:         false,
+				UnavailableReason: "non_json_body",
+				Source:            "outbound",
+				AlgorithmVersion:  "unknown",
+			}.ToMap()
+		}
+	}
 
 	dispatchVerdict := r.extManager.RunBeforeDispatch(ctx, r.extSnapshot, scope, in)
 	if dispatchVerdict.Action == extension.ActionRejectRequest || dispatchVerdict.Action == extension.ActionStop || dispatchVerdict.Action == extension.ActionSkipCandidate || dispatchVerdict.Action == extension.ActionDeferCandidate {
@@ -512,6 +569,42 @@ func (ra *relayAttempt) finalizeQuotaLeases(ctx context.Context, fwdErr error) {
 		_ = ra.extManager.State().SettleQuota(bgCtx, lease.DispatchID, status)
 		lease.Settled = true
 	}
+}
+
+func (r *relayRun) resolveSessionAndInboundConversation(ctx context.Context, groupID int) error {
+	if !r.hasExtensionWork() {
+		return nil
+	}
+	var rawBody []byte
+	if r.internalRequest != nil && r.internalRequest.RawRequest != nil {
+		rawBody = r.internalRequest.RawRequest.Body
+	}
+	apiKeyID := 0
+	if r.metrics != nil {
+		apiKeyID = r.metrics.APIKeyID
+	}
+	r.sessionIdentity = conversation.ResolveIdentity(
+		apiKeyID,
+		r.effectiveInboundHeaders(),
+		rawBody,
+		string(r.inboundType),
+		r.extManager.ResponseChain(),
+	)
+	if r.extSnapshot.NeedsInboundConversation() && len(rawBody) > 0 {
+		conv := conversation.Analyze(string(r.inboundType), rawBody, "inbound", conversation.AnalyzeOptions{
+			Profile: conversation.DefaultClientProfile(),
+		})
+		r.inboundConv = conv.ToMap()
+	}
+	if r.extSnapshot.HasHook(extension.HookOnSessionResolved) {
+		in := r.baseExtensionInput()
+		v := r.extManager.RunOnSessionResolved(ctx, r.extSnapshot, groupID, in)
+		if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop {
+			r.setExtensionReject(v)
+			return r.extRejectedErr
+		}
+	}
+	return nil
 }
 
 func (r *relayRun) runBeforeRouteExtensions(ctx context.Context, groupID int, iter *balancer.Iterator) error {

@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/extension/conversation"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/log"
 	"gorm.io/gorm"
@@ -67,6 +68,35 @@ func (s *Snapshot) HasHook(h Hook) bool {
 	return s.HookActive[h]
 }
 
+// NeedsInboundConversation 判断是否存在任何启用且获授 conversation.read.inbound 的扩展。
+func (s *Snapshot) NeedsInboundConversation() bool {
+	if s == nil || s.DisableExtensions {
+		return false
+	}
+	for _, ae := range s.Extensions {
+		if ae.Available && ae.GrantedPermissions.Has(PermConversationReadInbound) {
+			return true
+		}
+	}
+	return false
+}
+
+// NeedsOutboundConversation 判断指定作用域下是否存在获授 conversation.read.outbound 的扩展。
+func (s *Snapshot) NeedsOutboundConversation(scope BindingScope) bool {
+	if s == nil || s.DisableExtensions {
+		return false
+	}
+	for _, b := range s.Bindings {
+		if !b.Record.Enabled || !b.Match.Matches(scope) {
+			continue
+		}
+		if b.Extension != nil && b.Extension.Available && b.Extension.GrantedPermissions.Has(PermConversationReadOutbound) {
+			return true
+		}
+	}
+	return false
+}
+
 // HasRequiredBindingFor 判断当前作用域是否命中任何 required 绑定。
 func (s *Snapshot) HasRequiredBindingFor(scope BindingScope) bool {
 	if s == nil {
@@ -103,7 +133,8 @@ func (s *Snapshot) HasCandidateWork(scope BindingScope) bool {
 				b.Extension.Compiled.DeclaredHooks[HookBeforeOutboundTransform] ||
 				b.Extension.Compiled.DeclaredHooks[HookOnOutboundRequest] ||
 				b.Extension.Compiled.DeclaredHooks[HookBeforeDispatch] ||
-				b.Extension.Compiled.DeclaredHooks[HookOnAttemptFinished] {
+				b.Extension.Compiled.DeclaredHooks[HookOnAttemptFinished] ||
+				b.Extension.Compiled.DeclaredHooks[HookOnSessionResolved] {
 				return true
 			}
 		}
@@ -120,6 +151,7 @@ type Manager struct {
 	db                  *gorm.DB
 	state               *StateStore
 	audit               *AuditStore
+	responseChain       *conversation.ResponseChainStore
 	snapshot            atomic.Pointer[Snapshot]
 	compileCache        map[string]*CompiledExtension
 	revision            atomic.Int64
@@ -173,6 +205,7 @@ func NewManager(ctx context.Context, opts Options) (*Manager, error) {
 		db:                  opts.DB,
 		state:               NewStateStore(opts.DB),
 		audit:               NewAuditStore(opts.DB),
+		responseChain:       conversation.NewResponseChainStore(0, 0),
 		compileCache:        make(map[string]*CompiledExtension),
 	}
 	if err := m.Reload(ctx); err != nil {
@@ -200,6 +233,14 @@ func (m *Manager) State() *StateStore { return m.state }
 
 // Audit 返回扩展审计存储。
 func (m *Manager) Audit() *AuditStore { return m.audit }
+
+// ResponseChain 返回用于追踪 previous_response_id 会话根的有界映射存储。
+func (m *Manager) ResponseChain() *conversation.ResponseChainStore {
+	if m == nil {
+		return nil
+	}
+	return m.responseChain
+}
 
 // ReclaimExpiredLeases 回收已过期且未进入发送边界的配额预留。
 func (m *Manager) ReclaimExpiredLeases(ctx context.Context) (int64, error) {
