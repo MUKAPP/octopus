@@ -799,7 +799,6 @@ func (m *Manager) RunOnStreamEvent(ctx context.Context, snap *Snapshot, scope Bi
 			continue
 		}
 		if dec == nil || dec.Action == ActionPass || b.Record.Mode == "observe" {
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, decAction(dec), decReason(dec), "", "", decAudit(dec), dur)
 			continue
 		}
 		if dec.Action == ActionRewriteEvent {

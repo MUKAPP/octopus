@@ -393,7 +393,15 @@ func dryRunExtension(c *gin.Context) {
 			if req.AttemptIndex != nil {
 				idx = *req.AttemptIndex
 			}
+			if idx < 0 {
+				resp.Error(c, http.StatusBadRequest, "attempt_index must be non-negative")
+				return
+			}
 			if debugBody, ok := op.RelayLogStoreDebugBody(input.RequestID, idx, false); ok {
+				if debugBody.Encoding != "utf-8" {
+					resp.Error(c, http.StatusBadRequest, "outbound attempt snapshot encoding is unsupported")
+					return
+				}
 				input.Body = debugBody.Content
 				input.Truncated = !debugBody.Complete
 				if len(debugBody.Headers) > 0 && len(input.Headers) == 0 {
@@ -405,9 +413,9 @@ func dryRunExtension(c *gin.Context) {
 					}
 					input.Headers = hdrs
 				}
-			} else if body, ok := op.RelayLogStoreBody(input.RequestID, false); ok {
-				input.Body = body.Content
-				input.Truncated = body.Truncated
+			} else {
+				resp.Error(c, http.StatusBadRequest, "outbound attempt snapshot unavailable")
+				return
 			}
 		} else if body, ok := op.RelayLogStoreBody(input.RequestID, false); ok {
 			input.Body = body.Content

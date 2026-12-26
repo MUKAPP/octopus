@@ -33,6 +33,8 @@ import (
 
 const relaySSEHeartbeatInterval = 15 * time.Second
 
+const relayRequestIDContextKey = "relay_request_id"
+
 var relaySSEHeartbeatComment = []byte(": ping\n\n")
 
 // clientHeaderPlaceholderPattern 匹配自定义头中的 {client_header:NAME} 占位符。
@@ -97,6 +99,9 @@ func validateSupportedModel(c *gin.Context, requestedModel string) error {
 }
 
 func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transformer.Inbound) (*relayRun, error) {
+	// Allocate the request ID before any inbound extension hook so early audit
+	// records can be correlated with the eventual relay log.
+	requestID := ensureRelayRequestID(c)
 	// 受支持的压缩编码在 parseRequest 内被解码时会就地删除共享头，需在解码前留一份原始入站头快照。
 	var clientHeaders http.Header
 	switch strings.ToLower(strings.TrimSpace(c.Request.Header.Get("Content-Encoding"))) {
@@ -156,6 +161,7 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		extSnapshot:          extSnap,
 		originalRequestModel: originalModel,
 		metrics: &RelayMetrics{
+			ID:              requestID,
 			extManager:      extMgr,
 			extSnapshot:     extSnap,
 			DebugEnabled:    debugEnabled,
@@ -282,7 +288,9 @@ func (r *relayRun) registerActive() {
 		apiKeyName = apiKey.Name
 	}
 	r.metrics.APIKeyName = apiKeyName
-	r.metrics.ID = snowflake.GenerateID()
+	if r.metrics.ID == 0 {
+		r.metrics.ID = ensureRelayRequestID(r.c)
+	}
 	initialLog := r.metrics.buildRelayLog(nil, 0, nil, 0, "", 0, apiKeyName)
 	stream := r.internalRequest.Stream != nil && *r.internalRequest.Stream
 	op.RelayLogStoreStart(initialLog, r.metrics.StartTime, string(r.inboundType), stream)
@@ -292,6 +300,35 @@ func (r *relayRun) registerActive() {
 		RequestModelName:  r.metrics.RequestModel,
 		RequestAPIKeyName: apiKeyName,
 	})
+}
+
+func relayRequestID(c *gin.Context) int64 {
+	if c == nil {
+		return 0
+	}
+	value, ok := c.Get(relayRequestIDContextKey)
+	if !ok {
+		return 0
+	}
+	switch id := value.(type) {
+	case int64:
+		return id
+	case int:
+		return int64(id)
+	default:
+		return 0
+	}
+}
+
+func ensureRelayRequestID(c *gin.Context) int64 {
+	if id := relayRequestID(c); id != 0 {
+		return id
+	}
+	id := snowflake.GenerateID()
+	if c != nil {
+		c.Set(relayRequestIDContextKey, id)
+	}
+	return id
 }
 
 func (r *relayRun) removeActive() {

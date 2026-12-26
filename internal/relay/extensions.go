@@ -754,6 +754,7 @@ func runInboundRawExtension(c *gin.Context, inboundType llm.APIFormat, httpReque
 	}
 	_ = json.Unmarshal(httpRequest.Body, &peek)
 	in := &extension.HookContextInput{
+		RequestID:      strconv.FormatInt(relayRequestID(c), 10),
 		APIKeyID:       c.GetInt("api_key_id"),
 		ClientProtocol: string(inboundType),
 		RequestModel:   peek.Model,
@@ -796,6 +797,7 @@ func runInboundParsedExtension(c *gin.Context, inboundType llm.APIFormat, intern
 		return internalRequest, nil, nil
 	}
 	in := &extension.HookContextInput{
+		RequestID:      strconv.FormatInt(relayRequestID(c), 10),
 		APIKeyID:       c.GetInt("api_key_id"),
 		ClientProtocol: string(inboundType),
 		RequestModel:   internalRequest.Model,
