@@ -549,13 +549,6 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		rev := int64(1)
 		installedAt := now
 		if findErr == nil {
-			// 禁止同版本静默替换不同内容。
-			var sameRelease model.ExtensionRelease
-			if err := tx.Where("extension_id = ? AND version = ?", pkg.ID, pkg.Version).First(&sameRelease).Error; err == nil {
-				if sameRelease.ContentDigest != pkg.ContentDigest {
-					return fmt.Errorf("version %s already installed with different digest", pkg.Version)
-				}
-			}
 			rev = existing.Revision + 1
 			installedAt = existing.InstalledAt
 		} else if !errors.Is(findErr, gorm.ErrRecordNotFound) {
@@ -598,10 +591,25 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 			Revision:               rev,
 			CreatedAt:              now,
 		}
-		return tx.Clauses(clause.OnConflict{
+		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "extension_id"}, {Name: "version"}},
 			DoUpdates: clause.AssignmentColumns([]string{"config_json", "granted_permissions_json", "revision"}),
-		}).Create(&release).Error
+		}).Create(&release).Error; err != nil {
+			return err
+		}
+
+		// 摘要只在首次发布时写入。冲突处理后读取该版本的实际摘要，
+		// 卸载重装或并发安装遇到不同内容时，连同活动记录和配置一起回滚。
+		var stored model.ExtensionRelease
+		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+			Select("content_digest").Where("extension_id = ? AND version = ?", pkg.ID, pkg.Version).
+			Take(&stored).Error; err != nil {
+			return err
+		}
+		if stored.ContentDigest != pkg.ContentDigest {
+			return fmt.Errorf("version %s already installed with different digest", pkg.Version)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

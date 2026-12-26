@@ -357,6 +357,14 @@ Billing and statistics use upstream usage captured before any response rewrite. 
 
 ---
 
+### 🧩 Extension Installation and Bindings
+
+- The manifest's `priority` defaults to `100`. Lower values run first, including an explicit `0`.
+- `POST /api/v1/extensions/bindings` enables a binding by default. Set `enabled: false` to create an inactive binding, even when `required: true`.
+- Uninstalling an extension preserves its release history. To reinstall the same ID and version, use the original package. If the contents change, publish a new version.
+
+---
+
 ### ⚙️ Settings
 
 Global system configuration.

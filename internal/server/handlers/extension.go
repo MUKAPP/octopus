@@ -256,7 +256,8 @@ func createExtensionBinding(c *gin.Context) {
 	if mgr == nil {
 		return
 	}
-	var req model.ExtensionBinding
+	// 在解码前设置默认值，显式的 enabled: false 会覆盖它。
+	req := model.ExtensionBinding{Enabled: true}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return

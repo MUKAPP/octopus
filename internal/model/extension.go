@@ -7,7 +7,7 @@ type Extension struct {
 	Version                string `json:"version" gorm:"size:64;not null"`
 	Runtime                string `json:"runtime" gorm:"size:32;not null"`
 	Enabled                bool   `json:"enabled" gorm:"default:false;index"`
-	Priority               int    `json:"priority" gorm:"default:100;index"`
+	Priority               int    `json:"priority" gorm:"index"`
 	PackagePath            string `json:"package_path" gorm:"size:512;not null"`
 	ContentDigest          string `json:"content_digest" gorm:"size:64;not null"`
 	APIVersion             string `json:"api_version" gorm:"size:64;not null"`
@@ -64,7 +64,7 @@ type ExtensionBinding struct {
 	ScopeType          string `json:"scope_type" gorm:"size:32;not null;index:idx_ext_bind_scope"`
 	ScopeID            string `json:"scope_id" gorm:"size:128;not null;index:idx_ext_bind_scope"`
 	MatchJSON          string `json:"match_json" gorm:"type:text"`
-	Enabled            bool   `json:"enabled" gorm:"default:true;index"`
+	Enabled            bool   `json:"enabled" gorm:"index"`
 	Required           bool   `json:"required" gorm:"default:false"`
 	Mode               string `json:"mode" gorm:"size:16;not null;default:'enforce'"`
 	OnMismatch         string `json:"on_mismatch" gorm:"size:32;not null;default:'skip_candidate'"`
