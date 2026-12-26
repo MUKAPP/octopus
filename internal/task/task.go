@@ -2,7 +2,6 @@ package task
 
 import (
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/bestruirui/octopus/internal/utils/log"
@@ -35,7 +34,6 @@ type taskEntry struct {
 	fn           func()
 	runOnStart   bool
 	nonReentrant bool
-	running      atomic.Bool
 	ticker       *time.Ticker
 	stopCh       chan struct{}
 	stopOnce     sync.Once
@@ -52,6 +50,9 @@ var (
 	tasks   = make(map[string]*taskEntry)
 	tasksMu sync.RWMutex
 	started bool
+
+	// 由 tasksMu 保护。替换或移除注册项不能释放仍在执行的同名任务。
+	runningDynamic = make(map[string]chan struct{})
 )
 
 // Register 注册一个定时任务
@@ -191,17 +192,40 @@ func RUN() {
 
 func invokeTask(entry *taskEntry) {
 	if entry.nonReentrant {
-		if !entry.running.CompareAndSwap(false, true) {
+		tasksMu.Lock()
+		// 旧调度循环已经派发、但尚未执行的回调也必须失效。
+		if tasks[entry.name] != entry || runningDynamic[entry.name] != nil {
+			tasksMu.Unlock()
 			return
 		}
-		defer entry.running.Store(false)
+		done := make(chan struct{})
+		runningDynamic[entry.name] = done
+		tasksMu.Unlock()
+		defer func() {
+			tasksMu.Lock()
+			delete(runningDynamic, entry.name)
+			close(done)
+			tasksMu.Unlock()
+		}()
 	}
 	entry.fn()
 }
 
 func runTask(entry *taskEntry) {
-	// 根据配置决定是否在启动时立即执行
+	// 周期触发遇忙跳过，热更新的首次执行则等旧回调退出，期间仍可取消。
 	if entry.runOnStart {
+		if entry.nonReentrant {
+			tasksMu.RLock()
+			previous := runningDynamic[entry.name]
+			tasksMu.RUnlock()
+			if previous != nil {
+				select {
+				case <-previous:
+				case <-entry.stopCh:
+					return
+				}
+			}
+		}
 		go invokeTask(entry)
 	}
 

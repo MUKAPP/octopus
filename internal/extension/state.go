@@ -3,6 +3,7 @@ package extension
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -122,6 +123,24 @@ func (s *StateStore) KVGet(ctx context.Context, extensionID, scope, key string) 
 	return val, row.Version, true, nil
 }
 
+// 同一扩展的所有作用域共用一个容量锁，必须在读取键和计数之前取得，持有至提交。
+func (s *StateStore) withKVWrite(ctx context.Context, extensionID string, write func(*gorm.DB) error) error {
+	db := s.db.WithContext(ctx)
+	if s.isSQLite() {
+		return s.withWriteLock(func() error { return db.Transaction(write) })
+	}
+
+	// 用已安装扩展的主键行串行化跨进程写入。读已提交保证等锁后能看见前一个事务的写入。
+	return db.Transaction(func(tx *gorm.DB) error {
+		var ext model.Extension
+		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+			Select("id").Where("id = ?", extensionID).Take(&ext).Error; err != nil {
+			return err
+		}
+		return write(tx)
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+}
+
 // 新键和重新启用的过期键都占用一个名额，所有作用域共用扩展上限。
 func checkKVCapacity(tx *gorm.DB, extensionID string, now int64) error {
 	var count int64
@@ -138,72 +157,7 @@ func checkKVCapacity(tx *gorm.DB, extensionID string, now int64) error {
 
 // KVPut 写入私有键值并递增版本号。
 func (s *StateStore) KVPut(ctx context.Context, extensionID, scope, key string, value any, ttlSeconds int64) (int64, error) {
-	if err := validateKVIdentifiers(extensionID, scope, key); err != nil {
-		return 0, err
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return 0, err
-	}
-	if len(raw) > MaxKVValueBytes {
-		return 0, fmt.Errorf("kv value size %d exceeds limit %d", len(raw), MaxKVValueBytes)
-	}
-	now := s.nowFunc().Unix()
-	var expiresAt *int64
-	if ttlSeconds > 0 {
-		exp := now + ttlSeconds
-		expiresAt = &exp
-	}
-
-	var version int64
-	err = s.withWriteLock(func() error {
-		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			var existing model.ExtensionKV
-			findErr := tx.Where("extension_id = ? AND scope = ? AND kv_key = ?", extensionID, scope, key).First(&existing).Error
-			missing := errors.Is(findErr, gorm.ErrRecordNotFound)
-			if findErr != nil && !missing {
-				return findErr
-			}
-			if missing || (existing.ExpiresAt != nil && *existing.ExpiresAt <= now) {
-				if err := checkKVCapacity(tx, extensionID, now); err != nil {
-					return err
-				}
-			}
-			if missing {
-				row := model.ExtensionKV{
-					ExtensionID: extensionID,
-					Scope:       scope,
-					Key:         key,
-					ValueJSON:   string(raw),
-					Version:     1,
-					ExpiresAt:   expiresAt,
-					UpdatedAt:   now,
-				}
-				if err := tx.Create(&row).Error; err != nil {
-					return err
-				}
-				version = 1
-				return nil
-			}
-			nextVer := existing.Version + 1
-			res := tx.Model(&model.ExtensionKV{}).
-				Where("id = ? AND version = ?", existing.ID, existing.Version).
-				Updates(map[string]any{
-					"value_json": string(raw),
-					"version":    nextVer,
-					"expires_at": expiresAt,
-					"updated_at": now,
-				})
-			if res.Error != nil {
-				return res.Error
-			}
-			if res.RowsAffected != 1 {
-				return errors.New("kv concurrent update conflict")
-			}
-			version = nextVer
-			return nil
-		})
-	})
+	_, version, err := s.writeKV(ctx, extensionID, scope, key, nil, value, ttlSeconds)
 	return version, err
 }
 
@@ -221,6 +175,11 @@ func (s *StateStore) KVDelete(ctx context.Context, extensionID, scope, key strin
 
 // KVCompareAndSwap 仅在当前版本等于 expectedVersion 时更新（expectedVersion == 0 表示仅在键不存在或已过期时创建）。
 func (s *StateStore) KVCompareAndSwap(ctx context.Context, extensionID, scope, key string, expectedVersion int64, value any, ttlSeconds int64) (bool, int64, error) {
+	return s.writeKV(ctx, extensionID, scope, key, &expectedVersion, value, ttlSeconds)
+}
+
+// Put 和 CAS 共用加锁、过期判断与容量检查；expectedVersion 为 nil 表示无条件写入。
+func (s *StateStore) writeKV(ctx context.Context, extensionID, scope, key string, expectedVersion *int64, value any, ttlSeconds int64) (bool, int64, error) {
 	if err := validateKVIdentifiers(extensionID, scope, key); err != nil {
 		return false, 0, err
 	}
@@ -231,71 +190,71 @@ func (s *StateStore) KVCompareAndSwap(ctx context.Context, extensionID, scope, k
 	if len(raw) > MaxKVValueBytes {
 		return false, 0, fmt.Errorf("kv value size %d exceeds limit %d", len(raw), MaxKVValueBytes)
 	}
-	now := s.nowFunc().Unix()
-	var expiresAt *int64
-	if ttlSeconds > 0 {
-		exp := now + ttlSeconds
-		expiresAt = &exp
-	}
-
 	swapped := false
 	var currentVer int64
-	err = s.withWriteLock(func() error {
-		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			var existing model.ExtensionKV
-			findErr := tx.Where("extension_id = ? AND scope = ? AND kv_key = ?", extensionID, scope, key).First(&existing).Error
-			missing := errors.Is(findErr, gorm.ErrRecordNotFound)
-			if findErr != nil && !missing {
-				return findErr
-			}
-			if missing || (existing.ExpiresAt != nil && *existing.ExpiresAt <= now) {
-				if expectedVersion != 0 {
-					return nil
-				}
-				if err := checkKVCapacity(tx, extensionID, now); err != nil {
-					return err
-				}
-			} else if existing.Version != expectedVersion {
-				currentVer = existing.Version
+	err = s.withKVWrite(ctx, extensionID, func(tx *gorm.DB) error {
+		now := s.nowFunc().Unix()
+		var expiresAt *int64
+		if ttlSeconds > 0 {
+			exp := now + ttlSeconds
+			expiresAt = &exp
+		}
+
+		var existing model.ExtensionKV
+		findErr := tx.Where("extension_id = ? AND scope = ? AND kv_key = ?", extensionID, scope, key).First(&existing).Error
+		missing := errors.Is(findErr, gorm.ErrRecordNotFound)
+		if findErr != nil && !missing {
+			return findErr
+		}
+		if missing || (existing.ExpiresAt != nil && *existing.ExpiresAt <= now) {
+			if expectedVersion != nil && *expectedVersion != 0 {
 				return nil
 			}
-			if missing {
-				row := model.ExtensionKV{
-					ExtensionID: extensionID,
-					Scope:       scope,
-					Key:         key,
-					ValueJSON:   string(raw),
-					Version:     1,
-					ExpiresAt:   expiresAt,
-					UpdatedAt:   now,
-				}
-				if err := tx.Create(&row).Error; err != nil {
-					return err
-				}
-				swapped = true
-				currentVer = 1
-				return nil
+			if err := checkKVCapacity(tx, extensionID, now); err != nil {
+				return err
 			}
-			nextVer := existing.Version + 1
-			res := tx.Model(&model.ExtensionKV{}).
-				Where("id = ? AND version = ?", existing.ID, existing.Version).
-				Updates(map[string]any{
-					"value_json": string(raw),
-					"version":    nextVer,
-					"expires_at": expiresAt,
-					"updated_at": now,
-				})
-			if res.Error != nil {
-				return res.Error
-			}
-			if res.RowsAffected == 1 {
-				swapped = true
-				currentVer = nextVer
-			} else {
-				currentVer = existing.Version
-			}
+		} else if expectedVersion != nil && existing.Version != *expectedVersion {
+			currentVer = existing.Version
 			return nil
-		})
+		}
+		if missing {
+			row := model.ExtensionKV{
+				ExtensionID: extensionID,
+				Scope:       scope,
+				Key:         key,
+				ValueJSON:   string(raw),
+				Version:     1,
+				ExpiresAt:   expiresAt,
+				UpdatedAt:   now,
+			}
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+			swapped = true
+			currentVer = 1
+			return nil
+		}
+		nextVer := existing.Version + 1
+		res := tx.Model(&model.ExtensionKV{}).
+			Where("id = ? AND version = ?", existing.ID, existing.Version).
+			Updates(map[string]any{
+				"value_json": string(raw),
+				"version":    nextVer,
+				"expires_at": expiresAt,
+				"updated_at": now,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 1 {
+			swapped = true
+			currentVer = nextVer
+		} else if expectedVersion == nil {
+			return errors.New("kv concurrent update conflict")
+		} else {
+			currentVer = existing.Version
+		}
+		return nil
 	})
 	return swapped, currentVer, err
 }
