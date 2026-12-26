@@ -55,7 +55,7 @@ func (m *RelayMetrics) RecordUsage(usage *llm.Usage) {
 	}
 
 	m.usageRecorded = true
-	// usage 已由 axonhub/llm 标准化；octopus 仍使用本地模型价格表计算成本，所以这里只做用量落点和价格换算。
+	// usage 已由 axonhub/llm 标准化；按实际转发模型的有效报价计算成本。
 	m.Stats.InputToken = usage.PromptTokens
 	m.Stats.OutputToken = usage.CompletionTokens
 

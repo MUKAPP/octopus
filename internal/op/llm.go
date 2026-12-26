@@ -32,10 +32,18 @@ func LLMList(ctx context.Context) ([]model.LLMInfo, error) {
 	return models, nil
 }
 
-// LLMQuotePrice 查询模型报价；若启用了 model.price_quote 扩展提供者，则返回通过契约校验后的覆盖报价。
-func LLMQuotePrice(ctx context.Context, modelName string) (model.LLMPrice, bool, error) {
+// LLMQuotePrice 优先用本地价格，其次用预设，作为扩展报价的输入和失败时的回退值。
+func LLMQuotePrice(ctx context.Context, modelName string, preset func(string) *model.LLMPrice) (model.LLMPrice, bool, error) {
 	normalized := normalizeLLMName(modelName)
+	if normalized == "" {
+		return model.LLMPrice{}, false, nil
+	}
 	defaultPrice, found := llmModelCache.Get(normalized)
+	if !found && preset != nil {
+		if p := preset(normalized); p != nil {
+			defaultPrice, found = *p, true
+		}
+	}
 	if mgr := extension.DefaultManager(); mgr != nil {
 		res, err := mgr.InvokeModelPriceQuote(ctx, extension.ModelPriceQuoteInput{
 			ModelName:    normalized,

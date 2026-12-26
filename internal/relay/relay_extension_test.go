@@ -236,6 +236,21 @@ func TestRelayExtensionStrictRejectAndQuotaLimit(t *testing.T) {
 	fixture.addFallback(t, fallback.URL)
 
 	mgr, _ := setupRelayExtManager(t)
+	// 同一账本先命中较宽松的全局上限，再命中渠道上限；另一个账号独立计数。
+	for _, quota := range []string{
+		`{"scope":"upstreamAccount","accountRef":"test-pool","maxCalls":100}`,
+		`{"scope":"upstreamAccount","accountRef":"other-pool","maxCalls":3,"onUnknown":"reject_request"}`,
+	} {
+		if _, err := mgr.CreateBinding(context.Background(), &model.ExtensionBinding{
+			ExtensionID: "quota-only",
+			ScopeType:   "global",
+			Enabled:     true,
+			Mode:        "enforce",
+			QuotaJSON:   quota,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := mgr.CreateBinding(context.Background(), &model.ExtensionBinding{
 		ExtensionID: "quota-only",
 		ScopeType:   "channel",
@@ -271,7 +286,7 @@ func TestRelayExtensionStrictRejectAndQuotaLimit(t *testing.T) {
 	// 缺失会话 ID 时严格模式直接拒绝。
 	recUnknown := sendWithSession("")
 	if recUnknown.Code != http.StatusBadRequest || hits.Load() != 0 {
-		t.Fatalf("missing session id should reject 400: code=%d hits=%d body=%s", recUnknown.Code, hits.Load(), recUnknown.Body.String())
+		t.Errorf("missing session id should reject 400: code=%d hits=%d body=%s", recUnknown.Code, hits.Load(), recUnknown.Body.String())
 	}
 
 	// 第 1 次成功发送并消耗唯一额度。
@@ -291,6 +306,72 @@ func TestRelayExtensionStrictRejectAndQuotaLimit(t *testing.T) {
 	}
 	if errObj, _ := errResp["error"].(map[string]any); errObj["type"] != "session_limit_reached" {
 		t.Fatalf("unexpected error envelope: %s", rec2.Body.String())
+	}
+	states, err := mgr.State().ListQuotaStates(context.Background(), "quota-only", "", 10)
+	if err != nil || len(states) != 2 {
+		t.Fatalf("expected two independent ledgers: states=%+v err=%v", states, err)
+	}
+	for _, state := range states {
+		if state.ReservedCalls != 0 || state.ChargedCalls != 1 || state.CompletedCalls != 1 {
+			t.Fatalf("each ledger must count the single dispatch once: %+v", state)
+		}
+	}
+}
+
+func TestRelayQuotaChargeFailureRollsBackBatch(t *testing.T) {
+	for _, tc := range []struct{ name, faultSQL string }{
+		{"expired", `UPDATE extension_quota_reservations SET lease_expires_at = 0 WHERE dispatch_id = 'second'`},
+		{"counter_error", `CREATE TRIGGER fail_second BEFORE UPDATE OF charged_calls ON extension_session_state
+			WHEN OLD.quota_scope_id = 'second' BEGIN SELECT RAISE(ABORT, 'counter update failed'); END`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var hits atomic.Int32
+			fixture := newRelayGatewayHarness(t, llm.APIFormatOpenAIChatCompletion, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+			}))
+			mgr, _ := setupRelayExtManager(t)
+			ctx := context.Background()
+			attempt := &relayAttempt{relayRun: &relayRun{extManager: mgr, metrics: &RelayMetrics{}}}
+			for _, id := range []string{"first", "second"} {
+				lease, ok, err := mgr.State().ReserveQuota(ctx, extension.ReserveQuotaInput{
+					ExtensionID: "guard", QuotaScopeID: id, SessionRef: "session", MaxCalls: 1, DispatchID: id,
+				})
+				if err != nil || !ok {
+					t.Fatalf("reserve %s: ok=%v err=%v", id, ok, err)
+				}
+				attempt.quotaLeases = append(attempt.quotaLeases, lease)
+			}
+			if err := db.GetDB().Exec(tc.faultSQL).Error; err != nil {
+				t.Fatal(err)
+			}
+			transport := relayStatusTransport{base: fixture.upstream.Client().Transport, statusCode: &attempt.upstreamStatusCode, debugAttempt: attempt}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, fixture.upstream.URL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := transport.RoundTrip(req)
+			if resp != nil {
+				resp.Body.Close()
+			}
+			if err == nil || hits.Load() != 0 || attempt.quotaCharged {
+				t.Fatalf("failed charge must prevent dispatch: err=%v hits=%d charged=%v", err, hits.Load(), attempt.quotaCharged)
+			}
+			for _, lease := range attempt.quotaLeases {
+				if lease.Charged {
+					t.Errorf("lease %s marked charged after batch failure", lease.DispatchID)
+				}
+			}
+			attempt.finalizeQuotaLeases(ctx, err)
+			states, err := mgr.State().ListQuotaStates(ctx, "guard", "", 10)
+			if err != nil || len(states) != 2 {
+				t.Fatalf("read quota states: states=%+v err=%v", states, err)
+			}
+			for _, state := range states {
+				if state.ReservedCalls != 0 || state.ChargedCalls != 0 {
+					t.Errorf("unsent request consumed quota: %+v", state)
+				}
+			}
+		})
 	}
 }
 

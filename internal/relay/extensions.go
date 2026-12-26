@@ -21,6 +21,7 @@ import (
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/httpclient"
 	"github.com/looplj/axonhub/llm/pipeline"
+	"github.com/looplj/axonhub/llm/pipeline/stream"
 	"github.com/looplj/axonhub/llm/transformer"
 )
 
@@ -51,6 +52,11 @@ func cloneLLMRequestShallow(src *llm.Request) *llm.Request {
 		return nil
 	}
 	copied := *src
+	// EnsureUsage 会原地修改已有选项，不应影响后续候选。
+	if src.StreamOptions != nil {
+		options := *src.StreamOptions
+		copied.StreamOptions = &options
+	}
 	return &copied
 }
 
@@ -324,6 +330,70 @@ func (r *relayRun) buildCandidateExtensionInput(item dbmodel.GroupItem, channel 
 	return in
 }
 
+type quotaLedgerKey struct {
+	extensionID string
+	scopeID     string
+	sessionRef  string
+}
+
+type candidateQuota struct {
+	quotaLedgerKey
+	limit, unknown  *extension.CompiledBinding
+	leaseTTLSeconds int
+}
+
+// 同一账本只预留一次，按首次匹配顺序处理不同账本，不修改共享绑定快照。
+// 上限取最小值，同上限时拒绝优先；未知策略独立取拒绝优先，租期取最短值。
+func mergeCandidateQuotas(bindings []*extension.CompiledBinding, rawSessionID string) []candidateQuota {
+	indexes := make(map[quotaLedgerKey]int, len(bindings))
+	quotas := make([]candidateQuota, 0, len(bindings))
+	for _, b := range bindings {
+		q := b.Quota
+		if q == nil {
+			continue
+		}
+		key := quotaLedgerKey{extensionID: b.Record.ExtensionID, scopeID: q.QuotaScopeID()}
+		if rawSessionID != "" {
+			key.sessionRef = extension.ComputeSessionRef(key.extensionID, key.scopeID, rawSessionID)
+		}
+		i, exists := indexes[key]
+		if !exists {
+			indexes[key] = len(quotas)
+			quotas = append(quotas, candidateQuota{quotaLedgerKey: key, limit: b, unknown: b, leaseTTLSeconds: q.LeaseTTLSeconds})
+			continue
+		}
+		merged := &quotas[i]
+		limit := merged.limit
+		if q.MaxCalls < limit.Quota.MaxCalls || (q.MaxCalls == limit.Quota.MaxCalls && b.Record.OnMismatch == "reject_request" && limit.Record.OnMismatch != "reject_request") {
+			merged.limit = b
+		}
+		if q.OnUnknown == "reject_request" && merged.unknown.Quota.OnUnknown != "reject_request" {
+			merged.unknown = b
+		}
+		merged.leaseTTLSeconds = min(merged.leaseTTLSeconds, q.LeaseTTLSeconds)
+	}
+	return quotas
+}
+
+func quotaFailure(b *extension.CompiledBinding, policy, reason, message string, status int) *extension.Verdict {
+	v := &extension.Verdict{
+		Action:      extension.ActionSkipCandidate,
+		Reason:      reason,
+		Message:     message,
+		StatusCode:  status,
+		BindingID:   b.Record.ID,
+		ExtensionID: b.Record.ExtensionID,
+		Mode:        b.Record.Mode,
+	}
+	if policy == "reject_request" {
+		v.Action = extension.ActionRejectRequest
+	}
+	if b.Extension != nil {
+		v.ExtensionVersion = b.Extension.Record.Version
+	}
+	return v
+}
+
 func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*extension.CompiledBinding, channel *dbmodel.Channel, usedKey dbmodel.ChannelKey) ([]*extension.QuotaLease, *extension.Verdict) {
 	if len(bindings) == 0 {
 		return nil, nil
@@ -339,79 +409,30 @@ func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*exten
 			_, _ = r.extManager.State().RollbackQuota(context.WithoutCancel(ctx), lease.DispatchID)
 		}
 	}
-	for _, b := range bindings {
-		q := b.Quota
-		if q == nil {
-			continue
-		}
+	for _, q := range mergeCandidateQuotas(bindings, rawSessionID) {
 		if rawSessionID == "" {
-			rollbackAll()
-			act := extension.ActionSkipCandidate
-			if q.OnUnknown == "reject_request" {
-				act = extension.ActionRejectRequest
-			}
-			v := &extension.Verdict{
-				Action:      act,
-				Reason:      "session_identity_unknown",
-				Message:     "session identity is required for quota-protected channel",
-				StatusCode:  http.StatusBadRequest,
-				BindingID:   b.Record.ID,
-				ExtensionID: b.Record.ExtensionID,
-				Mode:        b.Record.Mode,
-			}
-			if b.Extension != nil {
-				v.ExtensionVersion = b.Extension.Record.Version
-			}
-			return nil, v
+			return nil, quotaFailure(q.unknown, q.unknown.Quota.OnUnknown, "session_identity_unknown",
+				"session identity is required for quota-protected channel", http.StatusBadRequest)
 		}
-		scopeID := q.QuotaScopeID()
-		sessionRef := extension.ComputeSessionRef(b.Record.ExtensionID, scopeID, rawSessionID)
 		lease, allowed, err := r.extManager.State().ReserveQuota(ctx, extension.ReserveQuotaInput{
-			ExtensionID:     b.Record.ExtensionID,
-			QuotaScopeID:    scopeID,
-			SessionRef:      sessionRef,
-			MaxCalls:        q.MaxCalls,
+			ExtensionID:     q.extensionID,
+			QuotaScopeID:    q.scopeID,
+			SessionRef:      q.sessionRef,
+			MaxCalls:        q.limit.Quota.MaxCalls,
 			RequestID:       r.metrics.ID,
 			ChannelID:       channel.ID,
 			ChannelKeyID:    usedKey.ID,
-			LeaseTTLSeconds: q.LeaseTTLSeconds,
+			LeaseTTLSeconds: q.leaseTTLSeconds,
 		})
 		if err != nil {
 			rollbackAll()
-			act := extension.ActionSkipCandidate
-			if q.OnUnknown == "reject_request" {
-				act = extension.ActionRejectRequest
-			}
-			v := &extension.Verdict{
-				Action:      act,
-				Reason:      "quota_ledger_error",
-				Message:     "quota ledger unavailable",
-				StatusCode:  http.StatusServiceUnavailable,
-				BindingID:   b.Record.ID,
-				ExtensionID: b.Record.ExtensionID,
-				Mode:        b.Record.Mode,
-			}
-			return nil, v
+			return nil, quotaFailure(q.unknown, q.unknown.Quota.OnUnknown, "quota_ledger_error",
+				"quota ledger unavailable", http.StatusServiceUnavailable)
 		}
 		if !allowed {
 			rollbackAll()
-			act := extension.ActionSkipCandidate
-			if b.Record.OnMismatch == "reject_request" {
-				act = extension.ActionRejectRequest
-			}
-			v := &extension.Verdict{
-				Action:      act,
-				Reason:      "session_limit_reached",
-				Message:     fmt.Sprintf("session has reached the %d call limit for this channel", q.MaxCalls),
-				StatusCode:  http.StatusTooManyRequests,
-				BindingID:   b.Record.ID,
-				ExtensionID: b.Record.ExtensionID,
-				Mode:        b.Record.Mode,
-			}
-			if b.Extension != nil {
-				v.ExtensionVersion = b.Extension.Record.Version
-			}
-			return nil, v
+			return nil, quotaFailure(q.limit, q.limit.Record.OnMismatch, "session_limit_reached",
+				fmt.Sprintf("session has reached the %d call limit for this channel", q.limit.Quota.MaxCalls), http.StatusTooManyRequests)
 		}
 		leases = append(leases, lease)
 	}
@@ -454,6 +475,11 @@ func (r *relayRun) prepareCandidateWithExtensions(
 		}
 	}
 
+	// 与普通 pipeline 一致，在标准化改写完成后、出站正文冻结前补齐流式用量。
+	candReq, err := stream.EnsureUsage().OnInboundLlmRequest(ctx, candReq)
+	if err != nil {
+		return nil, nil, "", "", nil, nil, err
+	}
 	httpReq, err := outAdapter.TransformRequest(ctx, candReq)
 	if err != nil {
 		return nil, nil, "", "", nil, nil, err
@@ -527,17 +553,26 @@ func (ra *relayAttempt) chargeQuotaLeases(ctx context.Context) error {
 	if len(ra.quotaLeases) == 0 || ra.extManager == nil {
 		return nil
 	}
+	ra.quotaMu.Lock()
+	defer ra.quotaMu.Unlock()
 	if ra.quotaCharged {
 		return errors.New("duplicate dispatch prevented for charged quota lease")
 	}
+	ids := make([]string, len(ra.quotaLeases))
+	for i, lease := range ra.quotaLeases {
+		if lease.Settled {
+			return errors.New("quota lease already settled")
+		}
+		ids[i] = lease.DispatchID
+	}
+	charged, err := ra.extManager.State().ChargeQuota(ctx, ids...)
+	if err != nil {
+		return fmt.Errorf("quota charge failed: %w", err)
+	}
+	if !charged {
+		return errors.New("quota lease expired or already consumed")
+	}
 	for _, lease := range ra.quotaLeases {
-		charged, err := ra.extManager.State().ChargeQuota(context.WithoutCancel(ctx), lease.DispatchID)
-		if err != nil {
-			return fmt.Errorf("quota charge failed: %w", err)
-		}
-		if !charged {
-			return errors.New("quota lease expired or already consumed")
-		}
 		lease.Charged = true
 	}
 	ra.quotaCharged = true
@@ -548,6 +583,8 @@ func (ra *relayAttempt) finalizeQuotaLeases(ctx context.Context, fwdErr error) {
 	if len(ra.quotaLeases) == 0 || ra.extManager == nil {
 		return
 	}
+	ra.quotaMu.Lock()
+	defer ra.quotaMu.Unlock()
 	bgCtx := context.WithoutCancel(ctx)
 	for _, lease := range ra.quotaLeases {
 		if lease.Settled {

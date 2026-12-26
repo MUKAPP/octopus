@@ -83,6 +83,7 @@ type relayAttempt struct {
 	attemptRequest   *llm.Request
 	preparedOutbound *httpclient.Request
 	quotaLeases      []*extension.QuotaLease
+	quotaMu          sync.Mutex // 流式预读可能在主协程取消并结算时仍处于发送门。
 	quotaCharged     bool
 
 	// 原始模型名只归属当前尝试，取消后晚到的流事件不能写入共享 metrics。

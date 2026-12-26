@@ -398,22 +398,32 @@ func (s *StateStore) ReserveQuota(ctx context.Context, in ReserveQuotaInput) (*Q
 	return lease, allowed, nil
 }
 
-// ChargeQuota 在真正交付底层 HTTP transport 前原子将 reserved 转换为 charged。
-// 只有返回 true 时调用方才允许发包。
-func (s *StateStore) ChargeQuota(ctx context.Context, dispatchID string) (bool, error) {
-	if dispatchID == "" {
-		return false, errors.New("empty dispatch id")
+var errQuotaLeaseUnavailable = errors.New("quota lease expired or already consumed")
+
+// ChargeQuota 在同一事务内扣减一次发送涉及的所有租约，只有提交成功才允许发包。
+func (s *StateStore) ChargeQuota(ctx context.Context, dispatchIDs ...string) (bool, error) {
+	if len(dispatchIDs) == 0 {
+		return false, errors.New("no quota leases to charge")
 	}
-	now := s.nowFunc().Unix()
-	charged := false
+	for _, id := range dispatchIDs {
+		if id == "" {
+			return false, errors.New("empty dispatch id")
+		}
+	}
 	err := s.withWriteLock(func() error {
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			var row model.ExtensionQuotaReservation
-			if err := tx.Where("dispatch_id = ?", dispatchID).First(&row).Error; err != nil {
+			// 不同发送可能以不同顺序匹配同一组账本，按固定顺序更新计数行。
+			var rows []model.ExtensionQuotaReservation
+			if err := tx.Where("dispatch_id IN ?", dispatchIDs).
+				Order("extension_id, quota_scope_id, session_ref").Find(&rows).Error; err != nil {
 				return err
 			}
+			if len(rows) != len(dispatchIDs) {
+				return errors.New("missing or duplicate quota dispatch id")
+			}
+			now := s.nowFunc().Unix()
 			res := tx.Model(&model.ExtensionQuotaReservation{}).
-				Where("dispatch_id = ? AND status = ? AND lease_expires_at >= ?", dispatchID, string(QuotaReserved), now).
+				Where("dispatch_id IN ? AND status = ? AND lease_expires_at >= ?", dispatchIDs, string(QuotaReserved), now).
 				Updates(map[string]any{
 					"status":     string(QuotaCharged),
 					"updated_at": now,
@@ -421,29 +431,33 @@ func (s *StateStore) ChargeQuota(ctx context.Context, dispatchID string) (bool, 
 			if res.Error != nil {
 				return res.Error
 			}
-			if res.RowsAffected != 1 {
-				charged = false
-				return nil
+			if res.RowsAffected != int64(len(rows)) {
+				// 即使只有一份租约失效，也必须回滚其他行的状态转换。
+				return errQuotaLeaseUnavailable
 			}
-			upd := tx.Model(&model.ExtensionSessionState{}).
-				Where("extension_id = ? AND quota_scope_id = ? AND session_ref = ? AND reserved_calls > 0",
-					row.ExtensionID, row.QuotaScopeID, row.SessionRef).
-				Updates(map[string]any{
-					"reserved_calls": gorm.Expr("reserved_calls - 1"),
-					"charged_calls":  gorm.Expr("charged_calls + 1"),
-					"updated_at":     now,
-				})
-			if upd.Error != nil {
-				return upd.Error
+			for _, row := range rows {
+				upd := tx.Model(&model.ExtensionSessionState{}).
+					Where("extension_id = ? AND quota_scope_id = ? AND session_ref = ? AND reserved_calls > 0",
+						row.ExtensionID, row.QuotaScopeID, row.SessionRef).
+					Updates(map[string]any{
+						"reserved_calls": gorm.Expr("reserved_calls - 1"),
+						"charged_calls":  gorm.Expr("charged_calls + 1"),
+						"updated_at":     now,
+					})
+				if upd.Error != nil {
+					return upd.Error
+				}
+				if upd.RowsAffected != 1 {
+					return errors.New("failed to transition session quota counter to charged")
+				}
 			}
-			if upd.RowsAffected != 1 {
-				return errors.New("failed to transition session quota counter to charged")
-			}
-			charged = true
 			return nil
 		})
 	})
-	return charged, err
+	if errors.Is(err, errQuotaLeaseUnavailable) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // SettleQuota 将已扣额的发送记录结算为 completed / failed / unknown，绝不退回 charged_calls。

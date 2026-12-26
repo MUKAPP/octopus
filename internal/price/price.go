@@ -152,17 +152,15 @@ func UpdateLLMPrice(ctx context.Context) error {
 }
 
 func GetLLMPrice(modelName string) *model.LLMPrice {
-	modelName = strings.ToLower(strings.TrimSpace(modelName))
-	if modelName == "" {
+	// 费用结算独立于客户端连接；扩展运行时仍执行自身的超时限制。
+	quoted, found, err := op.LLMQuotePrice(context.Background(), modelName, Preset)
+	if err != nil {
+		log.Warnf("model price quote failed, using default price: %v", err)
+	}
+	if !found {
 		return nil
 	}
-
-	// User-managed prices take precedence over generated presets.
-	if customPrice, err := op.LLMGet(modelName); err == nil {
-		return &customPrice
-	}
-
-	return Preset(modelName)
+	return &quoted
 }
 
 func Preset(modelName string) *model.LLMPrice {

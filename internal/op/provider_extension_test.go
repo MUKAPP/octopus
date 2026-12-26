@@ -105,7 +105,7 @@ defineExtension({
 	}
 
 	// LLMQuotePrice returns provider override.
-	price, found, err := LLMQuotePrice(context.Background(), "custom-model")
+	price, found, err := LLMQuotePrice(context.Background(), "custom-model", nil)
 	if err != nil || !found || price.Input != 3.0 || price.Output != 12.0 {
 		t.Fatalf("expected overridden quote, err=%v found=%v price=%+v", err, found, price)
 	}
@@ -117,7 +117,7 @@ defineExtension({
 	if err := ChannelCreate(&model.Channel{Name: "deny-after-disable", Type: "openai", Enabled: true, RateMultiplier: 1}, context.Background()); err != nil {
 		t.Fatalf("expected ChannelCreate to succeed after provider disabled: %v", err)
 	}
-	priceAfter, foundAfter, err := LLMQuotePrice(context.Background(), "custom-model")
+	priceAfter, foundAfter, err := LLMQuotePrice(context.Background(), "custom-model", nil)
 	if err != nil || foundAfter || priceAfter.Input != 0 {
 		t.Fatalf("expected built-in miss after provider disabled, err=%v found=%v price=%+v", err, foundAfter, priceAfter)
 	}
