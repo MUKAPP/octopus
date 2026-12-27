@@ -424,7 +424,7 @@ func quotaFailure(b *extension.CompiledBinding, policy, reason, message string, 
 	return v
 }
 
-func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*extension.CompiledBinding, channel *dbmodel.Channel, usedKey dbmodel.ChannelKey) ([]*extension.QuotaLease, *extension.Verdict) {
+func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*extension.CompiledBinding, channel *dbmodel.Channel, usedKey dbmodel.ChannelKey, in *extension.HookContextInput) ([]*extension.QuotaLease, *extension.Verdict) {
 	if len(bindings) == 0 {
 		return nil, nil
 	}
@@ -439,9 +439,15 @@ func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*exten
 			_, _ = r.extManager.State().RollbackQuota(context.WithoutCancel(ctx), lease.DispatchID)
 		}
 	}
+	failure := func(b *extension.CompiledBinding, policy, reason, message string, status int) ([]*extension.QuotaLease, *extension.Verdict) {
+		rollbackAll()
+		verdict := quotaFailure(b, policy, reason, message, status)
+		r.extManager.RecordQuotaDecision(ctx, in, b, verdict.Action, reason)
+		return nil, verdict
+	}
 	for _, q := range mergeCandidateQuotas(bindings, rawSessionID) {
 		if rawSessionID == "" {
-			return nil, quotaFailure(q.unknown, q.unknown.Quota.OnUnknown, "session_identity_unknown",
+			return failure(q.unknown, q.unknown.Quota.OnUnknown, "session_identity_unknown",
 				"session identity is required for quota-protected channel", http.StatusBadRequest)
 		}
 		lease, allowed, err := r.extManager.State().ReserveQuota(ctx, extension.ReserveQuotaInput{
@@ -455,16 +461,15 @@ func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*exten
 			LeaseTTLSeconds: q.leaseTTLSeconds,
 		})
 		if err != nil {
-			rollbackAll()
-			return nil, quotaFailure(q.unknown, q.unknown.Quota.OnUnknown, "quota_ledger_error",
+			return failure(q.unknown, q.unknown.Quota.OnUnknown, "quota_ledger_error",
 				"quota ledger unavailable", http.StatusServiceUnavailable)
 		}
 		if !allowed {
-			rollbackAll()
-			return nil, quotaFailure(q.limit, q.limit.Record.OnMismatch, "session_limit_reached",
+			return failure(q.limit, q.limit.Record.OnMismatch, "session_limit_reached",
 				fmt.Sprintf("session has reached the %d call limit for this channel", q.limit.Quota.MaxCalls), http.StatusTooManyRequests)
 		}
 		leases = append(leases, lease)
+		r.extManager.RecordQuotaDecision(ctx, in, q.limit, extension.ActionReserveQuota, "quota_reserved")
 	}
 	return leases, nil
 }
@@ -478,10 +483,10 @@ func (r *relayRun) prepareCandidateWithExtensions(
 	usedKey dbmodel.ChannelKey,
 	outAdapter transformer.Outbound,
 	scope extension.BindingScope,
+	in *extension.HookContextInput,
 ) (*httpclient.Request, *llm.Request, string, string, []*extension.QuotaLease, *extension.Verdict, error) {
 	candReq := cloneLLMRequestShallow(r.internalRequest)
 	candReq.Model = item.ModelName
-	in := r.buildCandidateExtensionInput(item, channel, usedKey, len(r.iter.Attempts())+1)
 
 	if r.extSnapshot.HasHook(extension.HookBeforeOutboundTransform) {
 		normBytes, err := json.Marshal(filterRequestForLog(candReq))
@@ -569,7 +574,7 @@ func (r *relayRun) prepareCandidateWithExtensions(
 		return nil, nil, "", "", nil, dispatchVerdict, nil
 	}
 
-	leases, quotaVerdict := r.reserveCandidateQuotas(ctx, dispatchVerdict.QuotaBindings, channel, usedKey)
+	leases, quotaVerdict := r.reserveCandidateQuotas(ctx, dispatchVerdict.QuotaBindings, channel, usedKey, in)
 	if quotaVerdict != nil {
 		return nil, nil, "", "", nil, quotaVerdict, nil
 	}
@@ -715,7 +720,7 @@ func (r *relayRun) notifyAttemptFinished(ctx context.Context, ra *relayAttempt, 
 		ModelName: r.metrics.RequestModel,
 		APIKeyID:  r.metrics.APIKeyID,
 	}
-	in := r.buildCandidateExtensionInput(dbmodel.GroupItem{ChannelID: ra.channel.ID, ModelName: ra.metrics.ActualModel}, ra.channel, ra.usedKey, ra.attemptIndex+1)
+	in := ra.buildAttemptHookInput()
 	in.AttemptResult = &extension.AttemptSummary{
 		Status:             status,
 		UpstreamStatusCode: statusCode,
@@ -845,12 +850,14 @@ func (ra *relayAttempt) extensionScope() extension.BindingScope {
 }
 
 func (ra *relayAttempt) buildAttemptHookInput() *extension.HookContextInput {
-	return ra.buildCandidateExtensionInput(
+	in := ra.buildCandidateExtensionInput(
 		dbmodel.GroupItem{ChannelID: ra.channel.ID, ModelName: ra.effectiveRequest().Model},
 		ra.channel,
 		ra.usedKey,
 		ra.attemptIndex+1,
 	)
+	in.Route.Audit = ra.auditCorrelation
+	return in
 }
 
 func (ra *relayAttempt) runOnOutboundResponseExtension(ctx context.Context, response *httpclient.Response) (*httpclient.Response, bool) {

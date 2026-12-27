@@ -657,6 +657,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		var preparedReq *llm.Request
 		var preparedOverride, preparedAppend string
 		var quotaLeases []*extension.QuotaLease
+		var auditCorrelation *extension.AuditCorrelation
 		if r.hasExtensionWork() {
 			scope := extension.BindingScope{
 				ChannelID: channel.ID,
@@ -664,8 +665,12 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 				ModelName: r.metrics.RequestModel,
 				APIKeyID:  r.metrics.APIKeyID,
 			}
+			if len(r.extSnapshot.MatchBindings(scope)) > 0 {
+				auditCorrelation = extension.NewAuditCorrelation()
+			}
 			if r.extSnapshot.HasCandidateWork(scope) {
 				candIn := r.buildCandidateExtensionInput(item, channel, usedKey, len(r.iter.Attempts())+1)
+				candIn.Route.Audit = auditCorrelation
 				if v := r.extManager.RunBeforeCandidate(r.c.Request.Context(), r.extSnapshot, scope, candIn); v.Action != extension.ActionPass {
 					if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop {
 						r.setExtensionReject(v)
@@ -691,7 +696,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 					r.extSnapshot.HasAnyQuotaBinding {
 					var verdict *extension.Verdict
 					var prepErr error
-					preparedOutbound, preparedReq, preparedOverride, preparedAppend, quotaLeases, verdict, prepErr = r.prepareCandidateWithExtensions(r.c.Request.Context(), item, channel, usedKey, outAdapter, scope)
+					preparedOutbound, preparedReq, preparedOverride, preparedAppend, quotaLeases, verdict, prepErr = r.prepareCandidateWithExtensions(r.c.Request.Context(), item, channel, usedKey, outAdapter, scope, candIn)
 					if prepErr != nil {
 						start := len(r.iter.Attempts())
 						r.iter.Skip(channel.ID, usedKey.ID, channel.Name, prepErr.Error())
@@ -739,6 +744,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		}
 		attempt := r.preparedAttempt(item, channel, usedKey, outAdapter)
 		attempt.preparedOutbound = preparedOutbound
+		attempt.auditCorrelation = auditCorrelation
 		attempt.quotaLeases = quotaLeases
 		if preparedReq != nil {
 			attempt.attemptRequest = preparedReq

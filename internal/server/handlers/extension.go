@@ -346,10 +346,22 @@ func listExtensionAudits(c *gin.Context) {
 		}
 		reqID = parsed
 	}
+	var bindingID int64
+	if raw := c.Query("binding_id"); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || parsed <= 0 {
+			resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
+			return
+		}
+		bindingID = parsed
+	}
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
 	offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
 	items, err := mgr.Audit().List(c.Request.Context(), extension.AuditFilter{
 		RequestID:   reqID,
+		BindingID:   bindingID,
+		CandidateID: c.Query("candidate_id"),
+		DispatchID:  c.Query("dispatch_id"),
 		ExtensionID: c.Query("extension_id"),
 		Hook:        c.Query("hook"),
 		Decision:    c.Query("decision"),
@@ -360,6 +372,7 @@ func listExtensionAudits(c *gin.Context) {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	c.Header("Cache-Control", "no-store")
 	resp.Success(c, items)
 }
 

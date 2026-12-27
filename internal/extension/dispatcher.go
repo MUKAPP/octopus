@@ -110,6 +110,7 @@ func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBindi
 	parsedReqID, _ := strconv.ParseInt(reqIDStringOrEmpty(reqID), 10, 64)
 	extID := ""
 	extVer := ""
+	var extRevision int64
 	var bindID, bindRev int64
 	mode := "enforce"
 	if b != nil {
@@ -119,17 +120,21 @@ func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBindi
 		mode = b.Record.Mode
 		if b.Extension != nil {
 			extVer = b.Extension.Record.Version
+			extRevision = b.Extension.Record.Revision
 		}
 	}
 	var candChannelID, candKeyID int
+	var correlation *AuditCorrelation
 	if route != nil {
+		correlation = route.Audit
 		candChannelID = route.ChannelID
 		candKeyID = route.KeyID
 	}
-	_ = m.audit.Record(context.WithoutCancel(ctx), model.ExtensionAudit{
+	_ = m.audit.recordCandidate(context.WithoutCancel(ctx), model.ExtensionAudit{
 		RequestID:          parsedReqID,
 		ExtensionID:        extID,
 		ExtensionVersion:   extVer,
+		ExtensionRevision:  extRevision,
 		BindingID:          bindID,
 		BindingRevision:    bindRev,
 		CandidateChannelID: candChannelID,
@@ -143,7 +148,12 @@ func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBindi
 		DurationMS:         duration.Milliseconds(),
 		ErrorCode:          errCode,
 		CreatedAt:          time.Now().Unix(),
-	})
+	}, correlation)
+}
+
+// RecordQuotaDecision 记录宿主账本裁决，与脚本的 beforeDispatch 决策使用同一候选关联。
+func (m *Manager) RecordQuotaDecision(ctx context.Context, in *HookContextInput, b *CompiledBinding, action DecisionAction, reason string) {
+	m.recordAudit(ctx, parseRequestID(in.RequestID), b, in.Route, HookBeforeDispatch, action, reason, "", "", nil, 0)
 }
 
 func reqIDStringOrEmpty(id int64) string {

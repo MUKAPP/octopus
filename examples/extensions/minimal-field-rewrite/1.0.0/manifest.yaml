@@ -1,0 +1,24 @@
+apiVersion: octopus.extension/v1
+kind: Extension
+metadata:
+  id: minimal-field-rewrite
+  name: Minimal Field Rewrite
+  version: 1.0.0
+runtime:
+  type: javascript
+  entrypoint: main.js
+permissions:
+  - request.read.outbound
+  - request.write.outbound
+hooks:
+  - onOutboundRequest
+config:
+  temperature: 0.2
+configSchema:
+  type: object
+  properties:
+    temperature:
+      type: number
+      minimum: 0
+      maximum: 2
+      default: 0.2

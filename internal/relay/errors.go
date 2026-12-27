@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bestruirui/octopus/internal/op"
+	"github.com/bestruirui/octopus/internal/utils/log"
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/httpclient"
 	"github.com/tidwall/gjson"
@@ -34,6 +35,11 @@ func (t *relayStatusTransport) RoundTrip(request *http.Request) (*http.Response,
 		if err := attempt.chargeQuotaLeases(request.Context()); err != nil {
 			t.statusCode.Store(0)
 			return nil, err
+		}
+	}
+	if attempt := t.debugAttempt; attempt != nil && attempt.auditCorrelation != nil {
+		if err := attempt.extManager.Audit().StartDispatch(context.WithoutCancel(request.Context()), attempt.auditCorrelation); err != nil {
+			log.Errorf("extension dispatch audit association failed: %v", err)
 		}
 	}
 	var debugVersion uint64

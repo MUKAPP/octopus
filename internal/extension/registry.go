@@ -656,7 +656,7 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		}
 		// 旧版卸载可能遗留授权，重新安装不能恢复这些授权。
 		if errors.Is(findErr, gorm.ErrRecordNotFound) {
-			if err := revokeAllUIGrants(tx, pkg.ID); err != nil {
+			if err := revokeAllUIGrants(tx, &saved); err != nil {
 				return err
 			}
 		}
@@ -690,7 +690,7 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		if stored.ContentDigest != pkg.ContentDigest {
 			return fmt.Errorf("version %s already installed with different digest", pkg.Version)
 		}
-		return nil
+		return recordPermissionChanges(tx, existing, &saved)
 	})
 	if err != nil {
 		return nil, err
@@ -765,12 +765,16 @@ func (m *Manager) updateInstance(ctx context.Context, id string, expected int64,
 		if expected <= 0 || rec.Revision != expected {
 			return ErrRevisionConflict
 		}
+		previous := *rec
 		if err := apply(tx, rec); err != nil {
 			return err
 		}
 		rec.Revision++
 		rec.UpdatedAt = time.Now().Unix()
 		saved = rec
+		if err := recordPermissionChanges(tx, &previous, rec); err != nil {
+			return err
+		}
 		return saveInstance(tx, rec, expected)
 	})
 	if err != nil {
@@ -941,7 +945,13 @@ func (m *Manager) Uninstall(ctx context.Context, id string, expected int64) erro
 		if err := checkedWrite(tx.Where("id = ? AND revision = ?", id, expected).Delete(&model.Extension{})); err != nil {
 			return err
 		}
-		return revokeAllUIGrants(tx, id)
+		revoked := *rec
+		revoked.Revision++
+		revoked.GrantedPermissionsJSON = "[]"
+		if err := recordPermissionChanges(tx, rec, &revoked); err != nil {
+			return err
+		}
+		return revokeAllUIGrants(tx, &revoked)
 	})
 }
 

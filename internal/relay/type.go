@@ -82,6 +82,7 @@ type relayAttempt struct {
 	attemptIndex     int
 	attemptRequest   *llm.Request
 	preparedOutbound *httpclient.Request
+	auditCorrelation *extension.AuditCorrelation
 	quotaLeases      []*extension.QuotaLease
 	quotaMu          sync.Mutex // 流式预读可能在主协程取消并结算时仍处于发送门。
 	quotaCharged     bool

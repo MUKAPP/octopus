@@ -301,7 +301,12 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 		}).Create(&grant).Error; err != nil {
 			return err
 		}
-		return tx.Where("extension_id = ? AND surface = ?", pkg.ID, surface).First(&grant).Error
+		if err := tx.Where("extension_id = ? AND surface = ?", pkg.ID, surface).First(&grant).Error; err != nil {
+			return err
+		}
+		audited := *installed
+		audited.Revision++
+		return recordUIGrantAudit(tx, &audited, &grant, "ui_grant_approved")
 	}, true)
 	if err != nil {
 		return nil, err
@@ -309,13 +314,36 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 	return &grant, nil
 }
 
-func revokeAllUIGrants(tx *gorm.DB, extID string) error {
-	return tx.Model(&model.ExtensionUIGrant{}).Where("extension_id = ? AND enabled = ?", extID, true).
-		Updates(map[string]any{
-			"enabled":          false,
-			"revoked_revision": gorm.Expr("revoked_revision + 1"),
-			"updated_at":       time.Now().Unix(),
-		}).Error
+func recordUIGrantAudit(tx *gorm.DB, rec *model.Extension, grant *model.ExtensionUIGrant, reason string) error {
+	var capabilities []string
+	if err := json.Unmarshal([]byte(grant.CapabilitiesJSON), &capabilities); err != nil {
+		return err
+	}
+	audited := *rec
+	audited.Version = grant.Version
+	return recordAuthorizationAudit(tx, &audited, reason, map[string]any{
+		"grant_id": grant.ID, "grant_revision": grant.RevokedRevision, "enabled": grant.Enabled,
+		"surface": grant.Surface, "trust_mode": grant.TrustMode, "capability_count": len(capabilities),
+	})
+}
+
+func revokeAllUIGrants(tx *gorm.DB, rec *model.Extension) error {
+	var grants []model.ExtensionUIGrant
+	if err := tx.Where("extension_id = ? AND enabled = ?", rec.ID, true).Find(&grants).Error; err != nil {
+		return err
+	}
+	for _, grant := range grants {
+		grant.Enabled = false
+		grant.RevokedRevision++
+		grant.UpdatedAt = time.Now().Unix()
+		if err := tx.Save(&grant).Error; err != nil {
+			return err
+		}
+		if err := recordUIGrantAudit(tx, rec, &grant, "ui_grant_revoked"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RevokeUIGrant 撤销指定扩展在指定界面上的前端授权并递增修订号。
@@ -328,14 +356,19 @@ func (m *Manager) RevokeUIGrant(ctx context.Context, extID, surface string, expe
 		return nil, err
 	}
 	var grant model.ExtensionUIGrant
-	_, err = m.updateInstance(ctx, extID, expected, func(tx *gorm.DB, _ *model.Extension) error {
+	_, err = m.updateInstance(ctx, extID, expected, func(tx *gorm.DB, installed *model.Extension) error {
 		if err := tx.Where("extension_id = ? AND surface = ?", extID, s).First(&grant).Error; err != nil {
 			return err
 		}
 		grant.Enabled = false
 		grant.RevokedRevision++
 		grant.UpdatedAt = time.Now().Unix()
-		return tx.Save(&grant).Error
+		if err := tx.Save(&grant).Error; err != nil {
+			return err
+		}
+		audited := *installed
+		audited.Revision++
+		return recordUIGrantAudit(tx, &audited, &grant, "ui_grant_revoked")
 	}, true)
 	if err != nil {
 		return nil, err

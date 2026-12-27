@@ -12,19 +12,21 @@ import (
 )
 
 const (
-	TaskPriceUpdate     = "price_update"
-	TaskStatsSave       = "stats_save"
-	TaskRelayLogCleanup = "relay_log_cleanup"
-	TaskRelayLogMemory  = "relay_log_memory"
-	TaskSQLiteReclaim   = "sqlite_reclaim"
-	TaskSyncLLM         = "sync_llm"
-	TaskCleanLLM        = "clean_llm"
-	TaskBaseUrlDelay    = "base_url_delay"
+	TaskPriceUpdate           = "price_update"
+	TaskStatsSave             = "stats_save"
+	TaskRelayLogCleanup       = "relay_log_cleanup"
+	TaskExtensionAuditCleanup = "extension_audit_cleanup"
+	TaskRelayLogMemory        = "relay_log_memory"
+	TaskSQLiteReclaim         = "sqlite_reclaim"
+	TaskSyncLLM               = "sync_llm"
+	TaskCleanLLM              = "clean_llm"
+	TaskBaseUrlDelay          = "base_url_delay"
 )
 
 func Init() {
 	// 新日志只保存在内存；启动时和每天定期清理升级前遗留的数据库日志。
 	Register(TaskRelayLogCleanup, 24*time.Hour, true, op.RelayLogCleanupTask)
+	Register(TaskExtensionAuditCleanup, 24*time.Hour, true, op.ExtensionAuditCleanupTask)
 	Register(TaskRelayLogMemory, 5*time.Second, true, op.RelayLogMemoryTrimTask)
 	Register(TaskSQLiteReclaim, 10*time.Minute, true, db.SQLiteReclaimTask)
 	priceUpdateIntervalHours, err := op.SettingGetInt(model.SettingKeyModelInfoUpdateInterval)

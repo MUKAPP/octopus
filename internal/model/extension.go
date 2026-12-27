@@ -134,11 +134,13 @@ type ExtensionAudit struct {
 	RequestID          int64  `json:"request_id" gorm:"index"`
 	ExtensionID        string `json:"extension_id" gorm:"size:128;not null;index"`
 	ExtensionVersion   string `json:"extension_version" gorm:"size:64;not null"`
+	ExtensionRevision  int64  `json:"extension_revision"`
 	BindingID          int64  `json:"binding_id"`
 	BindingRevision    int64  `json:"binding_revision"`
+	CandidateID        string `json:"candidate_id" gorm:"size:128;index"`
 	CandidateChannelID int    `json:"candidate_channel_id"`
 	CandidateKeyID     int    `json:"candidate_key_id"`
-	DispatchID         string `json:"dispatch_id" gorm:"size:128"`
+	DispatchID         string `json:"dispatch_id" gorm:"size:128;index"`
 	Hook               string `json:"hook" gorm:"size:64;not null;index"`
 	Mode               string `json:"mode" gorm:"size:16;not null"`
 	Decision           string `json:"decision" gorm:"size:32;not null"`

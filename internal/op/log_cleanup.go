@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/conf"
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
@@ -26,7 +27,17 @@ func RelayLogCleanupTask() {
 	} else {
 		log.Debugf("relay log cleanup completed: memory=%d, cutoff=%s", memoryRemoved, cutoff.Format(time.RFC3339))
 	}
+}
 
+// ExtensionAuditCleanupTask 使用独立保留期，不随 relay 日志删除或扩展卸载清除审计。
+func ExtensionAuditCleanupTask() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	days := conf.AppConfig.Extensions.AuditRetentionDays
+	if days == 0 {
+		days = conf.DefaultExtensionAuditRetentionDays
+	}
+	cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 	if mgr := extension.DefaultManager(); mgr != nil && mgr.Audit() != nil {
 		removed, err := mgr.Audit().CleanupOlderThan(ctx, cutoff.Unix())
 		if err != nil {

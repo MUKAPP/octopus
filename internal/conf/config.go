@@ -23,10 +23,17 @@ type Database struct {
 	Path string `mapstructure:"path"`
 }
 
+const DefaultExtensionAuditRetentionDays = 30
+
+type Extensions struct {
+	AuditRetentionDays int `mapstructure:"audit_retention_days"`
+}
+
 type Config struct {
-	Server   Server   `mapstructure:"server"`
-	Log      Log      `mapstructure:"log"`
-	Database Database `mapstructure:"database"`
+	Server     Server     `mapstructure:"server"`
+	Log        Log        `mapstructure:"log"`
+	Database   Database   `mapstructure:"database"`
+	Extensions Extensions `mapstructure:"extensions"`
 }
 
 var AppConfig Config
@@ -65,6 +72,9 @@ func Load(path string) error {
 	if err := viper.Unmarshal(&AppConfig); err != nil {
 		return fmt.Errorf("unable to decode config into struct: %w", err)
 	}
+	if AppConfig.Extensions.AuditRetentionDays < 1 || AppConfig.Extensions.AuditRetentionDays > 3650 {
+		return fmt.Errorf("extensions.audit_retention_days must be between 1 and 3650")
+	}
 	return nil
 }
 
@@ -74,4 +84,5 @@ func setDefaults() {
 	viper.SetDefault("database.type", "sqlite")
 	viper.SetDefault("database.path", "data/data.db")
 	viper.SetDefault("log.level", "info")
+	viper.SetDefault("extensions.audit_retention_days", DefaultExtensionAuditRetentionDays)
 }

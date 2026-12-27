@@ -10,16 +10,17 @@ import (
 
 // RouteInfo 描述当前候选路由与尝试的脱敏元信息（不含渠道 Key 明文）。
 type RouteInfo struct {
-	GroupID        int    `json:"groupId"`
-	GroupName      string `json:"groupName"`
-	CandidateIndex int    `json:"candidateIndex"`
-	CandidateCount int    `json:"candidateCount"`
-	ChannelID      int    `json:"channelId"`
-	ChannelName    string `json:"channelName"`
-	ModelName      string `json:"modelName"`
-	KeyID          int    `json:"keyId"`
-	KeyRemark      string `json:"keyRemark"`
-	AttemptNumber  int    `json:"attemptNumber"`
+	Audit          *AuditCorrelation `json:"-"`
+	GroupID        int               `json:"groupId"`
+	GroupName      string            `json:"groupName"`
+	CandidateIndex int               `json:"candidateIndex"`
+	CandidateCount int               `json:"candidateCount"`
+	ChannelID      int               `json:"channelId"`
+	ChannelName    string            `json:"channelName"`
+	ModelName      string            `json:"modelName"`
+	KeyID          int               `json:"keyId"`
+	KeyRemark      string            `json:"keyRemark"`
+	AttemptNumber  int               `json:"attemptNumber"`
 }
 
 // CandidateSummary 用于 beforeRoute 展示的受限候选列表项。
