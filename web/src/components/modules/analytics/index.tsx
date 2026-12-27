@@ -7,6 +7,7 @@ import { SummaryCards } from './SummaryCards';
 import { TrendChart } from './TrendChart';
 import { BreakdownTable } from './BreakdownTable';
 import { AnalysisDetails } from './AnalysisDetails';
+import { ExtensionSlot } from '@/extensions';
 
 
 export function Analytics() {
@@ -41,6 +42,7 @@ export function Analytics() {
     return (
         <PageContent isLoading={analyticsQuery.isLoading || dimensionsQuery.isLoading} className="space-y-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]">
             <FilterBar query={analyticsQuery} dimensionsQuery={dimensionsQuery} />
+            <ExtensionSlot id="analytics.dimensions" context={{ filters, analyticsQuery, dimensionsQuery }} />
             <SummaryCards query={analyticsQuery} />
             <TrendChart query={analyticsQuery} />
             <AnalysisDetails query={analyticsQuery} />

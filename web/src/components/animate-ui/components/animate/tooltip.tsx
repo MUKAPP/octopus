@@ -12,6 +12,7 @@ import {
   type TooltipContentProps as TooltipContentPrimitiveProps,
 } from '@/components/animate-ui/primitives/animate/tooltip';
 import { cn } from '@/lib/utils';
+import { useFloatingLayerIndex } from '@/components/ui/floating-layer';
 
 type TooltipProviderProps = TooltipProviderPrimitiveProps;
 
@@ -42,10 +43,13 @@ function TooltipContent({
   innerClassName,
   arrowClassName,
   children,
+  style,
   ...props
 }: TooltipContentProps) {
+  const zIndex = useFloatingLayerIndex();
   return (
     <TooltipContentPrimitive
+      style={{ zIndex, ...style }}
       className={cn(
         'z-[80] w-fit rounded-xl border border-border bg-popover text-popover-foreground shadow-md',
         className,

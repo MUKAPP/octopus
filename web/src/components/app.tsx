@@ -4,7 +4,7 @@ import { motion, AnimatePresence, useReducedMotion } from "motion/react"
 import { useAuth, useAuthStore } from '@/api/user';
 import { LoginForm } from '@/components/modules/login';
 import { APIKeyDashboard } from '@/components/modules/apikey-dashboard';
-import { ChannelForm } from '@/components/modules/channel/Form';
+import { ChannelForm, DefaultChannelParamAppend } from '@/components/modules/channel/Form';
 import { ContentLoader } from '@/route/content-loader';
 import { useNavStore } from '@/components/modules/navbar';
 import Logo from '@/components/modules/logo';
@@ -31,6 +31,7 @@ import {
 } from '@/api/queries';
 import { useQueryClient } from '@tanstack/react-query';
 import { logger } from '@/lib/logger';
+import { CORE_SLOTS, CORE_TARGET_PROPS } from '@/extensions/metadata';
 
 function timeout(ms: number) {
     return new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -55,7 +56,7 @@ function DefaultWorkbenchShell({ activeId, content, actions }: ShellBoundaryProp
 function registerCoreTarget<P extends object>(
     id: string, type: TargetMetadata['type'], original: ComponentType<P>, description?: string,
 ) {
-    extensionRegistry.registerTarget({ id, type, propsVersion: 1, description }, original);
+    extensionRegistry.registerTarget({ id, type, propsVersion: 1, propsSchema: CORE_TARGET_PROPS[id] ?? {}, description }, original);
 }
 
 // 在扩展 setup 前提供原实现。直接引用边界内部的组件，避免递归解析同一目标或提前加载页面。
@@ -72,13 +73,23 @@ registerCoreTarget('core.home.hourlyChart', 'component', lazy(() =>
     import('@/components/modules/home').then(m => ({ default: m.BuiltinHourlyChart }))));
 registerCoreTarget('core.channel.card', 'component', lazy(() =>
     import('@/components/modules/channel/Card').then(m => ({ default: m.DefaultChannelCardBody }))));
+registerCoreTarget('core.channel.card.header', 'component', lazy(() =>
+    import('@/components/modules/channel/Card').then(m => ({ default: m.DefaultChannelCardHeader }))));
+registerCoreTarget('core.channel.card.actions', 'component', lazy(() =>
+    import('@/components/modules/channel/Card').then(m => ({ default: m.DefaultChannelCardActions }))));
 registerCoreTarget('core.channel.edit.dialog', 'component', lazy(() =>
     import('@/components/modules/channel/Card').then(m => ({ default: m.DefaultChannelEditDialogBody }))));
 registerCoreTarget('core.channel.edit.form', 'component', ChannelForm);
+registerCoreTarget('core.channel.paramAppend', 'component', DefaultChannelParamAppend);
 registerCoreTarget('core.log.item', 'component', lazy(() =>
     import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogCard }))));
 registerCoreTarget('core.log.detail', 'component', lazy(() =>
     import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogDetail }))));
+registerCoreTarget('core.log.request', 'component', lazy(() =>
+    import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogBody }))));
+registerCoreTarget('core.log.response', 'component', lazy(() =>
+    import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogBody }))));
+for (const slot of CORE_SLOTS) extensionRegistry.registerSlot(slot);
 
 export function AppContainer() {
     const { isAuthenticated, isAPIKeyAuth, isLoading: authLoading } = useAuth();
@@ -128,6 +139,8 @@ function WorkbenchLoader() {
 
 function BuiltinPageContent({ activeRoute }: { activeRoute: string }) {
     const queryClient = useQueryClient();
+    const routes = useResolvedRoutes();
+    const navigate = useNavStore((s) => s.setActiveItem);
     const shouldReduceMotion = useReducedMotion() ?? false;
     const [bootstrapComplete, setBootstrapComplete] = useState(false);
 
@@ -204,6 +217,7 @@ function BuiltinPageContent({ activeRoute }: { activeRoute: string }) {
 
     return (
         <div className="relative flex w-full min-w-0 flex-1 flex-col">
+            <ExtensionSlot id="app.routes" context={{ routes, activeId: activeRoute, navigate }} />
             <AnimatePresence mode="popLayout" initial={false}>
                 <motion.div
                     key={activeRoute}

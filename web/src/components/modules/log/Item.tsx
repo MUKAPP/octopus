@@ -68,6 +68,25 @@ export function BuiltinLogDetail({ instanceId, children }: { instanceId: string;
     );
 }
 
+export interface LogBodyBoundaryProps {
+    log: RelayLog;
+    children: ReactNode;
+    mode: 'regular' | 'raw';
+    attemptIndex?: number;
+}
+
+export function BuiltinLogBody({ children }: LogBodyBoundaryProps) {
+    return <>{children}</>;
+}
+
+function LogBodyBoundary({ kind, ...props }: LogBodyBoundaryProps & { kind: 'request' | 'response' }) {
+    return <ExtensionBoundary id={`core.log.${kind}`} instanceId={`${props.log.id}:${props.mode}:${props.attemptIndex ?? 'final'}`} wrapElement wrapperClassName="contents" defaultComponent={BuiltinLogBody} componentProps={props} />;
+}
+
+function ExtendedLogDebugBodyPanel(props: React.ComponentProps<typeof LogDebugBodyPanel>) {
+    return <LogBodyBoundary kind={props.kind} log={props.log} mode="raw" attemptIndex={getAttemptOrder(props.attempt)}><LogDebugBodyPanel {...props} /></LogBodyBoundary>;
+}
+
 function formatCacheRate(cachedTokens: number | undefined, inputTokens: number, locale: string): string {
     if (cachedTokens === undefined || inputTokens <= 0) return '—';
     return `${((cachedTokens / inputTokens) * 100).toLocaleString(locale, { maximumFractionDigits: 2 })}%`;
@@ -676,7 +695,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
     ) : null;
 
     const responsePanelBody = (
-        <>
+        <LogBodyBoundary kind="response" log={log} mode="regular" attemptIndex={selectedAttempt ? getAttemptOrder(selectedAttempt) : undefined}>
             {stopError && <p className="border-b border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">{stopError}</p>}
             {selectedAttempt ? (
                 <div className="flex min-h-full min-w-0 flex-col">
@@ -723,14 +742,14 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                     </div>
                 </div>
             )}
-        </>
+        </LogBodyBoundary>
     );
 
-    const requestPanelBody = requestBody.error && !requestContent ? (
+    const requestPanelBody = <LogBodyBoundary kind="request" log={log} mode="regular">{requestBody.error && !requestContent ? (
         <div className="flex min-h-32 items-center justify-center px-4 py-6 text-xs text-destructive">{t('detailUnavailable')}</div>
     ) : (
         <LogBodyContent content={requestContent} fallbackText={t('noRequestContent')} storedLabel={`octopus-log-${log.id}-request`} />
-    );
+    )}</LogBodyBoundary>;
 
     const renderAttemptsList = (switchToResponseOnSelect: boolean) => (
         attempts.length > 0 ? (
@@ -864,7 +883,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                                         transition={panelSwapTransition}
                                         className="flex min-h-0 flex-1 flex-col"
                                     >
-                                        <LogDebugBodyPanel
+                                        <ExtendedLogDebugBodyPanel
                                             log={log}
                                             attempt={debugAttempt}
                                             kind={mobileRawTab}
@@ -875,7 +894,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                             </>
                         ) : (
                             <div className="grid min-h-0 flex-1 grid-cols-2 gap-4 overflow-hidden">
-                                <LogDebugBodyPanel
+                                <ExtendedLogDebugBodyPanel
                                     log={log}
                                     attempt={debugAttempt}
                                     kind="request"
@@ -885,7 +904,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                                         </span>
                                     }
                                 />
-                                <LogDebugBodyPanel
+                                <ExtendedLogDebugBodyPanel
                                     log={log}
                                     attempt={debugAttempt}
                                     kind="response"
@@ -1290,7 +1309,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                             </Badge>
                                         </div>
                                         <div className="scrollbar max-h-[30dvh] overflow-auto md:min-h-0 md:flex-1 md:max-h-none">
-                                            <LogBodyContent content={log.request_content} fallbackText={t('noRequestContent')} storedLabel={isActive ? undefined : `octopus-log-${log.id}-request`} />
+                                            <LogBodyBoundary kind="request" log={log} mode="regular"><LogBodyContent content={log.request_content} fallbackText={t('noRequestContent')} storedLabel={isActive ? undefined : `octopus-log-${log.id}-request`} /></LogBodyBoundary>
                                         </div>
                                     </div>
 
@@ -1383,7 +1402,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                                         </p>
                                                     </div>
                                                 )}
-                                                <LegacyResponseBody log={log} />
+                                                <LogBodyBoundary kind="response" log={log} mode="regular"><LegacyResponseBody log={log} /></LogBodyBoundary>
                                             </div>
                                         </section>
                                     </div>

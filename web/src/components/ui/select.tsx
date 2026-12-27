@@ -4,6 +4,7 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { safeAreaCollisionPadding, useSafeAreaInsets } from "@/hooks/use-safe-area-insets"
+import { useFloatingLayerIndex } from "./floating-layer"
 
 function Select({
   ...props
@@ -56,9 +57,11 @@ function SelectContent({
   align = "center",
   sideOffset = 0,
   collisionPadding,
+  style,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const insets = useSafeAreaInsets()
+  const zIndex = useFloatingLayerIndex()
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
@@ -71,6 +74,7 @@ function SelectContent({
         align={align}
         sideOffset={position === "popper" ? sideOffset + 4 : sideOffset}
         collisionPadding={safeAreaCollisionPadding(insets, collisionPadding)}
+        style={{ zIndex, ...style }}
         {...props}
       >
         <SelectScrollUpButton />

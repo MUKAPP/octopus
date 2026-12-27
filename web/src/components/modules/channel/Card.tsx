@@ -33,6 +33,38 @@ interface DefaultChannelCardBodyProps {
 	layout?: "grid" | "list";
 }
 
+export function DefaultChannelCardHeader({ channel }: { channel: Channel }) {
+	const tForm = useTranslations("channel.form");
+	return (
+		<header data-octopus-id="core.channel.card.header" data-octopus-instance={String(channel.id)} className="relative flex items-center justify-between gap-2 pr-12">
+			<Tooltip side="top" sideOffset={10} align="center">
+				<TooltipTrigger asChild>
+					<h3 className="flex min-w-0 items-center gap-1.5 text-lg font-bold">
+						<span className="truncate">{channel.name}</span>
+						{channel.auto_sync && <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary" aria-label={tForm("autoSync")} title={tForm("autoSync")}><RefreshCw className="size-3" aria-hidden="true" /></span>}
+						<span className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+							×{channel.rate_multiplier}
+							{channel.rate_multiplier_auto_synced && <RefreshCw className="size-2.5 text-primary" aria-label={tForm("rateAutoSynced")} />}
+						</span>
+					</h3>
+				</TooltipTrigger>
+				<TooltipContent key={channel.name}>
+					{channel.name}{channel.auto_sync && ` · ${tForm("autoSync")}`}{` · ×${channel.rate_multiplier}`}{channel.rate_multiplier_auto_synced && ` · ${tForm("rateAutoSynced")}`}
+				</TooltipContent>
+			</Tooltip>
+		</header>
+	);
+}
+
+export function DefaultChannelCardActions({ channel, isPending, onEnabledChange }: {
+	channel: Channel;
+	isPending: boolean;
+	onEnabledChange: (enabled: boolean) => void;
+}) {
+	const t = useTranslations("channel.card");
+	return <Switch checked={channel.enabled} onCheckedChange={onEnabledChange} disabled={isPending} aria-label={`${channel.name}: ${channel.enabled ? t("disable") : t("enable")}`} />;
+}
+
 export function DefaultChannelCardBody({
 	channel,
 	stats,
@@ -58,40 +90,7 @@ export function DefaultChannelCardBody({
 
 	return (
 		<article className="flex flex-col gap-4 rounded-3xl border border-border bg-card text-card-foreground p-4">
-			<header className="relative flex items-center justify-between gap-2 pr-12">
-				<Tooltip side="top" sideOffset={10} align="center">
-					<TooltipTrigger asChild>
-						<h3 className="flex min-w-0 items-center gap-1.5 text-lg font-bold">
-							<span className="truncate">{channel.name}</span>
-							{channel.auto_sync && (
-								<span
-									className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
-									aria-label={tForm("autoSync")}
-									title={tForm("autoSync")}
-								>
-									<RefreshCw className="size-3" aria-hidden="true" />
-								</span>
-							)}
-							<span className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-								×{channel.rate_multiplier}
-								{channel.rate_multiplier_auto_synced && (
-									<RefreshCw
-										className="size-2.5 text-primary"
-										aria-label={tForm("rateAutoSynced")}
-									/>
-								)}
-							</span>
-						</h3>
-					</TooltipTrigger>
-					<TooltipContent key={channel.name}>
-						{channel.name}
-						{channel.auto_sync && ` · ${tForm("autoSync")}`}
-						{` · ×${channel.rate_multiplier}`}
-						{channel.rate_multiplier_auto_synced &&
-							` · ${tForm("rateAutoSynced")}`}
-					</TooltipContent>
-				</Tooltip>
-			</header>
+			<ExtensionBoundary id="core.channel.card.header" instanceId={String(channel.id)} wrapElement wrapperClassName="contents" defaultComponent={DefaultChannelCardHeader} componentProps={{ channel }} />
 
 			{isListLayout ? (
 				<dl className="grid grid-cols-2 gap-2 lg:grid-cols-6">
@@ -229,8 +228,9 @@ export function DefaultChannelEditDialogBody({
 		<MorphingDialogContent
 			className={cn(
 				"flex max-h-full w-full flex-col overflow-hidden rounded-3xl bg-card px-4 py-5 text-card-foreground sm:px-6",
-				maxWidth ?? "md:max-w-xl",
+				"md:max-w-xl",
 			)}
+			style={maxWidth ? { maxWidth } : undefined}
 		>
 			<div
 				data-octopus-id="core.channel.edit.dialog"
@@ -285,14 +285,7 @@ export function Card({
 						componentProps={{ channel, stats, layout }}
 					/>
 				</MorphingDialogTrigger>
-				<div className="absolute right-4 top-4 z-10 flex size-9 items-center justify-center">
-					<Switch
-						checked={channel.enabled}
-						onCheckedChange={handleEnableChange}
-						disabled={enableChannel.isPending}
-						aria-label={`${channel.name}: ${channel.enabled ? t("disable") : t("enable")}`}
-					/>
-				</div>
+				<ExtensionBoundary id="core.channel.card.actions" instanceId={String(channel.id)} wrapElement wrapperClassName="absolute right-4 top-4 z-10 flex size-9 items-center justify-center" defaultComponent={DefaultChannelCardActions} componentProps={{ channel, isPending: enableChannel.isPending, onEnabledChange: handleEnableChange }} />
 			</div>
 
 			<MorphingDialogContainer>

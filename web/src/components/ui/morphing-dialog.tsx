@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { SPRING } from '@/lib/animations/fluid-transitions';
 import { XIcon } from 'lucide-react';
 import useClickOutside from '@/hooks/useClickOutside';
+import { hasOwnedFloatingLayer } from './floating-layer';
 
 export type MorphingDialogContextType = {
   isOpen: boolean;
@@ -330,6 +331,7 @@ function MorphingDialogContent({
       if (
         event.defaultPrevented ||
         layerContext.isAnyOpen() ||
+        hasOwnedFloatingLayer(containerRef.current) ||
         hasOwnedOpenPopup(containerRef.current) ||
         hasOpenAlertDialog()
       ) {
@@ -372,6 +374,7 @@ function MorphingDialogContent({
       // 只让出给“自己内部”打开的浮层或确认弹窗；不使用全局任意浮层的判定
       return (
         layerContext.isAnyOpen() ||
+        hasOwnedFloatingLayer(containerRef.current) ||
         hasOwnedOpenPopup(containerRef.current) ||
         hasOpenAlertDialog()
       );
@@ -471,7 +474,7 @@ function MorphingDialogOverlayLayer({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || openLayerStack[openLayerStack.length - 1] !== layerId) return;
       // 自有弹层（如日期选择）或确认弹窗打开时，Escape/Tab 交给它自己处理
-      if (hasOwnedOpenPopup(panelRef.current) || hasOpenAlertDialog()) return;
+      if (hasOwnedFloatingLayer(panelRef.current) || hasOwnedOpenPopup(panelRef.current) || hasOpenAlertDialog()) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
@@ -498,7 +501,7 @@ function MorphingDialogOverlayLayer({
     if (event.target !== event.currentTarget) return;
     if (!dismissOnClickOutside) return;
     if (openLayerStack[openLayerStack.length - 1] !== layerId) return;
-    if (hasOwnedOpenPopup(panelRef.current) || hasOpenAlertDialog()) return;
+    if (hasOwnedFloatingLayer(panelRef.current) || hasOwnedOpenPopup(panelRef.current) || hasOpenAlertDialog()) return;
     onClose();
   };
 

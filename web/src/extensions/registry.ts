@@ -6,8 +6,16 @@ export interface TargetMetadata {
     id: string;
     type: 'layout' | 'page' | 'component' | 'action';
     propsVersion: number;
+    propsSchema?: Record<string, string>;
     description?: string;
     allowedOps?: Array<'replace' | 'wrap' | 'modifyProps' | 'hide' | 'remove'>;
+}
+
+export interface SlotMetadata {
+    id: string;
+    propsVersion?: number;
+    propsSchema: Record<string, string>;
+    description?: string;
 }
 
 export interface SlotContribution {
@@ -108,11 +116,17 @@ export interface TargetRuntimeInfo {
     id: string;
     type: string;
     propsVersion: number;
+    propsSchema: Record<string, string>;
     description?: string;
     allowedOps: string[];
     replacedBy?: string;
     wrappedBy: string[];
     hiddenBy?: string;
+    defaultProvider: string;
+    fallbackProvider: string;
+    currentProvider: string;
+    modifiedBy: string[];
+    contributors: Array<{ id: string; extensionId: string; extensionVersion: string; priority: number; order?: number }>;
 }
 
 export interface PluginLoadedInfo {
@@ -171,6 +185,7 @@ class ExtensionRegistry {
     private listeners = new Set<Listener>();
     private uiListeners = new Set<Listener>();
     private targets = new Map<string, TargetMetadata & { original: ErasedComponent }>();
+    private slotMetadata = new Map<string, SlotMetadata>();
     private slots = new Map<string, SlotContribution[]>();
     private hiddenSlots = new Map<string, Set<string>>();
     private pages = new Map<string, ExtensionPageDefinition>();
@@ -181,7 +196,12 @@ class ExtensionRegistry {
     private hides = new Map<string, TargetHideEntry[]>();
     private resources = new Map<string, ExtensionResources>();
     private pluginInfos = new Map<string, PluginLoadedInfo>();
-    private resolvedCache = new Map<string, { base: ErasedComponent; result: ComponentResolution<Record<string, unknown>> }>();
+    private resolvedCache = new Map<string, {
+        base: ErasedComponent;
+        modified: ErasedComponent;
+        wrappers: WrapperEntry[];
+        result: ComponentResolution<Record<string, unknown>>;
+    }>();
     private menuRequest: ExtensionMenuRequest | null = null;
     private inspectorActive = false;
     private safeMode = false;
@@ -206,7 +226,6 @@ class ExtensionRegistry {
 
     private emit() {
         this.componentRevision += 1;
-        this.resolvedCache.clear();
         for (const listener of this.listeners) {
             listener();
         }
@@ -251,15 +270,21 @@ class ExtensionRegistry {
     }
 
     registerTarget<P extends object>(meta: TargetMetadata, defaultComponent: ComponentType<P>) {
-        const changed = !this.targets.has(meta.id);
+        const changed = this.targets.get(meta.id)?.original !== defaultComponent as unknown as ErasedComponent;
         this.targets.set(meta.id, { ...meta, original: defaultComponent as unknown as ErasedComponent });
         if (changed) {
+            this.resolvedCache.delete(meta.id);
             this.emit();
         }
     }
 
+    registerSlot(meta: SlotMetadata) {
+        this.slotMetadata.set(meta.id, meta);
+        this.emit();
+    }
+
     hasTarget(id: string): boolean {
-        return this.targets.has(id);
+        return this.targets.has(id) || this.slotMetadata.has(id);
     }
 
     original(id: string): ErasedComponent | undefined {
@@ -269,18 +294,35 @@ class ExtensionRegistry {
     listTargets(): TargetRuntimeInfo[] {
         const out: TargetRuntimeInfo[] = [];
         for (const meta of this.targets.values()) {
-            const repls = this.replacements.get(meta.id) ?? [];
-            const wraps = this.wrappers.get(meta.id) ?? [];
-            const hidden = this.hides.get(meta.id) ?? [];
+            const repls = this.safeMode ? [] : this.replacements.get(meta.id) ?? [];
+            const wraps = this.safeMode ? [] : this.wrappers.get(meta.id) ?? [];
+            const hidden = this.safeMode ? [] : this.hides.get(meta.id) ?? [];
             out.push({
                 id: meta.id,
                 type: meta.type,
                 propsVersion: meta.propsVersion,
+                propsSchema: { ...meta.propsSchema },
                 description: meta.description,
                 allowedOps: meta.allowedOps ?? ['replace', 'wrap', 'modifyProps', 'hide', 'remove'],
                 replacedBy: repls[0]?.extensionId,
                 wrappedBy: wraps.map((w) => w.extensionId),
                 hiddenBy: hidden[0]?.extensionId,
+                defaultProvider: 'core',
+                fallbackProvider: 'core',
+                currentProvider: repls[0]?.extensionId ?? 'core',
+                modifiedBy: this.safeMode ? [] : (this.propsModifiers.get(meta.id) ?? []).map((m) => m.extensionId),
+                contributors: [],
+            });
+        }
+        for (const meta of this.slotMetadata.values()) {
+            const items = this.getSlotItems(meta.id);
+            out.push({
+                id: meta.id, type: 'slot', propsVersion: meta.propsVersion ?? 1,
+                propsSchema: { ...meta.propsSchema }, description: meta.description,
+                allowedOps: ['add'], defaultProvider: 'core', fallbackProvider: 'core',
+                currentProvider: items.map((item) => item.extensionId).join(', ') || 'core',
+                wrappedBy: [], modifiedBy: [],
+                contributors: items.map(({ id, extensionId, extensionVersion, priority, order }) => ({ id, extensionId, extensionVersion, priority, order })),
             });
         }
         return out.sort((a, b) => a.id.localeCompare(b.id));
@@ -319,9 +361,34 @@ class ExtensionRegistry {
     commitStaging(staging: StagingRecord, requiredTargets?: string[]): void {
         if (requiredTargets) {
             for (const targetId of requiredTargets) {
-                if (!this.targets.has(targetId)) {
+                if (!this.hasTarget(targetId)) {
                     throw new Error(`Required target "${targetId}" is not registered`);
                 }
+            }
+        }
+        const validateUnique = (ids: string[], kind: string) => {
+            if (new Set(ids).size !== ids.length) throw new Error(`Duplicate ${kind} in extension "${staging.extensionId}"`);
+        };
+        validateUnique(staging.replacements.map((item) => item.targetId), 'replacement');
+        validateUnique(staging.slots.map((item) => `${item.slotId}:${item.id}`), 'slot contribution');
+        validateUnique(staging.pages.map((item) => item.id), 'page');
+        validateUnique(staging.actions.map((item) => item.id), 'action');
+        for (const page of staging.pages) {
+            const existing = this.pages.get(page.id);
+            if (existing && existing.extensionId !== staging.extensionId) throw new Error(`Page "${page.id}" is already registered`);
+        }
+        for (const action of staging.actions) {
+            const existing = this.actions.get(action.id);
+            if (existing && existing.extensionId !== staging.extensionId) throw new Error(`Action "${action.id}" is already registered`);
+        }
+        for (const [op, items] of [
+            ['replace', staging.replacements], ['wrap', staging.wrappers], ['modifyProps', staging.propsModifiers],
+            ...staging.hides.map((item) => [item.entry.mode, [item]] as const),
+        ] as const) {
+            for (const item of items) {
+                const meta = this.targets.get(item.targetId);
+                if (this.slotMetadata.has(item.targetId)) throw new Error(`Target "${item.targetId}" is a slot; use add`);
+                if (meta?.allowedOps && !meta.allowedOps.includes(op)) throw new Error(`Operation "${op}" is not allowed on "${item.targetId}"`);
             }
         }
         for (const item of staging.replacements) {
@@ -474,7 +541,7 @@ class ExtensionRegistry {
 
     /**
      * 解析目标组件：default -> unique replace -> modifyProps -> wrap (优先级小在外层)。
-     * 按 (targetId, revision) 缓存复合组件引用，避免每次渲染重建组件类型导致表单失焦。
+     * 仅包装链变更时重建类型。属性修改使用稳定桥接组件，无关修订不会卸载编辑子树。
      */
     resolveComponent<P extends object>(
         targetId: string,
@@ -489,39 +556,28 @@ class ExtensionRegistry {
         const repls = this.replacements.get(targetId) ?? [];
         const wraps = this.wrappers.get(targetId) ?? [];
         const mods = this.propsModifiers.get(targetId) ?? [];
-        if (repls.length === 0 && wraps.length === 0 && mods.length === 0) {
-            return { component: defaultComponent, hidden: false };
-        }
-
         const baseErased = defaultComponent as unknown as ErasedComponent;
         const cached = this.resolvedCache.get(targetId);
-        if (cached?.base === baseErased) {
-            return cached.result as unknown as ComponentResolution<P>;
+        const owner = wraps[0] ?? repls[0];
+        const ownership = { ownerId: owner?.extensionId ?? mods[0]?.extensionId, ownerVersion: owner?.extensionVersion };
+        if (cached?.base === baseErased && cached.wrappers.length === wraps.length && cached.wrappers.every((entry, i) => entry === wraps[i])) {
+            return { ...cached.result, ...ownership } as unknown as ComponentResolution<P>;
         }
 
-        let Current: ErasedComponent = repls[0]?.component ?? baseErased;
-        let ownerId = repls[0]?.extensionId;
-        let ownerVersion = repls[0]?.extensionVersion;
-
-        if (mods.length > 0) {
-            const Inner = Current;
-            const modSnapshot = mods.slice();
-            Current = function PropsModifiedBoundary(props: Record<string, unknown>) {
-                let nextProps = props;
-                for (const mod of modSnapshot) {
-                    nextProps = mod.mapper(nextProps);
-                }
-                return createElement(Inner, nextProps);
-            };
-            ownerId = ownerId ?? modSnapshot[0].extensionId;
-        }
+        const replacements = this.replacements;
+        const propsModifiers = this.propsModifiers;
+        const modified = cached?.base === baseErased ? cached.modified : function PropsModifiedBoundary(props: Record<string, unknown>) {
+            let nextProps = props;
+            for (const mod of propsModifiers.get(targetId) ?? []) nextProps = mod.mapper(nextProps);
+            const Inner = replacements.get(targetId)?.[0]?.component ?? baseErased;
+            return createElement(Inner, nextProps);
+        };
+        let Current: ErasedComponent = modified;
 
         // 工厂在 React 渲染组件前执行；失败时丢弃整条包装链，直到贡献变更再重试。
         let failed = false;
         for (let i = wraps.length - 1; i >= 0; i--) {
             const wrapper = wraps[i];
-            ownerId = wrapper.extensionId;
-            ownerVersion = wrapper.extensionVersion;
             try {
                 Current = wrapper.factory(Current);
             } catch {
@@ -531,8 +587,8 @@ class ExtensionRegistry {
             }
         }
 
-        const result = { component: Current, hidden: false, failed, ownerId, ownerVersion };
-        this.resolvedCache.set(targetId, { base: baseErased, result });
+        const result = { component: Current, hidden: false, failed, ...ownership };
+        this.resolvedCache.set(targetId, { base: baseErased, modified, wrappers: wraps.slice(), result });
         return result as unknown as ComponentResolution<P>;
     }
 }

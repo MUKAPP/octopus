@@ -10,6 +10,7 @@ import { DURATION, ENTRANCE_VARIANTS, REDUCED_MOTION_ENTRANCE_VARIANTS, REDUCED_
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/animate-ui/components/animate/tooltip"
 import { useTranslations } from "use-intl"
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ExtensionSlot } from '@/extensions';
 
 function subscribeWidth(listener: () => void) {
     window.addEventListener('resize', listener);
@@ -162,6 +163,7 @@ export function NavBar() {
                         </Tooltip>
                     );
                 })}
+                <ExtensionSlot id="app.nav" className="contents" context={{ routes: resolvedRoutes, activeId: activeItem, navigate: setActiveItem }} />
             </motion.nav>
         </div>
     );

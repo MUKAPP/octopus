@@ -14,6 +14,7 @@ import { exitSafeUIMode, isSafeUIMode } from './safe-mode';
 import { UITargetInspector } from './inspector';
 import { IsolatedExtensionFrame } from './isolated-frame';
 import { registerDeclarativeUI } from './declarative-registration';
+import { ExtensionDialogHost } from './dialogs';
 
 function reportPlugin(item: UIManifestItem, error?: string) {
     extensionRegistry.setPluginInfo({
@@ -191,6 +192,9 @@ export function ExtensionHostProvider({
                     registerDeclarativeUI(staging, item);
                     pending = staging;
                     try {
+                        for (const targetId of item.client?.requiredTargets ?? []) {
+                            if (!extensionRegistry.hasTarget(targetId)) throw new Error(`Required target "${targetId}" is not registered`);
+                        }
                         releaseHost ??= ensureGlobalExtensionHost(queryClient);
                         importedModule.current = true;
                         onPageModuleImported?.();
@@ -286,6 +290,7 @@ export function ExtensionHostProvider({
                 </div>
             )}
             {children}
+            <ExtensionDialogHost />
             <ContextMenuPortal />
             <UITargetInspector />
         </>

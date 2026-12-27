@@ -1215,6 +1215,7 @@
         "openCenter": "Open Extensions",
         "exitSafeMode": "Exit Safe Mode",
         "componentFallback": "{owner} failed to load. The built-in view has been restored.",
+        "dialogClose": "Close dialog",
         "channelBindingsTitle": "Active Extension Bindings",
         "logDecisionTitle": "Extension Decision",
         "configSource": { "default": "Package default", "instance": "Extension instance", "binding": "Channel override" },
@@ -1222,7 +1223,13 @@
         "inspector": {
             "title": "UI Target Inspector",
             "close": "Close inspector",
-            "hint": "Click any highlighted component or slot to inspect its target ID, owner and wrapper chain."
+            "hint": "Click any highlighted component or slot to inspect its target ID, owner and wrapper chain.",
+            "target": "Target", "instance": "Instance", "propsVersion": "Props v{version}",
+            "provider": "Current provider", "defaultProvider": "Default", "fallbackProvider": "Fallback", "builtin": "Built-in",
+            "hidden": "Hidden by", "wrappers": "Wrappers (outer → inner)", "modifiers": "Props modifiers",
+            "contributors": "Contributions (render order)", "priority": "Priority", "operations": "Operations",
+            "propsSchema": "Public props", "emptyProps": "No public props",
+            "types": { "layout": "Layout", "page": "Page", "component": "Component", "action": "Action", "slot": "Slot" }
         },
         "tabs": {
             "installed": "Installed",

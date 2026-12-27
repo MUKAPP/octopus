@@ -14,7 +14,7 @@ import { toast } from '@/components/common/Toast';
 import { useTranslations } from 'use-intl';
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X, Plus } from 'lucide-react';
-import { ExtensionSlot } from '@/extensions';
+import { ExtensionBoundary, ExtensionSlot } from '@/extensions';
 
 export interface ChannelKeyFormItem {
     id?: number;
@@ -80,6 +80,21 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+
+export function DefaultChannelParamAppend({ value, onChange, idPrefix }: {
+    value: string;
+    onChange: (value: string) => void;
+    idPrefix: string;
+}) {
+    const t = useTranslations('channel.form');
+    return (
+        <div className="space-y-2">
+            <label htmlFor={`${idPrefix}-param-append`} className="text-sm font-medium text-card-foreground">{t('paramAppend')}</label>
+            <textarea id={`${idPrefix}-param-append`} value={value} onChange={(event) => onChange(event.target.value)} placeholder={t('paramAppendPlaceholder')}
+                className="scrollbar min-h-28 w-full rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 py-2 text-base sm:text-sm text-foreground shadow-xs outline-hidden transition-[color,box-shadow] motion-reduce:transition-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]" />
+        </div>
+    );
+}
 
 export function ChannelForm({
     formData,
@@ -714,18 +729,8 @@ export function ChannelForm({
                             />
                         </div>
 
-                        <div className="space-y-2">
-                            <label htmlFor={`${idPrefix}-param-append`} className="text-sm font-medium text-card-foreground">
-                                {t('paramAppend')}
-                            </label>
-                            <textarea
-                                id={`${idPrefix}-param-append`}
-                                value={formData.param_append}
-                                onChange={(e) => onFormDataChange({ ...formData, param_append: e.target.value })}
-                                placeholder={t('paramAppendPlaceholder')}
-                                className="scrollbar min-h-28 w-full rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 py-2 text-base sm:text-sm text-foreground shadow-xs outline-hidden transition-[color,box-shadow] motion-reduce:transition-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
-                            />
-                        </div>
+                        <ExtensionBoundary id="core.channel.paramAppend" instanceId={formId ?? idPrefix} wrapElement defaultComponent={DefaultChannelParamAppend}
+                            componentProps={{ value: formData.param_append, onChange: (value: string) => onFormDataChange({ ...formData, param_append: value }), idPrefix }} />
                         <ExtensionSlot id="channel.form.advanced" context={{ formData, onFormDataChange }} />
                     </AccordionContent>
                 </AccordionItem>

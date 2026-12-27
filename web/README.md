@@ -31,6 +31,18 @@ pnpm build
 
 从新文档访问 `/?safe-ui=1` 可在动态导入前跳过全部界面扩展，并使用内置导航进入扩展中心；认证仍正常执行。撤销已加载的同页模块会重载文档。身份切换时清除查询缓存，在新文档接管前只显示加载状态；注销请求结束后重载，失败时也通过新文档重新认证，避免在已执行管理插件的文档里展示登录输入或 API Key 仪表盘。
 
+## 扩展 SDK 与公开界面边界
+
+同页插件的 `setup(ctx)` 可使用 `react`、`reactDom`、`reactDomClient`、`jsxRuntime`、`jsxDevRuntime`，均与宿主共用实例。`ctx.theme.useTheme()` 返回现有主题上下文；`ctx.icons` 提供常用 Lucide 图标和 `getModelIcon`；`ctx.components` 提供宿主的 Button/Input/Badge/Label/Switch、Select、Field、Table、Accordion、Popover、Tooltip、Tabs 与 AlertDialog 系列，`ctx.cn` 复用类名合并。`ctx.shell.useRoutes()` 和 `useNavigation()` 读取宿主运行时路由及导航。Hook 只在 React 组件内调用。全局样式沿用 `ctx.ui.injectCSS`，按插件优先级与 ID 稳定排列，卸载时只移除所属资源。
+
+复杂 TSX 包可将 `extension-sdk/host-plugin.mjs` 的 `octopusHostPlugin()` 加到其**已有的 esbuild 构建**中（浏览器平台、`bundle: true`、`format: 'esm'`、`jsx: 'automatic'`）。该适配器把 `react`、`react-dom`、`react-dom/client` 和两个 JSX runtime 导入接到宿主共享模块；`@octopus/extension-sdk` 导入接到同一公共宿主对象。宿主不安装插件构建依赖、不在浏览器编译 TSX；插件随包发布编译结果与 CSS，不引用宿主 `@/` 路径，也不依赖宿主 Tailwind 扫描插件源码。
+
+`ctx.ui.openDialog({ title, description?, content, className?, onClose? })` 返回幂等关闭函数；正文为 React 节点，可复用上述组件和宿主上下文。弹窗独立 Portal 到宿主页面，保留键盘/焦点管理、局部错误边界，关闭回到触发元素，插件卸载或 setup 失败时清理所属弹窗。从渠道等现有弹窗打开时明确登记父层，让父层让出外点与键盘处理；正文中的 Select、Popover、Tooltip 和 AlertDialog 继承浮层层级，仍使用 body Portal。渠道编辑弹窗的 `maxWidth` 是 CSS 长度，例如 `72rem`，通过 `modifyProps` 调整不重建表单组件类型。
+
+首批 Slot 为 `app.nav`、`app.routes`、`settings.sections`、`channel.form`、`channel.form.advanced`、`channel.card.footer`、`group.form`、`log.attempt.detail`、`log.request.detail`、`toolbar.actions`、`home.cards`、`analytics.dimensions`。`app.routes` 在内置页面容器中渲染，独立路由仍使用 `ui.page`；`app.nav` 接收路由、活动 ID 与导航回调。分组 Slot 接收 `GroupEditorValues` 草稿及整体更新回调；分析 Slot 接收当前筛选与两个已有查询对象，不改变宿主统计或调度规则。
+
+核心边界包含外壳/导航/页头/工具栏、内置页面、首页活动/小时图、渠道卡片/头部/操作/编辑弹窗/编辑表单/参数追加、日志卡片/详情/请求/响应。日志正文边界覆盖常规及原始报文、桌面与窄屏分支。`ui.listTargets()` 与界面检查器共用静态属性结构、版本、默认/回退及当前提供者、外到内包装顺序、属性修改者和 Slot 贡献元数据，不采集表单值。组件组合缓存按默认实现和包装链复用，无关插件注册/撤销及属性修改不会重建其他目标的组件类型；移除包装层或替换实际实现仍会改变对应子树。注册前检查必要目标、同名贡献、替换冲突、允许操作和 Slot 排序循环；失败不替换旧有效贡献。
+
 ## 滚动与浮层布局
 
 `src/globals.css` 在 `@layer base` 对 `*` 设置 `scrollbar-width: none`，原生滚动条默认全部隐藏；只有真实可滚动的容器显式加上 `.scrollbar`，作为由增强轨道接管的标记。`src/lib/overlay-scrollbars.ts` 与 `src/components/common/OverlayScrollbars.tsx` 在 `main.tsx` 的 Provider 下安装一次，识别所有带 `.scrollbar` 的原生滚动容器（包括作为主文档视口的 `html.scrollbar`），用绝对或固定定位的轨道覆盖原生滚动条位置，同时覆盖纵向、横向以及 `textarea`。`src/globals.css` 仍提供轨道的拇指色（由主题前景色经 `color-mix` 推导，亮/暗主题自动适配），增强本身为本地实现，未引入新依赖。

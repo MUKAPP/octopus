@@ -322,6 +322,7 @@ function TooltipPositioner({
   const ready = x != null && y != null;
   const Component = data.contentAsChild ? Slot : motion.div;
   const resolvedSide = getResolvedSide(context.placement);
+  const zIndex = data.contentProps.style?.zIndex;
   const closedState = shouldReduceMotion || instant
     ? { opacity: 0 }
     : { opacity: 0, scale: 0.96, ...initialFromSide(resolvedSide) };
@@ -343,7 +344,7 @@ function TooltipPositioner({
           position: strategy,
           top: 0,
           left: 0,
-          zIndex: 80,
+          zIndex: typeof zIndex === 'number' || typeof zIndex === 'string' ? zIndex : 80,
           transform: `translate3d(${x!}px, ${y!}px, 0)`,
           visibility: open && !isPositioned ? 'hidden' : undefined,
         }}

@@ -1215,6 +1215,7 @@
         "openCenter": "開啟擴充中心",
         "exitSafeMode": "退出安全模式",
         "componentFallback": "{owner} 載入失敗，已還原內建介面。",
+        "dialogClose": "關閉彈窗",
         "channelBindingsTitle": "已生效擴充繫結",
         "logDecisionTitle": "擴充決策",
         "configSource": { "default": "套件預設", "instance": "擴充實例", "binding": "供應源覆寫" },
@@ -1222,7 +1223,13 @@
         "inspector": {
             "title": "介面目標檢查器",
             "close": "關閉檢查器",
-            "hint": "點擊任意高亮的元件邊界或插槽，檢視目標 ID、歸屬擴充與包裝順序。"
+            "hint": "點擊任意高亮的元件邊界或插槽，檢視目標 ID、歸屬擴充與包裝順序。",
+            "target": "目標", "instance": "實例", "propsVersion": "屬性版本 {version}",
+            "provider": "目前提供者", "defaultProvider": "預設", "fallbackProvider": "回退", "builtin": "內建",
+            "hidden": "隱藏者", "wrappers": "包裝順序（外 → 內）", "modifiers": "屬性修改者",
+            "contributors": "貢獻（渲染順序）", "priority": "優先級", "operations": "允許操作",
+            "propsSchema": "公開屬性結構", "emptyProps": "無公開屬性",
+            "types": { "layout": "版面", "page": "頁面", "component": "元件", "action": "操作", "slot": "插槽" }
         },
         "tabs": {
             "installed": "已安裝",

@@ -29,6 +29,7 @@ import { DURATION, EASING, SPRING } from '@/lib/animations/fluid-transitions';
 import { Tabs, TabsList, TabsTrigger, TabsContents, TabsContent } from '@/components/animate-ui/components/animate/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 import { HelpCircle } from 'lucide-react';
+import { ExtensionSlot } from '@/extensions';
 
 
 
@@ -600,6 +601,19 @@ export function GroupEditor({
                     </div>
 
                     {/* Mode */}
+                    <ExtensionSlot id="group.form" className="shrink-0" context={{
+                        formData: { name: groupName, match_regex: matchRegex, mode, first_token_time_out: firstTokenTimeOut, session_keep_time: sessionKeepTime, members: selectedMembers },
+                        onFormDataChange: (values: GroupEditorValues) => {
+                            setGroupName(values.name);
+                            setMatchRegex(values.match_regex);
+                            setMode(values.mode);
+                            setFirstTokenTimeOut(values.first_token_time_out);
+                            setFirstTokenTimeOutDraft(null);
+                            setSessionKeepTime(values.session_keep_time);
+                            setSessionKeepTimeDraft(null);
+                            setSelectedMembers(values.members);
+                        },
+                    }} />
                     <div className="isolate flex shrink-0 min-w-0 items-center gap-1">
                         {([1, 2, 3, 4, 5] as const).map((m) => (
                             <button

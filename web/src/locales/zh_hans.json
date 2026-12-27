@@ -1215,6 +1215,7 @@
         "openCenter": "打开扩展中心",
         "exitSafeMode": "退出安全模式",
         "componentFallback": "{owner} 加载失败，已恢复内置界面。",
+        "dialogClose": "关闭弹窗",
         "channelBindingsTitle": "已生效扩展绑定",
         "logDecisionTitle": "扩展决策",
         "configSource": { "default": "包默认", "instance": "扩展实例", "binding": "渠道覆盖" },
@@ -1222,7 +1223,13 @@
         "inspector": {
             "title": "界面目标检查器",
             "close": "关闭检查器",
-            "hint": "点击任意高亮的组件边界或插槽，查看目标 ID、归属扩展与包装顺序。"
+            "hint": "点击任意高亮的组件边界或插槽，查看目标 ID、归属扩展与包装顺序。",
+            "target": "目标", "instance": "实例", "propsVersion": "属性版本 {version}",
+            "provider": "当前提供者", "defaultProvider": "默认", "fallbackProvider": "回退", "builtin": "内置",
+            "hidden": "隐藏者", "wrappers": "包装顺序（外 → 内）", "modifiers": "属性修改者",
+            "contributors": "贡献（渲染顺序）", "priority": "优先级", "operations": "允许操作",
+            "propsSchema": "公开属性结构", "emptyProps": "无公开属性",
+            "types": { "layout": "布局", "page": "页面", "component": "组件", "action": "操作", "slot": "插槽" }
         },
         "tabs": {
             "installed": "已安装",

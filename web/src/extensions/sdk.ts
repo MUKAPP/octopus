@@ -1,5 +1,5 @@
-import * as React from 'react';
-import * as ReactDOM from 'react-dom';
+import type * as React from 'react';
+import type * as ReactDOM from 'react-dom';
 import type { QueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/api/client';
 import type { UIManifestItem } from '@/api/extensions';
@@ -10,10 +10,20 @@ import {
     type ExtensionMenuRequest,
     type ExtensionPageDefinition,
 } from './registry';
+import { sharedExtensionModules } from './shared';
+import { openExtensionDialog, type ExtensionDialogOptions } from './dialog-store';
 
 export interface ExtensionSDKContext {
     react: typeof React;
     reactDom: typeof ReactDOM;
+    reactDomClient: typeof sharedExtensionModules.reactDomClient;
+    jsxRuntime: typeof sharedExtensionModules.jsxRuntime;
+    jsxDevRuntime: typeof sharedExtensionModules.jsxDevRuntime;
+    theme: typeof sharedExtensionModules.theme;
+    icons: typeof sharedExtensionModules.icons;
+    components: typeof sharedExtensionModules.components;
+    shell: typeof sharedExtensionModules.shell;
+    cn: typeof sharedExtensionModules.cn;
     extension: {
         id: string;
         name: string;
@@ -41,6 +51,7 @@ export interface ExtensionSDKContext {
         page: (def: Omit<ExtensionPageDefinition, 'extensionId' | 'extensionVersion'>) => void;
         action: (def: Omit<ExtensionActionDefinition, 'extensionId'>) => void;
         openMenu: (req: ExtensionMenuRequest) => void;
+        openDialog: (options: ExtensionDialogOptions) => () => void;
         injectCSS: (cssText: string) => () => void;
     };
     dom: {
@@ -115,8 +126,7 @@ export function ensureGlobalExtensionHost(queryClient: QueryClient) {
     if (w.__OCTOPUS_EXTENSION_HOST__) return;
     w.__OCTOPUS_EXTENSION_HOST__ = Object.freeze({
         sdkVersion: 1,
-        react: React,
-        reactDom: ReactDOM,
+        ...sharedExtensionModules,
         apiRequest,
         queryClient,
     });
@@ -139,8 +149,7 @@ export function createExtensionSDKContext(
     };
 
     const ctx: ExtensionSDKContext = {
-        react: React,
-        reactDom: ReactDOM,
+        ...sharedExtensionModules,
         extension: {
             id: item.id,
             name: item.name,
@@ -229,7 +238,7 @@ export function createExtensionSDKContext(
                 });
             },
             action: (def) => {
-                const namespacedId = def.id.includes('.') ? def.id : `${item.id}.${def.id}`;
+                const namespacedId = def.id.startsWith(`${item.id}.`) ? def.id : `${item.id}.${def.id}`;
                 staging.actions.push({
                     ...def,
                     id: namespacedId,
@@ -239,11 +248,21 @@ export function createExtensionSDKContext(
             openMenu: (req) => {
                 if (!staging.resources.disposed) extensionRegistry.openMenu(req);
             },
+            openDialog: (options) => {
+                if (staging.resources.disposed) return () => {};
+                const close = openExtensionDialog(item.id, options);
+                addDisposer(close);
+                return close;
+            },
             injectCSS: (cssText) => {
                 const style = document.createElement('style');
                 style.setAttribute('data-octopus-extension-css', item.id);
+                style.setAttribute('data-octopus-extension-priority', String(item.priority));
                 style.textContent = cssText;
-                document.head.appendChild(style);
+                const following = Array.from(document.head.querySelectorAll<HTMLStyleElement>('style[data-octopus-extension-css]'))
+                    .find((other) => Number(other.dataset.octopusExtensionPriority) > item.priority ||
+                        (Number(other.dataset.octopusExtensionPriority) === item.priority && (other.dataset.octopusExtensionCss ?? '').localeCompare(item.id) > 0));
+                document.head.insertBefore(style, following ?? null);
                 const cleanup = () => style.remove();
                 addDisposer(cleanup);
                 return cleanup;
