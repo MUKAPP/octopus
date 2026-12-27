@@ -111,6 +111,10 @@ func (m *Manager) ImportConfiguration(ctx context.Context, in ConfigurationExpor
 	}
 	result := &ConfigurationImportResult{}
 	err := m.writeAndPublish(ctx, "", func(tx *gorm.DB) error {
+		revision, err := lockRuntimeRevision(tx)
+		if err != nil {
+			return err
+		}
 		seenExtensions := make(map[string]bool)
 		for _, item := range in.Extensions {
 			if item.ID == "" || seenExtensions[item.ID] {
@@ -145,7 +149,8 @@ func (m *Manager) ImportConfiguration(ctx context.Context, in ConfigurationExpor
 			}
 			if err := checkedWrite(tx.Model(&model.Extension{}).
 				Where("id = ? AND revision = ?", rec.ID, item.Revision).
-				Updates(map[string]any{"config_json": string(raw), "revision": rec.Revision + 1, "updated_at": time.Now().Unix()})); err != nil {
+				Updates(map[string]any{"config_json": string(raw), "revision": rec.Revision + 1, "updated_at": time.Now().Unix(),
+					"task_start_suppressed_revision": revision.Revision})); err != nil {
 				return err
 			}
 			result.AppliedExtensions = append(result.AppliedExtensions, item.ID)

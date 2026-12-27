@@ -61,6 +61,15 @@ type ManifestTask struct {
 	IntervalSeconds int    `yaml:"intervalSeconds" json:"intervalSeconds"`
 	TimeoutMS       int    `yaml:"timeoutMs,omitempty" json:"timeoutMs,omitempty"`
 	RunOnStart      bool   `yaml:"runOnStart,omitempty" json:"runOnStart,omitempty"`
+	ExecutionMode   string `yaml:"executionMode,omitempty" json:"executionMode,omitempty"`
+}
+
+// EffectiveExecutionMode 默认只允许集群内一个实例执行，逐实例执行须显式声明。
+func (t ManifestTask) EffectiveExecutionMode() string {
+	if t.ExecutionMode == "" {
+		return "single_instance"
+	}
+	return t.ExecutionMode
 }
 
 // ManifestProvider 描述扩展申报的具名业务实现提供者。
@@ -291,6 +300,9 @@ func (m *Manifest) Validate() error {
 			}
 			if t.TimeoutMS < 0 || t.TimeoutMS > MaxTimeoutMS {
 				return fmt.Errorf("task %q timeoutMs %d exceeds host limit %d", t.Name, t.TimeoutMS, MaxTimeoutMS)
+			}
+			if mode := t.EffectiveExecutionMode(); mode != "single_instance" && mode != "per_instance" {
+				return fmt.Errorf("task %q has invalid executionMode %q", t.Name, t.ExecutionMode)
 			}
 		}
 	}

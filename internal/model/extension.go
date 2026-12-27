@@ -18,9 +18,30 @@ type Extension struct {
 	ConfigSchemaVersion    string `json:"config_schema_version" gorm:"size:32"`
 	InstalledAt            int64  `json:"installed_at"`
 	UpdatedAt              int64  `json:"updated_at"`
+	// 记录最后一次配置导入的共享修订，后续无关写入不能恢复该次启动触发。
+	TaskStartSuppressedRevision int64 `json:"-" gorm:"not null;default:0"`
 }
 
 func (Extension) TableName() string { return "extensions" }
+
+// ExtensionRuntimeRevision 串行化跨实例发布，修订与全部运行时元数据一起提交。
+type ExtensionRuntimeRevision struct {
+	ID       int   `gorm:"primaryKey;autoIncrement:false"`
+	Revision int64 `gorm:"not null"`
+}
+
+func (ExtensionRuntimeRevision) TableName() string { return "extension_runtime_revision" }
+
+// ExtensionTaskLease 按扩展和任务共享租约及下一次允许执行的时间；不随版本切换重置。
+type ExtensionTaskLease struct {
+	ExtensionID    string `gorm:"primaryKey;size:128"`
+	TaskName       string `gorm:"primaryKey;size:64"`
+	OwnerToken     string `gorm:"size:64;not null"`
+	LeaseExpiresAt int64  `gorm:"not null"`
+	NextRunAt      int64  `gorm:"not null"`
+}
+
+func (ExtensionTaskLease) TableName() string { return "extension_task_leases" }
 
 // ExtensionProviderSelection 保存管理员对业务扩展点的选择；空值自动解析，builtin:<point> 强制内置。
 type ExtensionProviderSelection struct {

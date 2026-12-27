@@ -79,6 +79,13 @@ var startCmd = &cobra.Command{
 		}
 		shutdown.Register(server.Close)
 
+		task.Register("extension_revision_sync", 5*time.Second, false, func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := extMgr.SyncRevision(ctx); err != nil {
+				log.Warnf("extension revision sync failed: %v", err)
+			}
+		})
 		task.Register("extension_quota_lease_reclaim", time.Minute, false, func() {
 			if _, err := extMgr.ReclaimExpiredLeases(context.Background()); err != nil {
 				log.Warnf("extension lease reclaim failed: %v", err)

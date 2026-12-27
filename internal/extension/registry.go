@@ -157,9 +157,11 @@ type Manager struct {
 	responseChain       *conversation.ResponseChainStore
 	snapshot            atomic.Pointer[Snapshot]
 	compileCache        map[string]*CompiledExtension
-	revision            atomic.Int64
 	scheduler           TaskScheduler
-	scheduledTasks      map[string]string
+	scheduledTasks      map[string]scheduledTask
+	taskGeneration      uint64
+	runningTasks        map[string]context.CancelFunc
+	stopped             bool
 }
 
 var (
@@ -199,7 +201,11 @@ func (m *Manager) Shutdown() {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.stopped = true
 	m.clearDynamicTasksLocked()
+	for _, cancel := range m.runningTasks {
+		cancel()
+	}
 }
 
 // Close 停止动态任务并清理全局引用。
@@ -229,7 +235,12 @@ func NewManager(ctx context.Context, opts Options) (*Manager, error) {
 		responseChain:       conversation.NewResponseChainStore(0, 0),
 		compileCache:        make(map[string]*CompiledExtension),
 		scheduler:           opts.TaskScheduler,
-		scheduledTasks:      make(map[string]string),
+		scheduledTasks:      make(map[string]scheduledTask),
+		runningTasks:        make(map[string]context.CancelFunc),
+	}
+	if err := opts.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&model.ExtensionRuntimeRevision{ID: 1, Revision: 1}).Error; err != nil {
+		return nil, fmt.Errorf("initialize extension runtime revision: %w", err)
 	}
 	if err := m.Reload(ctx); err != nil {
 		return nil, err
@@ -301,8 +312,16 @@ func (m *Manager) getOrCompileLocked(rec model.Extension, manifest *Manifest) (*
 func (m *Manager) Reload(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	next, err := m.buildSnapshot(ctx, m.db.WithContext(ctx), "")
-	if err != nil {
+	if m.stopped {
+		return errors.New("extension manager is stopped")
+	}
+	var next *Snapshot
+	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		next, err = m.buildSnapshot(ctx, tx, "")
+		return err
+	}); err != nil {
+		m.pruneCompileCacheLocked(m.Snapshot())
 		return err
 	}
 	m.publishSnapshotLocked(next)
@@ -312,6 +331,10 @@ func (m *Manager) Reload(ctx context.Context) error {
 // buildSnapshot 先完整构造不可变快照，发布目标的错误阻止提交。
 // 其它已不可用扩展保持可见和必要绑定保护，不阻塞无关管理操作。
 func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID string, metadataOnly ...bool) (*Snapshot, error) {
+	revision, err := lockRuntimeRevision(db.WithContext(ctx))
+	if err != nil {
+		return nil, err
+	}
 	var extRows []model.Extension
 	if err := db.WithContext(ctx).Find(&extRows).Error; err != nil {
 		return nil, fmt.Errorf("load extensions: %w", err)
@@ -322,6 +345,7 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 	}
 
 	next := &Snapshot{
+		Revision:            revision.Revision,
 		DisableExtensions:   m.disableExtensions,
 		DisableUIExtensions: m.disableUIExtensions,
 		Extensions:          make(map[string]*ActiveExtension, len(extRows)),
@@ -480,10 +504,13 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 }
 
 func (m *Manager) publishSnapshotLocked(next *Snapshot, metadataOnly ...bool) {
-	next.Revision = m.revision.Add(1)
+	previousRevision := next.Revision // 首次启动仍遵循清单的 runOnStart。
+	if previous := m.snapshot.Load(); previous != nil {
+		previousRevision = previous.Revision
+	}
 	m.snapshot.Store(next)
 	m.pruneCompileCacheLocked(next)
-	m.syncDynamicTasksLocked(next, metadataOnly...)
+	m.syncDynamicTasksLocked(next, previousRevision, metadataOnly...)
 }
 
 // pruneCompileCacheLocked 释放当前快照之外的缓存引用；在途快照继续持有旧编译结果。
@@ -806,6 +833,7 @@ func (m *Manager) updateInstance(ctx context.Context, id string, expected int64,
 func (m *Manager) SetEnabled(ctx context.Context, id string, enabled bool, expected ...int64) (*model.Extension, error) {
 	return m.updateInstance(ctx, id, m.expectedRevision(id, expected), func(tx *gorm.DB, rec *model.Extension) error {
 		rec.Enabled = enabled
+		rec.TaskStartSuppressedRevision = 0
 		if enabled {
 			return validateInstance(tx, rec)
 		}
@@ -848,6 +876,7 @@ func (m *Manager) UpdateConfig(ctx context.Context, id string, cfg map[string]an
 			return err
 		}
 		rec.ConfigJSON = string(raw)
+		rec.TaskStartSuppressedRevision = 0
 		return nil
 	})
 }
@@ -874,6 +903,7 @@ func (m *Manager) UpdatePermissions(ctx context.Context, id string, perms []Perm
 			return err
 		}
 		rec.GrantedPermissionsJSON = string(raw)
+		rec.TaskStartSuppressedRevision = 0
 		return nil
 	})
 }
@@ -934,6 +964,7 @@ func (m *Manager) Rollback(ctx context.Context, id, targetVersion string, expect
 			return err
 		}
 		rec.Version = release.Version
+		rec.TaskStartSuppressedRevision = 0
 		rec.Name = pkg.Manifest.Metadata.Name
 		rec.Runtime = pkg.Manifest.EffectiveRuntimeType()
 		rec.Priority = pkg.Manifest.EffectivePriority()

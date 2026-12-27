@@ -16,8 +16,15 @@ import (
 func (m *Manager) writeAndPublish(ctx context.Context, strictID string, apply func(*gorm.DB) error, metadataOnly ...bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.stopped {
+		return fmt.Errorf("extension manager is stopped")
+	}
 	var next *Snapshot
 	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 先锁共享修订，再锁实例/绑定，避免跨实例写入得到混合快照或锁序反转。
+		if err := advanceRuntimeRevision(tx); err != nil {
+			return err
+		}
 		if err := apply(tx); err != nil {
 			return err
 		}
