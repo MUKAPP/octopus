@@ -200,6 +200,7 @@ http://localhost:5173
   1. 停止服务，然后将 `data.db`、`data.db-wal`、`data.db-shm` 一起备份到其他位置。
   2. 预留紧凑副本、SQLite 开销和安全余量所需的磁盘空间。高度稀疏的数据库所需空间可能远小于原文件，但无法固定保证具体大小。
   3. 运行 `octopus database compact --config <配置文件路径>`。命令会先 checkpoint 源库，再通过 `VACUUM INTO` 写入同目录临时副本，执行 `quick_check`，验证 `auto_vacuum=2` 和 `freelist_count=0`，验证成功后才原子替换原文件。
+     验证后的副本在替换前先同步文件；Windows 使用带 `WRITE_THROUGH` 的同卷 `MoveFileEx` 替换，其他平台在重命名后同步父目录。持久化错误会返回给调用方。
   4. 确认成功后，再启动新版本并等待建索引完成。
 - 不要在容器运行期间对绑定卷执行 `database compact`。
 

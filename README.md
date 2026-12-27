@@ -200,6 +200,7 @@ Three database types are supported:
   1. Stop the service, then back up `data.db`, `data.db-wal` and `data.db-shm` to another location.
   2. Ensure enough free space for the compacted copy, SQLite overhead and a safety margin. A highly sparse database can need far less space than the original file, but the required size is not fixed.
   3. Run `octopus database compact --config <path-to-config>`. The command checkpoints the source, writes `VACUUM INTO` to a temporary sibling, runs `quick_check`, verifies `auto_vacuum=2` and `freelist_count=0`, then atomically replaces the original only after validation succeeds.
+     The validated copy is synced before replacement. Windows uses a same-volume `MoveFileEx` replacement with `WRITE_THROUGH`; other platforms sync the parent directory after renaming. Persistence errors are returned to the caller.
   4. Only after it succeeds, start the new version and wait for the migration to finish.
 - Never run `database compact` against a bind-mounted volume while the container is still running.
 

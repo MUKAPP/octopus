@@ -186,12 +186,8 @@ func CompactSQLite(path string) (before, after SQLitePageStats, err error) {
 	if err = removeSQLiteArtifacts(path); err != nil {
 		return before, after, err
 	}
-	if err = os.Rename(tempPath, path); err != nil {
-		return before, after, fmt.Errorf("replace database file: %w", err)
-	}
-	replaced = true
-	if err = syncSQLiteDirectory(filepath.Dir(path)); err != nil {
-		return before, after, fmt.Errorf("database replaced but directory sync failed: %w", err)
+	if replaced, err = replaceCompactedSQLite(tempPath, path); err != nil {
+		return before, after, err
 	}
 	return before, after, nil
 }
@@ -263,21 +259,6 @@ func syncSQLiteFile(path string) error {
 	}
 	if err = file.Close(); err != nil {
 		return fmt.Errorf("close synced compact copy: %w", err)
-	}
-	return nil
-}
-
-func syncSQLiteDirectory(path string) error {
-	dir, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("open database directory for sync: %w", err)
-	}
-	if err = dir.Sync(); err != nil {
-		_ = dir.Close()
-		return fmt.Errorf("sync database directory: %w", err)
-	}
-	if err = dir.Close(); err != nil {
-		return fmt.Errorf("close database directory: %w", err)
 	}
 	return nil
 }
