@@ -16,8 +16,8 @@ import {
     MorphingDialogTitle,
     MorphingDialogDescription,
     MorphingDialogClose,
-    useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { Tabs, TabsContents, TabsContent } from '@/components/animate-ui/primitives/animate/tabs';
 import { type StatsMetricsFormatted } from '@/api/stats';
 import { useLocale, useTranslations } from 'use-intl';

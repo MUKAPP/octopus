@@ -23,6 +23,8 @@ pnpm build
 
 构建产物直接输出到 `static/out`，供 Go 二进制文件嵌入。
 
+静态检查使用 `pnpm lint`，与 TypeScript/Vite 构建分开执行。组件模块只导出组件和类型；主题与弹窗 Hook 分别从 `src/provider/theme-context.ts`、`src/components/ui/morphing-dialog-context.ts` 导入，按钮与徽标的样式函数从同目录 `button-variants.ts`、`badge-variants.ts` 导入。扩展 SDK 的 `ctx.theme.useTheme`、`ctx.components.buttonVariants` 和 `badgeVariants` 保持原有共享接口。
+
 ## 扩展外壳启动与恢复
 
 管理端完成认证后先获取并发布本次身份的扩展界面清单，再挂载外壳、内置页面预加载与订阅。整站替换可在 `ctx.ui.replace('core.layout.shell', Shell, { contentMode: 'custom' })` 声明完全接管，也可通过清单的 `ui.client.contentMode` 提供默认值。自定义模式的 `content` 与 `actions` 为 `null`，不会请求不可见的内置页面数据；外壳渲染失败时由宿主重新挂载内置内容和操作区。

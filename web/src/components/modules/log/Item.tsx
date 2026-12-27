@@ -4,7 +4,7 @@ import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRig
 import { useLocale, useTranslations } from 'use-intl';
 import { type RelayLog, type ChannelAttempt, useLogDetailStream, useLogRequestBody, useLogResponseBody, useStopAttempt } from '@/api/endpoints/log';
 import { getModelIcon, getSafeBrandColor } from '@/lib/model-icons';
-import { useTheme } from '@/provider/theme';
+import { useTheme } from '@/provider/theme-context';
 import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 import { formatDuration } from './format';
 import { useLiveLogDuration } from './use-live-duration';
@@ -22,8 +22,8 @@ import {
     MorphingDialogClose,
     MorphingDialogTitle,
     MorphingDialogDescription,
-    useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { Tabs, TabsList, TabsTrigger } from '@/components/animate-ui/components/animate/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 

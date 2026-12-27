@@ -6,7 +6,8 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, SearchX, X } from 'lucide-
 import { useTranslations } from 'use-intl';
 import { useModelList, rateKeys, type RateKey } from '@/api/model';
 import { ModelItem } from './Item';
-import { useSearchStore, useToolbarViewOptionsStore } from '@/components/modules/toolbar';
+import { useSearchStore } from '@/components/modules/toolbar/search-store';
+import { useToolbarViewOptionsStore } from '@/components/modules/toolbar/view-options-store';
 import { PageContent } from '@/components/common/PageContent';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListRequestError } from '@/components/common/ListRequestError';

@@ -442,7 +442,6 @@ export {
   TabsTrigger,
   TabsContents,
   TabsContent,
-  useTabs,
   type TabsProps,
   type TabsListProps,
   type TabsHighlightProps,

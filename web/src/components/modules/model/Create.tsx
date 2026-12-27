@@ -13,8 +13,8 @@ import {
     MorphingDialogClose,
     MorphingDialogTitle,
     MorphingDialogDescription,
-    useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { useTranslations } from 'use-intl';
 import { toast } from '@/components/common/Toast';
 import { PriceScheduleEditor } from './PriceScheduleEditor';

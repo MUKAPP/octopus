@@ -1,15 +1,7 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ThemeContext, type Theme, type ResolvedTheme } from './theme-context';
 
-export type Theme = 'light' | 'dark' | 'system';
-type ResolvedTheme = Exclude<Theme, 'system'>;
-
-interface ThemeContextValue {
-    theme: Theme; // 用户选择的主题模式。
-    resolvedTheme: ResolvedTheme; // 结合系统偏好后实际生效的主题。
-    setTheme: (theme: string) => void; // 设置并持久化主题模式。
-}
-
-const ThemeContext = createContext<ThemeContextValue | null>(null); // 全局主题状态上下文。
+export type { Theme } from './theme-context';
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
     const [theme, setThemeState] = useState<Theme>(() => {
@@ -54,12 +46,4 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             {children}
         </ThemeContext>
     );
-}
-
-export function useTheme() {
-    const context = useContext(ThemeContext);
-    if (!context) {
-        throw new Error('useTheme must be used within ThemeProvider');
-    }
-    return context;
 }

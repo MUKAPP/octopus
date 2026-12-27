@@ -3,8 +3,8 @@ import {
     MorphingDialogClose,
     MorphingDialogTitle,
     MorphingDialogDescription,
-    useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { useCreateGroup } from '@/api/group';
 import { useTranslations } from 'use-intl';
 import { GroupEditor } from './Editor';

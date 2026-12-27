@@ -14,8 +14,8 @@ import {
     MorphingDialogContent,
     MorphingDialogOverlayLayer,
     MorphingDialogTrigger,
-    useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import {
     useAPIKeyList,
     useCreateAPIKey,

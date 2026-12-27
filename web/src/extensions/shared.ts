@@ -3,12 +3,14 @@ import * as ReactDOM from 'react-dom';
 import * as ReactDOMClient from 'react-dom/client';
 import * as JSXRuntime from 'react/jsx-runtime';
 import * as JSXDevRuntime from 'react/jsx-dev-runtime';
-import { useTheme } from '@/provider/theme';
+import { useTheme } from '@/provider/theme-context';
 import { useResolvedRoutes } from '@/route/config';
 import { useNavStore } from '@/components/modules/navbar';
 import * as Button from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import * as Input from '@/components/ui/input';
 import * as Badge from '@/components/ui/badge';
+import { badgeVariants } from '@/components/ui/badge-variants';
 import * as Label from '@/components/ui/label';
 import * as Switch from '@/components/ui/switch';
 import * as Select from '@/components/ui/select';
@@ -42,6 +44,7 @@ export const sharedExtensionModules = Object.freeze({
         Search, Settings, ShieldAlert, Trash2, X, XCircle, getModelIcon,
     }),
     components: Object.freeze({
+        buttonVariants, badgeVariants,
         ...Button, ...Input, ...Badge, ...Label, ...Switch, ...Select, ...Field,
         ...Table, ...Accordion, ...Popover, ...AlertDialog,
         ...Tooltip, ...Tabs,

@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, ChevronDown, Co
 import { useLocale, useTranslations } from 'use-intl';
 import { ApiError } from '@/api/client';
 import { type RelayLog, type ChannelAttempt, type RelayLogDebugHeader, useLogDebugBody } from '@/api/endpoints/log';
-import { useMorphingDialog } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { toast } from '@/components/common/Toast';
 import { copyText } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';

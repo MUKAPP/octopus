@@ -399,15 +399,18 @@ function TooltipOverlay() {
   const [rendered, setRendered] = React.useState<{
     data: TooltipData | null;
     open: boolean;
-  }>({ data: null, open: false });
+  }>({ data: currentTooltip, open: currentTooltip !== null });
+  const [previousTooltip, setPreviousTooltip] = React.useState(currentTooltip);
 
-  React.useEffect(() => {
+  // 仅在来源变化时调整保留的浮层，关闭时仍保留内容供退场动画使用。
+  if (previousTooltip !== currentTooltip) {
+    setPreviousTooltip(currentTooltip);
     if (currentTooltip) {
       setRendered({ data: currentTooltip, open: true });
     } else {
       setRendered((p) => (p.data ? { ...p, open: false } : p));
     }
-  }, [currentTooltip]);
+  }
 
   if (!rendered.data) return null;
 
@@ -638,8 +641,6 @@ export {
   TooltipContent,
   TooltipTrigger,
   TooltipArrow,
-  useGlobalTooltip,
-  useTooltip,
   type TooltipProviderProps,
   type TooltipProps,
   type TooltipContentProps,

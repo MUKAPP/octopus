@@ -1,5 +1,5 @@
 import { useTranslations } from 'use-intl';
-import { useTheme } from '@/provider/theme';
+import { useTheme } from '@/provider/theme-context';
 import { toast } from '@/components/common/Toast';
 import { useAPIKeyDashboardStats } from '@/api/apikey';
 import { useAuthStore } from '@/api/user';

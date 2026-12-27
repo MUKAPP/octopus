@@ -1,4 +1,4 @@
-import { useTheme } from '@/provider/theme';
+import { useTheme } from '@/provider/theme-context';
 import { useTranslations } from 'use-intl';
 import { Palette, Sun, Moon, Monitor, Languages } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';

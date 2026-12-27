@@ -21,8 +21,8 @@ import {
     MorphingDialogDescription,
     MorphingDialogTitle,
     MorphingDialogTrigger,
-    useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { useSharedMorph } from '@/hooks/use-shared-morph';
 
 interface EditDialogContentProps {
@@ -111,7 +111,6 @@ export function GroupCard({ group, modelChannels }: { group: Group; modelChannel
     );
 
     useEffect(() => {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         if (!isDragging.current) setMembers([...displayMembers]);
     }, [displayMembers]);
 

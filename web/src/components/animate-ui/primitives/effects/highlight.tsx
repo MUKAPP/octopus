@@ -169,8 +169,16 @@ function Highlight<T extends React.ElementType = 'div'>({
   ]);
 
   const [activeValue, setActiveValue] = React.useState<string | null>(
-    value ?? defaultValue ?? null,
+    value !== undefined ? value : defaultValue ?? null,
   );
+  const [previousValue, setPreviousValue] = React.useState(value);
+  const [previousDefaultValue, setPreviousDefaultValue] = React.useState(defaultValue);
+  if (previousValue !== value || previousDefaultValue !== defaultValue) {
+    setPreviousValue(value);
+    setPreviousDefaultValue(defaultValue);
+    if (value !== undefined) setActiveValue(value);
+    else if (defaultValue !== undefined) setActiveValue(defaultValue);
+  }
   const [boundsState, setBoundsState] = React.useState<Bounds | null>(null);
   const [activeClassNameState, setActiveClassNameState] =
     React.useState<string>('');
@@ -224,11 +232,6 @@ function Highlight<T extends React.ElementType = 'div'>({
   const clearBounds = React.useCallback(() => {
     setBoundsState((prev) => (prev === null ? prev : null));
   }, []);
-
-  React.useEffect(() => {
-    if (value !== undefined) setActiveValue(value);
-    else if (defaultValue !== undefined) setActiveValue(defaultValue);
-  }, [value, defaultValue]);
 
   const id = React.useId();
 
@@ -383,11 +386,13 @@ function HighlightItem<T extends React.ElementType>({
   transition,
   disabled = false,
   activeClassName,
-  exitDelay,
   asChild = false,
   forceUpdateBounds,
-  ...props
+  ...itemProps
 }: HighlightItemProps<T>) {
+  const { exitDelay, ...props } = itemProps;
+  // 兼容保留该选项，但退场延迟由 Highlight 容器处理，不能传给 DOM。
+  void exitDelay;
   const itemId = React.useId();
   const {
     activeValue,
@@ -403,7 +408,6 @@ function HighlightItem<T extends React.ElementType>({
     transition: contextTransition,
     id: contextId,
     disabled: contextDisabled,
-    exitDelay: contextExitDelay,
     forceUpdateBounds: contextForceUpdateBounds,
     setActiveClassName,
   } = useHighlight();
@@ -598,7 +602,6 @@ function HighlightItem<T extends React.ElementType>({
 export {
   Highlight,
   HighlightItem,
-  useHighlight,
   type HighlightProps,
   type HighlightItemProps,
 };

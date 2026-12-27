@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import Logo from '@/components/modules/logo';
 import { NavBar, useNavStore } from '@/components/modules/navbar';
-import { useSearchStore } from '@/components/modules/toolbar';
+import { useSearchStore } from '@/components/modules/toolbar/search-store';
 import { useResolvedRoutes } from '@/route/config';
 import { ExtensionBoundary } from '@/extensions';
 import { cn } from '@/lib/utils';

@@ -7,7 +7,7 @@ import {
     MorphingDialogContent,
 } from '@/components/ui/morphing-dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { buttonVariants } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { cn } from '@/lib/utils';
 import { useNavStore, type NavItem } from '@/components/modules/navbar';
 import { CreateDialogContent as ChannelCreateContent } from '@/components/modules/channel/Create';
@@ -366,6 +366,3 @@ export function Toolbar() {
         </motion.div>
     );
 }
-
-export { useSearchStore } from './search-store';
-export { useToolbarViewOptionsStore } from './view-options-store';

@@ -22,32 +22,9 @@ import { SPRING } from '@/lib/animations/fluid-transitions';
 import { XIcon } from 'lucide-react';
 import useClickOutside from '@/hooks/useClickOutside';
 import { hasOwnedFloatingLayer } from './floating-layer';
+import { MorphingDialogContext, useMorphingDialog } from './morphing-dialog-context';
 
-export type MorphingDialogContextType = {
-  isOpen: boolean;
-  setIsOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  uniqueId: string;
-  triggerRef: React.RefObject<HTMLDivElement | null>;
-  /**
-   * 是否渲染了 MorphingDialogDescription。
-   * 用于只在描述块真实存在时才输出 aria-describedby，避免指向不存在的 id。
-   */
-  hasDescription: boolean;
-  setHasDescription: React.Dispatch<React.SetStateAction<boolean>>;
-};
-
-const MorphingDialogContext =
-  React.createContext<MorphingDialogContextType | null>(null);
-
-function useMorphingDialog() {
-  const context = useContext(MorphingDialogContext);
-  if (!context) {
-    throw new Error(
-      'useMorphingDialog must be used within a MorphingDialogProvider'
-    );
-  }
-  return context;
-}
+export type { MorphingDialogContextType } from './morphing-dialog-context';
 
 export type MorphingDialogProviderProps = {
   children: React.ReactNode;
@@ -780,5 +757,4 @@ export {
   MorphingDialogSubtitle,
   MorphingDialogDescription,
   MorphingDialogImage,
-  useMorphingDialog,
 };

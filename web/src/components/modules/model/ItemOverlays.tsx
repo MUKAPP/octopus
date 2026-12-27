@@ -15,8 +15,8 @@ import {
     MorphingDialogClose,
     MorphingDialogDescription,
     MorphingDialogTitle,
-    useMorphingDialog,
 } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { toast } from '@/components/common/Toast';
 import { SPRING } from '@/lib/animations/fluid-transitions';
 import { PriceScheduleEditor } from './PriceScheduleEditor';
