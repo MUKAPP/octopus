@@ -59,6 +59,51 @@ export interface ExtensionBinding {
     revision: number;
     created_at: number;
     updated_at: number;
+    status?: 'active' | 'disabled' | 'invalid';
+    status_reason?: 'invalid_match' | 'missing_resource' | 'missing_extension' | 'extension_unavailable' | 'invalid_config';
+    valid?: boolean;
+}
+
+export interface ExtensionConfiguration {
+    version: number;
+    exported_at?: string;
+    extensions?: {
+        id: string;
+        version: string;
+        content_digest: string;
+        revision: number;
+        config: Record<string, unknown>;
+    }[];
+    bindings?: Omit<ExtensionBinding, 'created_at' | 'updated_at' | 'status' | 'status_reason' | 'valid'>[];
+}
+
+export interface ConfigurationImportResult {
+    applied_extensions?: string[];
+    skipped_extensions?: string[];
+    created_bindings?: number[];
+    updated_bindings?: number[];
+}
+
+export function useExportExtensionConfiguration() {
+    return useMutation({
+        mutationFn: () => apiRequest<ExtensionConfiguration>('/api/v1/extensions/configuration/export'),
+    });
+}
+
+export function useImportExtensionConfiguration() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (payload: ExtensionConfiguration) => apiRequest<ConfigurationImportResult>(
+            '/api/v1/extensions/configuration/import', { method: 'POST', body: payload },
+        ),
+        // 导入不触发已授权同页模块重载；管理员可另行点击刷新应用 UI 配置。
+        onSuccess: () => {
+            void queryClient.invalidateQueries({
+                queryKey: extensionQueryKeys.all,
+                predicate: (query) => query.queryKey[1] !== 'ui-manifest',
+            });
+        },
+    });
 }
 
 export interface ExtensionDetailResponse {

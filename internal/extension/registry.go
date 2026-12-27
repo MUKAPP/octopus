@@ -309,7 +309,7 @@ func (m *Manager) Reload(ctx context.Context) error {
 
 // buildSnapshot 先完整构造不可变快照，发布目标的错误阻止提交。
 // 其它已不可用扩展保持可见和必要绑定保护，不阻塞无关管理操作。
-func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID string) (*Snapshot, error) {
+func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID string, metadataOnly ...bool) (*Snapshot, error) {
 	var extRows []model.Extension
 	if err := db.WithContext(ctx).Find(&extRows).Error; err != nil {
 		return nil, fmt.Errorf("load extensions: %w", err)
@@ -363,7 +363,21 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 
 		if rec.Enabled && !m.disableExtensions {
 			if manifest.EffectiveRuntimeType() == "javascript" && manifest.Runtime.Entrypoint != "" {
-				compiled, compileErr := m.getOrCompileLocked(rec, &manifest)
+				var compiled *CompiledExtension
+				var compileErr error
+				if len(metadataOnly) > 0 && metadataOnly[0] {
+					// 配置导入只复用已加载代码，不扫描或求值包入口。
+					if current := m.Snapshot(); current != nil {
+						if previous := current.Extensions[rec.ID]; previous != nil && previous.Record.Version == rec.Version && previous.Record.ContentDigest == rec.ContentDigest {
+							compiled = previous.Compiled
+						}
+					}
+					if compiled == nil {
+						compileErr = errors.New("package not loaded; configuration import does not execute code")
+					}
+				} else {
+					compiled, compileErr = m.getOrCompileLocked(rec, &manifest)
+				}
 				if compileErr != nil {
 					if strict {
 						return nil, fmt.Errorf("extension %s@%s is not compatible: %w", rec.ID, rec.Version, compileErr)
@@ -460,11 +474,11 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 	return next, nil
 }
 
-func (m *Manager) publishSnapshotLocked(next *Snapshot) {
+func (m *Manager) publishSnapshotLocked(next *Snapshot, metadataOnly ...bool) {
 	next.Revision = m.revision.Add(1)
 	m.snapshot.Store(next)
 	m.pruneCompileCacheLocked(next)
-	m.syncDynamicTasksLocked(next)
+	m.syncDynamicTasksLocked(next, metadataOnly...)
 }
 
 // pruneCompileCacheLocked 释放当前快照之外的缓存引用；在途快照继续持有旧编译结果。
@@ -1015,10 +1029,9 @@ func validateBindingConfig(tx *gorm.DB, b *model.ExtensionBinding, expected *int
 		if expected != nil && *expected != 0 {
 			return ErrRevisionConflict
 		}
-		// 纯宿主配额无需安装扩展，但不能附带无法校验的插件配置。
-		if b.QuotaJSON != "" && b.ConfigOverrideJSON == "" {
-			return nil
-		}
+		// 缺包绑定仍须保留，恢复包后再按 Schema 校验；此时只校验 JSON 对象。
+		_, configErr := configObject(b.ConfigOverrideJSON)
+		return configErr
 	}
 	if err != nil {
 		return err
@@ -1060,47 +1073,78 @@ func (m *Manager) CreateBinding(ctx context.Context, b *model.ExtensionBinding, 
 	return b, nil
 }
 
-// UpdateBinding 更新绑定并递增修订号。
-func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *model.ExtensionBinding, expected int64) (*model.ExtensionBinding, error) {
+// BindingPatch 区分未提供字段与显式清空/false，供管理端部分编辑。
+type BindingPatch struct {
+	ExtensionID        *string `json:"extension_id"`
+	ScopeType          *string `json:"scope_type"`
+	ScopeID            *string `json:"scope_id"`
+	MatchJSON          *string `json:"match_json"`
+	Enabled            *bool   `json:"enabled"`
+	Required           *bool   `json:"required"`
+	Mode               *string `json:"mode"`
+	OnMismatch         *string `json:"on_mismatch"`
+	ConfigOverrideJSON *string `json:"config_override_json"`
+	QuotaJSON          *string `json:"quota_json"`
+}
+
+// UpdateBinding 在事务内合并补丁并核对绑定修订；失效绑定允许单独停用。
+func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *BindingPatch, expected int64) (*model.ExtensionBinding, error) {
+	if patch == nil {
+		return nil, errors.New("nil binding patch")
+	}
 	var existing model.ExtensionBinding
-	if err := m.db.WithContext(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
-		return nil, err
-	}
-	if existing.Revision != expected {
-		return nil, ErrRevisionConflict
-	}
-	if patch.ExtensionID != "" {
-		existing.ExtensionID = patch.ExtensionID
-	}
-	if patch.ScopeType != "" {
-		existing.ScopeType = patch.ScopeType
-	}
-	if patch.ScopeID != "" {
-		existing.ScopeID = patch.ScopeID
-	}
-	existing.MatchJSON = patch.MatchJSON
-	existing.Enabled = patch.Enabled
-	existing.Required = patch.Required
-	if patch.Mode != "" {
-		existing.Mode = patch.Mode
-	}
-	if patch.OnMismatch != "" {
-		existing.OnMismatch = patch.OnMismatch
-	}
-	existing.ConfigOverrideJSON = patch.ConfigOverrideJSON
-	existing.QuotaJSON = patch.QuotaJSON
-	if err := validateBindingRecord(&existing); err != nil {
-		return nil, err
-	}
-	existing.Revision++
-	existing.UpdatedAt = time.Now().Unix()
-	if err := m.writeAndPublish(ctx, existing.ExtensionID, func(tx *gorm.DB) error {
-		if err := validateBindingConfig(tx, &existing, nil); err != nil {
+	err := m.writeAndPublish(ctx, "", func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).Where("id = ?", id).Take(&existing).Error; err != nil {
 			return err
 		}
-		return checkedWrite(tx.Model(&model.ExtensionBinding{}).Where("id = ? AND revision = ?", id, expected).
-			Select("*").Omit("id").Updates(&existing))
-	}); err != nil {
+		if expected <= 0 || existing.Revision != expected {
+			return ErrRevisionConflict
+		}
+		before := existing
+		if patch.ExtensionID != nil {
+			existing.ExtensionID = *patch.ExtensionID
+		}
+		if patch.ScopeType != nil {
+			existing.ScopeType = *patch.ScopeType
+		}
+		if patch.ScopeID != nil {
+			existing.ScopeID = *patch.ScopeID
+		}
+		if patch.MatchJSON != nil {
+			existing.MatchJSON = *patch.MatchJSON
+		}
+		if patch.Enabled != nil {
+			existing.Enabled = *patch.Enabled
+		}
+		if patch.Required != nil {
+			existing.Required = *patch.Required
+		}
+		if patch.Mode != nil {
+			existing.Mode = *patch.Mode
+		}
+		if patch.OnMismatch != nil {
+			existing.OnMismatch = *patch.OnMismatch
+		}
+		if patch.ConfigOverrideJSON != nil {
+			existing.ConfigOverrideJSON = *patch.ConfigOverrideJSON
+		}
+		if patch.QuotaJSON != nil {
+			existing.QuotaJSON = *patch.QuotaJSON
+		}
+		before.Enabled = existing.Enabled
+		if existing.Enabled || before != existing {
+			if err := validateBindingRecord(&existing); err != nil {
+				return err
+			}
+			if err := validateBindingConfig(tx, &existing, nil); err != nil {
+				return err
+			}
+		}
+		existing.Revision++
+		existing.UpdatedAt = time.Now().Unix()
+		return checkedWrite(tx.Model(&model.ExtensionBinding{}).Where("id = ? AND revision = ?", id, expected).Select("*").Omit("id").Updates(&existing))
+	})
+	if err != nil {
 		return nil, err
 	}
 	return &existing, nil
@@ -1121,6 +1165,9 @@ func (m *Manager) ListBindings(ctx context.Context, extID string) ([]model.Exten
 	}
 	var rows []model.ExtensionBinding
 	if err := q.Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if err := m.annotateBindings(ctx, rows); err != nil {
 		return nil, err
 	}
 	return rows, nil

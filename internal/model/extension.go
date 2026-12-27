@@ -76,6 +76,10 @@ type ExtensionBinding struct {
 	Revision           int64  `json:"revision" gorm:"default:1;not null"`
 	CreatedAt          int64  `json:"created_at"`
 	UpdatedAt          int64  `json:"updated_at"`
+	// Status fields are computed by the management API and are never persisted.
+	Status       string `json:"status,omitempty" gorm:"-"`
+	StatusReason string `json:"status_reason,omitempty" gorm:"-"`
+	Valid        bool   `json:"valid" gorm:"-"`
 }
 
 func (ExtensionBinding) TableName() string { return "extension_bindings" }

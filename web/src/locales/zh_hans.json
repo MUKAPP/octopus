@@ -1192,6 +1192,19 @@
     },
     "extensions": {
         "title": "扩展中心",
+        "revisionConflict": "数据已变化，本次写入已拒绝。请刷新后重新打开记录（或重新导出配置），再应用修改。",
+        "configuration": {
+            "title": "配置导入 / 导出",
+            "export": "导出 JSON",
+            "import": "确认导入",
+            "hint": "导入仅更新配置和绑定，不安装包、启用扩展、授予权限、加载脚本或触发启动任务。缺包会提示，必要绑定仍保持阻断。已有记录须匹配修订号及包版本、摘要。",
+            "json": "配置 JSON",
+            "file": "读取 JSON 文件",
+            "invalidJson": "配置必须是有效的 JSON 对象。",
+            "imported": "配置已导入",
+            "result": "已更新 {extensions} 个扩展，创建 {created} 条、更新 {updated} 条绑定。",
+            "skipped": "缺失扩展（配置已跳过）：{ids}"
+        },
         "subtitle": "管理服务端钩子、渠道绑定、界面授权、离线回放、审计与配额状态。",
         "refresh": "刷新",
         "inspectorToggle": "界面检查器",
@@ -1276,6 +1289,21 @@
             }
         },
         "bindings": {
+            "editTitle": "编辑绑定",
+            "edit": "编辑",
+            "save": "保存绑定",
+            "cancel": "取消",
+            "disable": "停用",
+            "invalidOnly": "仅显示失效绑定",
+            "status": "状态",
+            "actions": "操作",
+            "reasons": {
+                "invalid_match": "匹配条件无效",
+                "missing_resource": "关联资源已删除",
+                "missing_extension": "扩展缺失",
+                "extension_unavailable": "扩展不可用",
+                "invalid_config": "配置无效"
+            },
             "createTitle": "新建绑定",
             "empty": "暂无绑定记录。",
             "extensionId": "扩展 ID",
@@ -1291,6 +1319,7 @@
             "delete": "删除",
             "toast": {
                 "created": "绑定已创建",
+                "updated": "绑定已更新",
                 "deleted": "绑定已删除"
             }
         },

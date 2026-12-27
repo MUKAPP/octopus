@@ -13,7 +13,7 @@ import (
 )
 
 // writeAndPublish 串行准备管理写入；提交前完成候选快照，提交后没有可取消的重载窗口。
-func (m *Manager) writeAndPublish(ctx context.Context, strictID string, apply func(*gorm.DB) error) error {
+func (m *Manager) writeAndPublish(ctx context.Context, strictID string, apply func(*gorm.DB) error, metadataOnly ...bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var next *Snapshot
@@ -22,14 +22,14 @@ func (m *Manager) writeAndPublish(ctx context.Context, strictID string, apply fu
 			return err
 		}
 		var err error
-		next, err = m.buildSnapshot(ctx, tx, strictID)
+		next, err = m.buildSnapshot(ctx, tx, strictID, metadataOnly...)
 		return err
 	})
 	if err != nil {
 		m.pruneCompileCacheLocked(m.Snapshot())
 		return err
 	}
-	m.publishSnapshotLocked(next)
+	m.publishSnapshotLocked(next, metadataOnly...)
 	return nil
 }
 

@@ -1192,6 +1192,19 @@
     },
     "extensions": {
         "title": "擴充中心",
+        "revisionConflict": "資料已變更，本次寫入已拒絕。請重新整理後開啟記錄（或重新匯出設定），再套用修改。",
+        "configuration": {
+            "title": "設定匯入 / 匯出",
+            "export": "匯出 JSON",
+            "import": "確認匯入",
+            "hint": "匯入僅更新設定與繫結，不安裝套件、啟用擴充、授予權限、載入指令碼或觸發啟動工作。缺少套件會提示，必要繫結仍保持阻擋。既有記錄須符合修訂號及套件版本、摘要。",
+            "json": "設定 JSON",
+            "file": "讀取 JSON 檔案",
+            "invalidJson": "設定必須是有效的 JSON 物件。",
+            "imported": "設定已匯入",
+            "result": "已更新 {extensions} 個擴充，建立 {created} 條、更新 {updated} 條繫結。",
+            "skipped": "缺少擴充（設定已略過）：{ids}"
+        },
         "subtitle": "管理伺服器端鉤子、供應源繫結、介面授權、離線回放、稽核與配額狀態。",
         "refresh": "重新整理",
         "inspectorToggle": "介面檢查器",
@@ -1276,6 +1289,21 @@
             }
         },
         "bindings": {
+            "editTitle": "編輯繫結",
+            "edit": "編輯",
+            "save": "儲存繫結",
+            "cancel": "取消",
+            "disable": "停用",
+            "invalidOnly": "僅顯示失效繫結",
+            "status": "狀態",
+            "actions": "操作",
+            "reasons": {
+                "invalid_match": "比對條件無效",
+                "missing_resource": "關聯資源已刪除",
+                "missing_extension": "擴充缺失",
+                "extension_unavailable": "擴充不可用",
+                "invalid_config": "設定無效"
+            },
             "createTitle": "新增繫結",
             "empty": "尚無繫結記錄。",
             "extensionId": "擴充 ID",
@@ -1291,6 +1319,7 @@
             "delete": "刪除",
             "toast": {
                 "created": "繫結已建立",
+                "updated": "繫結已更新",
                 "deleted": "繫結已刪除"
             }
         },

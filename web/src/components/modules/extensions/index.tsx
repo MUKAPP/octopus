@@ -8,6 +8,7 @@ import {
     Download,
     History,
     Play,
+    Pencil,
     Puzzle,
     RefreshCw,
     RotateCcw,
@@ -16,11 +17,14 @@ import {
     Trash2,
 } from 'lucide-react';
 import { ChannelType } from '@/api/channel';
+import { ApiError } from '@/api/client';
 import {
     DANGEROUS_PERMISSIONS,
     extensionQueryKeys,
     type DryRunResult,
     type ExtensionBinding,
+    type ExtensionConfiguration,
+    type ConfigurationImportResult,
     type ExtensionListItem,
     type ScannedPackage,
     useApproveUIGrant,
@@ -35,12 +39,15 @@ import {
     useExtensionProviders,
     useExtensionQuotas,
     useExtensionUIGrants,
+    useExportExtensionConfiguration,
+    useImportExtensionConfiguration,
     useInstallExtension,
     useRevokeUIGrant,
     useRollbackExtension,
     useScanExtensions,
     useUninstallExtension,
     useUpdateExtensionConfig,
+    useUpdateExtensionBinding,
 } from '@/api/extensions';
 import { PageContent } from '@/components/common/PageContent';
 import { toast } from '@/components/common/Toast';
@@ -78,6 +85,73 @@ import {
 } from '@/extensions';
 import { invalidConfigField } from '@/extensions/declarative-config';
 
+function useManagementError() {
+    const t = useTranslations('extensions');
+    return (error: Error) => toast.error(error instanceof ApiError && error.status === 409
+        ? t('revisionConflict') : error.message);
+}
+
+function ConfigurationPanel() {
+    const t = useTranslations('extensions');
+    const reportError = useManagementError();
+    const exportConfig = useExportExtensionConfiguration();
+    const importConfig = useImportExtensionConfiguration();
+    const [text, setText] = useState('');
+    const [result, setResult] = useState<ConfigurationImportResult | null>(null);
+    const handleImport = () => {
+        let payload: ExtensionConfiguration;
+        try {
+            const parsed: unknown = JSON.parse(text);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+            payload = parsed as ExtensionConfiguration;
+        } catch { toast.error(t('configuration.invalidJson')); return; }
+        setResult(null);
+        importConfig.mutate(payload, {
+            onSuccess: (value) => { setResult(value); toast.success(t('configuration.imported')); },
+            onError: reportError,
+        });
+    };
+    return <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{t('configuration.title')}</h3>
+            <Button variant="outline" size="sm" className="h-9 rounded-xl" disabled={exportConfig.isPending}
+                onClick={() => exportConfig.mutate(undefined, {
+                    onSuccess: (value) => {
+                        const json = JSON.stringify(value, null, 2);
+                        setText(json); setResult(null);
+                        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+                        const link = document.createElement('a');
+                        link.href = url; link.download = 'extension-configuration.json'; link.click();
+                        URL.revokeObjectURL(url);
+                    }, onError: reportError,
+                })}><Download className="size-3.5" />{t('configuration.export')}</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">{t('configuration.hint')}</p>
+        <Label htmlFor="extension-configuration-json" className="text-xs">{t('configuration.json')}</Label>
+        <textarea id="extension-configuration-json" value={text} onChange={(e) => { setText(e.target.value); setResult(null); }}
+            className="min-h-32 w-full rounded-xl border border-input bg-transparent p-3 font-mono text-xs" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <Input type="file" accept=".json,application/json" aria-label={t('configuration.file')} className="max-w-xs text-xs"
+                onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                        try { setText(await file.text()); setResult(null); }
+                        catch { toast.error(t('configuration.invalidJson')); }
+                    }
+                    e.target.value = '';
+                }} />
+            <Button size="sm" className="h-9 rounded-xl" disabled={!text.trim() || importConfig.isPending}
+                onClick={handleImport}>{t('configuration.import')}</Button>
+        </div>
+        {result && <div role="status" className="space-y-1 text-xs">
+            <p>{t('configuration.result', { extensions: result.applied_extensions?.length ?? 0,
+                created: result.created_bindings?.length ?? 0, updated: result.updated_bindings?.length ?? 0 })}</p>
+            {!!result.skipped_extensions?.length && <p className="text-amber-600 dark:text-amber-400">
+                {t('configuration.skipped', { ids: result.skipped_extensions.join(', ') })}</p>}
+        </div>}
+    </section>;
+}
+
 function parseJSONObject(raw?: string): Record<string, unknown> {
     if (!raw) return {};
     try {
@@ -108,6 +182,7 @@ function formatTimestamp(ts: number): string {
 
 function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const t = useTranslations('extensions');
+    const reportError = useManagementError();
     const ext = item.extension;
     const manifest = parseJSONObject(ext.manifest_json);
     const configSchema = (manifest.configSchema ?? undefined) as Record<string, unknown> | undefined;
@@ -169,7 +244,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                     setConfigObj(parsed);
                     toast.success(t('installed.toast.configSaved'));
                 },
-                onError: (err) => toast.error(err.message),
+                onError: reportError,
             },
         );
     };
@@ -190,7 +265,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
             },
             {
                 onSuccess: () => toast.success(t('installed.toast.uiGranted')),
-                onError: (err) => toast.error(err.message),
+                onError: reportError,
             },
         );
     };
@@ -200,7 +275,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
             { id: ext.id, surface, expected_revision: ext.revision },
             {
                 onSuccess: () => toast.success(t('installed.toast.uiRevoked')),
-                onError: (err) => toast.error(err.message),
+                onError: reportError,
             },
         );
     };
@@ -211,7 +286,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
             { id: ext.id, version: rollbackVersion, expected_revision: ext.revision },
             {
                 onSuccess: () => toast.success(t('installed.toast.rolledBack')),
-                onError: (err) => toast.error(err.message),
+                onError: reportError,
             },
         );
     };
@@ -223,7 +298,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
         }
         uninstallMutation.mutate({ id: ext.id, expected_revision: ext.revision }, {
             onSuccess: () => toast.success(t('installed.toast.uninstalled')),
-            onError: (err) => toast.error(err.message),
+            onError: reportError,
         });
     };
 
@@ -279,7 +354,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                                                     ? t('installed.toast.enabled')
                                                     : t('installed.toast.disabled'),
                                             ),
-                                        onError: (err) => toast.error(err.message),
+                                        onError: reportError,
                                     },
                                 );
                             }}
@@ -464,6 +539,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
 
 function DiscoveredPackageCard({ pkg, revision }: { pkg: ScannedPackage; revision: number }) {
     const t = useTranslations('extensions');
+    const reportError = useManagementError();
     const installMutation = useInstallExtension();
     const manifestPerms = pkg.manifest.permissions ?? [];
     const [selectedPerms, setSelectedPerms] = useState<string[]>(manifestPerms);
@@ -488,7 +564,7 @@ function DiscoveredPackageCard({ pkg, revision }: { pkg: ScannedPackage; revisio
             },
             {
                 onSuccess: () => toast.success(t('discover.toast.installed')),
-                onError: (err) => toast.error(err.message),
+                onError: reportError,
             },
         );
     };
@@ -577,7 +653,12 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const t = useTranslations('extensions');
     const bindingsQuery = useExtensionBindings();
     const createBinding = useCreateExtensionBinding();
+    const updateBinding = useUpdateExtensionBinding();
     const deleteBinding = useDeleteExtensionBinding();
+    const reportError = useManagementError();
+    const [editing, setEditing] = useState<ExtensionBinding | null>(null);
+    const [enabled, setEnabled] = useState(true);
+    const [invalidOnly, setInvalidOnly] = useState(false);
 
     const [extensionId, setExtensionId] = useState(extensions[0]?.extension.id ?? '');
     const [scopeType, setScopeType] = useState<ExtensionBinding['scope_type']>('channel');
@@ -588,6 +669,17 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const [matchJson, setMatchJson] = useState('');
     const [quotaJson, setQuotaJson] = useState('');
     const [configOverrideJson, setConfigOverrideJson] = useState('');
+
+    const resetForm = () => {
+        setEditing(null); setEnabled(true); setExtensionId(extensions[0]?.extension.id ?? '');
+        setScopeType('channel'); setScopeId(''); setMode('enforce'); setOnMismatch('skip_candidate');
+        setRequired(false); setMatchJson(''); setQuotaJson(''); setConfigOverrideJson('');
+    };
+    const edit = (b: ExtensionBinding) => {
+        setEditing(b); setEnabled(b.enabled); setExtensionId(b.extension_id); setScopeType(b.scope_type);
+        setScopeId(b.scope_id); setMode(b.mode); setOnMismatch(b.on_mismatch); setRequired(b.required);
+        setMatchJson(b.match_json ?? ''); setQuotaJson(b.quota_json ?? ''); setConfigOverrideJson(b.config_override_json ?? '');
+    };
 
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
@@ -614,39 +706,35 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                 return;
             }
         }
-        createBinding.mutate(
-            {
+        const payload = {
                 extension_id: extensionId.trim(),
-                expected_revision: ext?.revision ?? 0,
                 scope_type: scopeType,
                 scope_id: scopeId.trim(),
                 mode,
                 on_mismatch: onMismatch,
                 required,
-                enabled: true,
-                match_json: matchJson.trim() || undefined,
-                quota_json: quotaJson.trim() || undefined,
-                config_override_json: configOverrideJson.trim() || undefined,
-            },
-            {
+                enabled,
+                match_json: matchJson.trim(),
+                quota_json: quotaJson.trim(),
+                config_override_json: configOverrideJson.trim(),
+            };
+        const options = {
                 onSuccess: () => {
-                    toast.success(t('bindings.toast.created'));
-                    setScopeId('');
-                    setMatchJson('');
-                    setQuotaJson('');
-                    setConfigOverrideJson('');
+                    toast.success(t(editing ? 'bindings.toast.updated' : 'bindings.toast.created'));
+                    resetForm();
                 },
-                onError: (err) => toast.error(err.message),
-            },
-        );
+                onError: reportError,
+            };
+        if (editing) updateBinding.mutate({ id: editing.id, payload: { ...payload, expected_revision: editing.revision } }, options);
+        else createBinding.mutate({ ...payload, expected_revision: ext?.revision ?? 0 }, options);
     };
 
-    const bindings = bindingsQuery.data ?? [];
+    const bindings = (bindingsQuery.data ?? []).filter((b) => !invalidOnly || b.valid === false);
 
     return (
         <div className="space-y-4">
             <form onSubmit={handleCreate} className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
-                <h3 className="text-sm font-semibold">{t('bindings.createTitle')}</h3>
+                <h3 className="text-sm font-semibold">{t(editing ? 'bindings.editTitle' : 'bindings.createTitle')}</h3>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="space-y-1">
                         <Label className="text-xs">{t('bindings.extensionId')}</Label>
@@ -711,6 +799,10 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                             <Label htmlFor="binding-required" className="text-xs">{t('bindings.required')}</Label>
                         </div>
                     </div>
+                    <div className="flex items-center gap-2">
+                        <Switch id="binding-enabled" checked={enabled} onCheckedChange={setEnabled} />
+                        <Label htmlFor="binding-enabled" className="text-xs">{t('status.enabled')}</Label>
+                    </div>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="space-y-1">
@@ -741,14 +833,19 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                         />
                     </div>
                 </div>
-                <div className="flex justify-end">
-                    <Button type="submit" size="sm" className="h-9 rounded-xl text-xs" disabled={createBinding.isPending}>
-                        {t('bindings.create')}
+                <div className="flex justify-end gap-2">
+                    {editing && <Button type="button" size="sm" variant="outline" className="h-9 rounded-xl" onClick={resetForm}>{t('bindings.cancel')}</Button>}
+                    <Button type="submit" size="sm" className="h-9 rounded-xl text-xs" disabled={createBinding.isPending || updateBinding.isPending}>
+                        {t(editing ? 'bindings.save' : 'bindings.create')}
                     </Button>
                 </div>
             </form>
 
             <section className="rounded-3xl border border-border bg-card p-4">
+                <div className="mb-3 flex items-center gap-2">
+                    <Switch id="binding-invalid-only" checked={invalidOnly} onCheckedChange={setInvalidOnly} />
+                    <Label htmlFor="binding-invalid-only" className="text-xs">{t('bindings.invalidOnly')}</Label>
+                </div>
                 {bindings.length === 0 ? (
                     <p className="py-8 text-center text-xs text-muted-foreground">{t('bindings.empty')}</p>
                 ) : (
@@ -760,7 +857,8 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                 <TableHead>{t('bindings.scopeType')}</TableHead>
                                 <TableHead>{t('bindings.mode')}</TableHead>
                                 <TableHead>{t('bindings.onMismatch')}</TableHead>
-                                <TableHead className="text-right">{t('bindings.delete')}</TableHead>
+                                <TableHead>{t('bindings.status')}</TableHead>
+                                <TableHead className="text-right">{t('bindings.actions')}</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -777,16 +875,30 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                         {b.required && <Badge variant="secondary" className="ml-1 text-[10px]">required</Badge>}
                                     </TableCell>
                                     <TableCell className="font-mono text-xs">{b.on_mismatch}</TableCell>
+                                    <TableCell className="text-xs">
+                                        <Badge variant={b.valid === false ? 'destructive' : 'outline'} className="text-[10px]">
+                                            {b.status_reason ? t(`bindings.reasons.${b.status_reason}`) : t(b.enabled ? 'status.enabled' : 'status.disabled')}
+                                        </Badge>
+                                    </TableCell>
                                     <TableCell className="text-right">
+                                        <Button type="button" variant="ghost" size="sm" className="h-7 rounded-lg" aria-label={t('bindings.edit')} onClick={() => edit(b)}>
+                                            <Pencil className="size-3.5" />
+                                        </Button>
+                                        {b.enabled && b.valid === false && <Button type="button" variant="ghost" size="sm" className="h-7 rounded-lg text-xs"
+                                            disabled={updateBinding.isPending} onClick={() => updateBinding.mutate({ id: b.id, payload: { enabled: false, expected_revision: b.revision } }, {
+                                                onSuccess: () => { if (editing?.id === b.id) resetForm(); toast.success(t('bindings.toast.updated')); }, onError: reportError,
+                                            })}>{t('bindings.disable')}</Button>}
                                         <Button
                                             type="button"
                                             size="sm"
                                             variant="ghost"
                                             className="h-7 rounded-lg text-destructive hover:text-destructive"
+                                            aria-label={t('bindings.delete')}
+                                            disabled={deleteBinding.isPending}
                                             onClick={() =>
                                                 deleteBinding.mutate({ id: b.id, expected_revision: b.revision }, {
-                                                    onSuccess: () => toast.success(t('bindings.toast.deleted')),
-                                                    onError: (err) => toast.error(err.message),
+                                                    onSuccess: () => { if (editing?.id === b.id) resetForm(); toast.success(t('bindings.toast.deleted')); },
+                                                    onError: reportError,
                                                 })
                                             }
                                         >
@@ -812,6 +924,7 @@ const DRY_RUN_PROTOCOLS = [
 
 function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const t = useTranslations('extensions');
+    const reportError = useManagementError();
     const dryRunMutation = useDryRunExtension();
 
     const [extensionId, setExtensionId] = useState(extensions[0]?.extension.id ?? '');
@@ -857,7 +970,7 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
             },
             {
                 onSuccess: (data) => setResult(data),
-                onError: (err) => toast.error(err.message),
+                onError: reportError,
             },
         );
     };
@@ -1056,6 +1169,7 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
 
 export function Extensions() {
     const t = useTranslations('extensions');
+    const reportError = useManagementError();
     const queryClient = useQueryClient();
 
     const listQuery = useExtensionList();
@@ -1188,7 +1302,7 @@ export function Extensions() {
                                 disabled={scanMutation.isPending}
                                 onClick={() =>
                                     scanMutation.mutate(undefined, {
-                                        onError: (err) => toast.error(err.message),
+                                        onError: reportError,
                                     })
                                 }
                             >
@@ -1219,7 +1333,8 @@ export function Extensions() {
                         )}
                     </TabsContent>
 
-                    <TabsContent value="bindings">
+                    <TabsContent value="bindings" className="space-y-4">
+                        <ConfigurationPanel />
                         <BindingsPanel extensions={items} />
                     </TabsContent>
 

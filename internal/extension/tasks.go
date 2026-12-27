@@ -30,7 +30,7 @@ func (m *Manager) SetTaskScheduler(s TaskScheduler) {
 	m.syncDynamicTasksLocked(m.snapshot.Load())
 }
 
-func (m *Manager) syncDynamicTasksLocked(snap *Snapshot) {
+func (m *Manager) syncDynamicTasksLocked(snap *Snapshot, metadataOnly ...bool) {
 	if m.scheduler == nil {
 		return
 	}
@@ -55,7 +55,8 @@ func (m *Manager) syncDynamicTasksLocked(snap *Snapshot) {
 				}
 				extID := ae.Record.ID
 				taskName := t.Name
-				m.scheduler.Upsert(key, time.Duration(t.IntervalSeconds)*time.Second, t.RunOnStart, func() {
+				runOnStart := t.RunOnStart && !(len(metadataOnly) > 0 && metadataOnly[0])
+				m.scheduler.Upsert(key, time.Duration(t.IntervalSeconds)*time.Second, runOnStart, func() {
 					m.RunTaskTick(context.Background(), extID, taskName)
 				})
 				m.scheduledTasks[key] = fp

@@ -1192,6 +1192,19 @@
     },
     "extensions": {
         "title": "Extensions",
+        "revisionConflict": "Data changed and this write was rejected. Refresh, reload the record (or re-export configuration), then reapply your changes.",
+        "configuration": {
+            "title": "Configuration import / export",
+            "export": "Export JSON",
+            "import": "Confirm import",
+            "hint": "Imports update configuration and bindings only. They do not install packages, enable extensions, grant permissions, load scripts or run startup tasks. Missing packages are reported; required bindings remain blocking. Existing records require matching revisions and package versions/digests.",
+            "json": "Configuration JSON",
+            "file": "Read a JSON file",
+            "invalidJson": "Configuration must be a valid JSON object.",
+            "imported": "Configuration imported",
+            "result": "Updated {extensions} extensions; created {created} and updated {updated} bindings.",
+            "skipped": "Missing extensions (configuration skipped): {ids}"
+        },
         "subtitle": "Manage server hooks, channel bindings, UI grants, dry-runs, audits and quotas.",
         "refresh": "Refresh",
         "inspectorToggle": "UI Inspector",
@@ -1276,6 +1289,21 @@
             }
         },
         "bindings": {
+            "editTitle": "Edit binding",
+            "edit": "Edit",
+            "save": "Save binding",
+            "cancel": "Cancel",
+            "disable": "Disable",
+            "invalidOnly": "Show invalid bindings only",
+            "status": "Status",
+            "actions": "Actions",
+            "reasons": {
+                "invalid_match": "Invalid match",
+                "missing_resource": "Resource deleted",
+                "missing_extension": "Extension missing",
+                "extension_unavailable": "Extension unavailable",
+                "invalid_config": "Invalid configuration"
+            },
             "createTitle": "Create Binding",
             "empty": "No bindings configured.",
             "extensionId": "Extension ID",
@@ -1291,6 +1319,7 @@
             "delete": "Delete",
             "toast": {
                 "created": "Binding created",
+                "updated": "Binding updated",
                 "deleted": "Binding deleted"
             }
         },

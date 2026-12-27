@@ -23,6 +23,7 @@ func init() {
 		AddRoute(router.NewRoute("", http.MethodGet).Handle(listExtensions)).
 		AddRoute(router.NewRoute("/scan", http.MethodPost).Handle(scanExtensions)).
 		AddRoute(router.NewRoute("/bindings", http.MethodGet).Handle(listExtensionBindings)).
+		AddRoute(router.NewRoute("/configuration/export", http.MethodGet).Handle(exportExtensionConfiguration)).
 		AddRoute(router.NewRoute("/audits", http.MethodGet).Handle(listExtensionAudits)).
 		AddRoute(router.NewRoute("/quota", http.MethodGet).Handle(listExtensionQuotas)).
 		AddRoute(router.NewRoute("/providers", http.MethodGet).Handle(listExtensionProviders)).
@@ -38,6 +39,7 @@ func init() {
 		Use(middleware.RequireJSON()).
 		AddRoute(router.NewRoute("/install", http.MethodPost).Handle(installExtension)).
 		AddRoute(router.NewRoute("/dry-run", http.MethodPost).Handle(dryRunExtension)).
+		AddRoute(router.NewRoute("/configuration/import", http.MethodPost).Handle(importExtensionConfiguration)).
 		AddRoute(router.NewRoute("/:id/enable", http.MethodPost).Handle(enableExtension)).
 		AddRoute(router.NewRoute("/:id/config", http.MethodPut).Handle(updateExtensionConfig)).
 		AddRoute(router.NewRoute("/:id/permissions", http.MethodPost).Handle(updateExtensionPermissions)).
@@ -297,13 +299,13 @@ func updateExtensionBinding(c *gin.Context) {
 	}
 	var req struct {
 		ExpectedRevision int64 `json:"expected_revision" binding:"gt=0"`
-		model.ExtensionBinding
+		extension.BindingPatch
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
 	}
-	updated, err := mgr.UpdateBinding(c.Request.Context(), id, &req.ExtensionBinding, req.ExpectedRevision)
+	updated, err := mgr.UpdateBinding(c.Request.Context(), id, &req.BindingPatch, req.ExpectedRevision)
 	if err != nil {
 		extensionWriteError(c, err)
 		return
@@ -330,6 +332,37 @@ func deleteExtensionBinding(c *gin.Context) {
 		return
 	}
 	resp.Success(c, nil)
+}
+
+func exportExtensionConfiguration(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	out, err := mgr.ExportConfiguration(c.Request.Context())
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, out)
+}
+
+func importExtensionConfiguration(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req extension.ConfigurationExport
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	out, err := mgr.ImportConfiguration(c.Request.Context(), req)
+	if err != nil {
+		extensionWriteError(c, err)
+		return
+	}
+	resp.Success(c, out)
 }
 
 func listExtensionAudits(c *gin.Context) {
