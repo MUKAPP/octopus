@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useTranslations } from 'use-intl';
 import Logo from '@/components/modules/logo';
 import { NavBar, useNavStore } from '@/components/modules/navbar';
 import { useSearchStore } from '@/components/modules/toolbar';
@@ -24,15 +23,12 @@ export function BuiltinHeader({ actions }: { actions?: ReactNode }) {
     const resolvedRoutes = useResolvedRoutes();
     const expandedPage = useSearchStore((s) => s.expandedPage);
     const isMobileSearchExpanded = expandedPage === activeItem;
-    const t = useTranslations('navbar');
     const shouldReduceMotion = useReducedMotion() ?? false;
     const routeTitleVariants = shouldReduceMotion
         ? REDUCED_MOTION_ROUTE_TITLE_VARIANTS
         : ROUTE_TITLE_VARIANTS;
     const activeRouteMeta = resolvedRoutes.find((r) => r.id === activeItem);
-    const activeTitle = activeRouteMeta?.isExtension
-        ? activeRouteMeta.label
-        : (t.has(activeItem) ? t(activeItem) : (activeRouteMeta?.label ?? activeItem));
+    const activeTitle = activeRouteMeta?.label ?? activeItem;
 
     return (
         <header

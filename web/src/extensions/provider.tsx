@@ -107,10 +107,14 @@ function ContextMenuPortal() {
 export function ExtensionHostProvider({
     enabled,
     children,
+    loading = null,
+    onPageModuleImported,
     onReady,
 }: {
     enabled: boolean;
     children: ReactNode;
+    loading?: ReactNode;
+    onPageModuleImported?: () => void;
     onReady?: () => void;
 }) {
     const queryClient = useQueryClient();
@@ -189,6 +193,7 @@ export function ExtensionHostProvider({
                     try {
                         releaseHost ??= ensureGlobalExtensionHost(queryClient);
                         importedModule.current = true;
+                        onPageModuleImported?.();
                         const mod = (await import(/* @vite-ignore */ resolveAppURL(item.client_entry_url))) as {
                             setup?: (ctx: ReturnType<typeof createExtensionSDKContext>) => void | (() => void) | Promise<void | (() => void)>;
                         };
@@ -230,21 +235,20 @@ export function ExtensionHostProvider({
             for (const item of trusted ?? []) extensionRegistry.disposePlugin(item.id);
             if (!releaseHost) return;
             releaseHost();
-            // 同页模块不能真正卸载。等退出请求清除认证 Cookie 后再重载，避免中断注销。
+            // 同页模块不能真正卸载。等注销请求结束再重载；失败时也通过新文档重新认证。
             const { isAuthenticated, isAPIKeyAuth, logoutRequest } = useAuthStore.getState();
             if (isAPIKeyAuth) {
                 window.location.reload();
             } else if (!isAuthenticated) {
-                void logoutRequest?.then((success) => {
-                    if (success) window.location.reload();
-                });
+                if (logoutRequest) void logoutRequest.then(() => window.location.reload());
+                else window.location.reload();
             }
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [enabled, safeMode, trusted, isFetchedAfterMount]);
+    }, [enabled, safeMode, trusted, isFetchedAfterMount, onPageModuleImported]);
 
     if (!ready && enabled && !safeMode) {
-        return null;
+        return loading;
     }
 
     return (

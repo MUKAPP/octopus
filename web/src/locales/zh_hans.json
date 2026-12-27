@@ -246,6 +246,7 @@
     },
     "navbar": {
         "ariaLabel": "主导航",
+        "more": "更多",
         "home": "主页",
         "analytics": "数据分析",
         "channel": "渠道",

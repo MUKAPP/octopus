@@ -1,7 +1,7 @@
 
-import { lazy, useState, useEffect, useRef, type ComponentType } from 'react';
+import { lazy, useState, useEffect, useCallback, type ComponentType } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from "motion/react"
-import { useAuth } from '@/api/user';
+import { useAuth, useAuthStore } from '@/api/user';
 import { LoginForm } from '@/components/modules/login';
 import { APIKeyDashboard } from '@/components/modules/apikey-dashboard';
 import { ChannelForm } from '@/components/modules/channel/Form';
@@ -10,7 +10,7 @@ import { useNavStore } from '@/components/modules/navbar';
 import Logo from '@/components/modules/logo';
 import { Toolbar } from '@/components/modules/toolbar';
 import { AppShell, BuiltinHeader, BuiltinNavBar, BuiltinToolbar } from '@/components/app-shell';
-import { ExtensionBoundary, ExtensionHostProvider, ExtensionSlot, extensionRegistry, type TargetMetadata } from '@/extensions';
+import { ExtensionBoundary, ExtensionHostProvider, ExtensionSlot, extensionRegistry, useExtensionRevision, type TargetMetadata } from '@/extensions';
 import { CONTENT_MAP, ROUTES, useResolvedRoutes } from '@/route/config';
 import {
     DURATION,
@@ -18,7 +18,6 @@ import {
     REDUCED_MOTION_TRANSITION,
 } from '@/lib/animations/fluid-transitions';
 import {
-    apiKeyDashboardStatsQueryOptions,
     apiKeyListQueryOptions,
     channelListQueryOptions,
     groupListQueryOptions,
@@ -45,10 +44,10 @@ interface ShellBoundaryProps {
     actions: React.ReactNode;
 }
 
-function DefaultWorkbenchShell({ content, actions }: ShellBoundaryProps) {
+function DefaultWorkbenchShell({ activeId, content, actions }: ShellBoundaryProps) {
     return (
-        <AppShell actions={actions}>
-            {content}
+        <AppShell actions={actions ?? <WorkbenchActions />}>
+            {content ?? <BuiltinPageContent activeRoute={activeId} />}
         </AppShell>
     );
 }
@@ -83,13 +82,9 @@ registerCoreTarget('core.log.detail', 'component', lazy(() =>
 
 export function AppContainer() {
     const { isAuthenticated, isAPIKeyAuth, isLoading: authLoading } = useAuth();
-    const { activeItem, setActiveItem } = useNavStore();
-    const resolvedRoutes = useResolvedRoutes();
     const queryClient = useQueryClient();
-    const shouldReduceMotion = useReducedMotion() ?? false;
-
-    const [bootstrapComplete, setBootstrapComplete] = useState(false);
-    const bootstrapStartedRef = useRef(false);
+    const [pageModuleImported, setPageModuleImported] = useState(false);
+    const onPageModuleImported = useCallback(() => setPageModuleImported(true), []);
 
     // 首屏最早的 server-rendered loader：一旦客户端开始渲染，就淡出移除
     useEffect(() => {
@@ -101,12 +96,43 @@ export function AppContainer() {
         return () => clearTimeout(timer);
     }, []);
 
-    useEffect(() => {
-        if (authLoading) return;
-        if (!isAuthenticated) return;
+    // 身份切换不能复用上一身份的查询缓存；管理端扩展仍由加载器负责清理和重载。
+    useEffect(() => useAuthStore.subscribe((current, previous) => {
+        if (current.isAuthenticated !== previous.isAuthenticated ||
+            current.isAPIKeyAuth !== previous.isAPIKeyAuth || current.token !== previous.token) {
+            queryClient.clear();
+        }
+    }), [queryClient]);
 
-        if (bootstrapStartedRef.current) return;
-        bootstrapStartedRef.current = true;
+    if (authLoading) return <WorkbenchLoader />;
+    // 等新文档接管前不展示另一身份的输入或数据；注销失败也不能留在已执行插件的文档。
+    if (pageModuleImported && (!isAuthenticated || isAPIKeyAuth)) return <WorkbenchLoader />;
+    if (!isAuthenticated) return <LoginForm />;
+    if (isAPIKeyAuth) return <APIKeyDashboard />;
+
+    // 先发布本次身份的扩展清单，再挂载管理外壳和任何内置页面的数据消费者。
+    return (
+        <ExtensionHostProvider enabled loading={<WorkbenchLoader />} onPageModuleImported={onPageModuleImported}>
+            <AdminWorkbench />
+        </ExtensionHostProvider>
+    );
+}
+
+function WorkbenchLoader() {
+    return (
+        <div className="min-h-dvh flex items-center justify-center bg-background pt-(--safe-area-top) pr-(--safe-area-right) pb-(--safe-area-bottom) pl-(--safe-area-left)">
+            <Logo size={120} animate />
+        </div>
+    );
+}
+
+function BuiltinPageContent({ activeRoute }: { activeRoute: string }) {
+    const queryClient = useQueryClient();
+    const shouldReduceMotion = useReducedMotion() ?? false;
+    const [bootstrapComplete, setBootstrapComplete] = useState(false);
+
+    useEffect(() => {
+        if (bootstrapComplete) return;
 
         let cancelled = false;
 
@@ -114,17 +140,13 @@ export function AppContainer() {
             try {
                 const prefetches: Array<Promise<unknown>> = [];
 
-                // API Key 认证模式：预取 dashboard stats
-                if (isAPIKeyAuth) {
-                    prefetches.push(queryClient.prefetchQuery(apiKeyDashboardStatsQueryOptions));
-                } else if (extensionRegistry.getShellContentMode() !== 'custom') {
-                    // 普通用户认证模式：预取对应页面数据（整站接管时跳过原页面预取）
-                    const component = CONTENT_MAP[activeItem];
+                {
+                    const component = CONTENT_MAP[activeRoute];
                     if (component?.preload) {
                         prefetches.push(component.preload());
                     }
 
-                    switch (activeItem) {
+                    switch (activeRoute) {
                         case 'home': {
                             prefetches.push(
                                 queryClient.prefetchQuery(statsTodayQueryOptions),
@@ -176,50 +198,29 @@ export function AppContainer() {
         return () => {
             cancelled = true;
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [authLoading, isAuthenticated]);
+    }, [activeRoute, bootstrapComplete, queryClient]);
 
-    // 加载状态
-    const isLoading =
-        authLoading ||
-        (isAuthenticated && !bootstrapComplete);
+    if (!bootstrapComplete) return <WorkbenchLoader />;
 
-    // 加载页面
-    if (isLoading) {
-        return (
-            <div className="min-h-dvh flex items-center justify-center bg-background pt-(--safe-area-top) pr-(--safe-area-right) pb-(--safe-area-bottom) pl-(--safe-area-left)">
-                <Logo size={120} animate />
-            </div>
-        );
-    }
-
-    // API Key 认证模式 - 显示 API Key Dashboard（不加载管理端扩展）
-    if (isAPIKeyAuth) {
-        return <APIKeyDashboard />;
-    }
-
-    // 登录页面（不加载管理端扩展）
-    if (!isAuthenticated) {
-        return <LoginForm />;
-    }
-
-    const mainContent = (
+    return (
         <div className="relative flex w-full min-w-0 flex-1 flex-col">
             <AnimatePresence mode="popLayout" initial={false}>
                 <motion.div
-                    key={activeItem}
+                    key={activeRoute}
                     initial={false}
                     animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1, filter: 'none' }}
                     exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, filter: 'blur(6px)' }}
                     transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: DURATION.page, ease: EASING.easeOutCubic }}
                     className="flex w-full flex-1 flex-col origin-top"
                 >
-                    <ContentLoader activeRoute={activeItem} />
+                    <ContentLoader activeRoute={activeRoute} />
                 </motion.div>
             </AnimatePresence>
         </div>
     );
+}
 
+function WorkbenchActions() {
     const actions = (
         <div className="flex items-center gap-2">
             <ExtensionSlot id="toolbar.actions" />
@@ -227,28 +228,45 @@ export function AppContainer() {
         </div>
     );
     // 自定义外壳或页头复用 actions 时，也要应用工具栏的扩展贡献。
-    const actionsNode = (
+    return (
         <ExtensionBoundary
             id="core.layout.toolbar"
             defaultComponent={BuiltinToolbar}
             componentProps={{ actions }}
         />
     );
+}
 
-    // 主界面：将 core.layout.shell 边界置于 AppShell 之外，允许私有工作台接管整站外壳。
+function AdminWorkbench() {
+    'use no memo'; // 外壳模式与路由依赖外部注册表修订。
+    useExtensionRevision();
+    const { activeItem, setActiveItem } = useNavStore();
+    const resolvedRoutes = useResolvedRoutes();
+    const activeId = resolvedRoutes.some((route) => route.id === activeItem) ? activeItem : 'home';
+    const customContent = extensionRegistry.getShellContentMode() === 'custom';
+    const activeTitle = resolvedRoutes.find((route) => route.id === activeId)?.label ?? activeId;
+
+    // 位于外壳之外：自定义外壳不渲染 content 时，也能处理卸载及恢复模式的失效页。
+    useEffect(() => {
+        if (activeId !== activeItem) setActiveItem(activeId);
+    }, [activeId, activeItem, setActiveItem]);
+
+    useEffect(() => {
+        document.title = `${activeTitle} · Octopus`;
+        return () => { document.title = 'Octopus'; };
+    }, [activeTitle]);
+
     return (
-        <ExtensionHostProvider enabled={isAuthenticated && !isAPIKeyAuth}>
-            <ExtensionBoundary
-                id="core.layout.shell"
-                defaultComponent={DefaultWorkbenchShell}
-                componentProps={{
-                    routes: resolvedRoutes.map((r) => ({ id: r.id, label: r.label, isExtension: r.isExtension })),
-                    activeId: activeItem,
-                    navigate: (id: string) => setActiveItem(id),
-                    content: mainContent,
-                    actions: actionsNode,
-                }}
-            />
-        </ExtensionHostProvider>
+        <ExtensionBoundary
+            id="core.layout.shell"
+            defaultComponent={DefaultWorkbenchShell}
+            componentProps={{
+                routes: resolvedRoutes.map((r) => ({ id: r.id, label: r.label, isExtension: r.isExtension })),
+                activeId,
+                navigate: (id: string) => setActiveItem(id),
+                content: customContent ? null : <BuiltinPageContent activeRoute={activeId} />,
+                actions: customContent ? null : <WorkbenchActions />,
+            }}
+        />
     );
 }

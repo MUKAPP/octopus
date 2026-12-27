@@ -3,7 +3,9 @@ import type { ComponentType, LazyExoticComponent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Home, Radio, Sparkles, FolderTree, Settings, Logs, ChartColumnBig, Puzzle } from 'lucide-react';
 import { useMemo } from 'react';
-import { extensionRegistry, useExtensionRevision } from '@/extensions';
+import { useTranslations } from 'use-intl';
+import { extensionRegistry } from '@/extensions/registry';
+import { useExtensionRevision } from '@/extensions/use-revision';
 
 export type LazyComponent = LazyExoticComponent<ComponentType<Record<string, never>>> & {
     preload: () => Promise<{ default: ComponentType<Record<string, never>> }>;
@@ -46,27 +48,31 @@ export interface ResolvedRoute {
     id: string;
     label: string;
     icon: LucideIcon;
+    order: number;
     isExtension?: boolean;
     extensionComponent?: ComponentType<Record<string, never>>;
+}
+
+export function getResolvedRoutes(): ResolvedRoute[] {
+    const base: ResolvedRoute[] = ROUTES.map((r, order) => ({
+        id: r.id, label: r.label, icon: r.icon, order,
+    }));
+    const extPages: ResolvedRoute[] = extensionRegistry.getPages().map((p) => ({
+        id: p.id, label: p.label, icon: p.icon ?? Puzzle, order: p.order ?? 100,
+        isExtension: true, extensionComponent: p.component,
+    }));
+    return [...base, ...extPages].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
 export function useResolvedRoutes(): ResolvedRoute[] {
     'use no memo'; // 注册表是外部可变状态，保留以修订号为依赖的手动缓存。
     const rev = useExtensionRevision();
+    const t = useTranslations('navbar');
     return useMemo(() => {
         void rev;
-        const base: ResolvedRoute[] = ROUTES.map((r) => ({
-            id: r.id,
-            label: r.label,
-            icon: r.icon,
+        return getResolvedRoutes().map((route) => ({
+            ...route,
+            label: !route.isExtension && t.has(route.id) ? t(route.id) : route.label,
         }));
-        const extPages = extensionRegistry.getPages().map((p) => ({
-            id: p.id,
-            label: p.label,
-            icon: p.icon ?? Puzzle,
-            isExtension: true,
-            extensionComponent: p.component,
-        }));
-        return [...base, ...extPages];
-    }, [rev]);
+    }, [rev, t]);
 }

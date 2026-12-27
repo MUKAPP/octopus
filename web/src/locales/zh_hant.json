@@ -246,6 +246,7 @@
     },
     "navbar": {
         "ariaLabel": "主導覽",
+        "more": "更多",
         "home": "主頁",
         "analytics": "資料分析",
         "channel": "供應源",

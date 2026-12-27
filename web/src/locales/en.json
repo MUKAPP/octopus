@@ -246,6 +246,7 @@
     },
     "navbar": {
         "ariaLabel": "Primary navigation",
+        "more": "More",
         "home": "Home",
         "analytics": "Analytics",
         "channel": "Channel",

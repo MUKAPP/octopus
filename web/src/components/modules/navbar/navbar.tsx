@@ -1,4 +1,5 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { Ellipsis } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { flushSync } from 'react-dom';
 import { cn } from '@/lib/utils';
@@ -8,17 +9,34 @@ import { usePreload } from "@/route/use-preload"
 import { DURATION, ENTRANCE_VARIANTS, REDUCED_MOTION_ENTRANCE_VARIANTS, REDUCED_MOTION_TRANSITION } from "@/lib/animations/fluid-transitions"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/animate-ui/components/animate/tooltip"
 import { useTranslations } from "use-intl"
-import { useIsMobile } from "@/hooks/use-mobile"
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+
+function subscribeWidth(listener: () => void) {
+    window.addEventListener('resize', listener);
+    return () => window.removeEventListener('resize', listener);
+}
+const getWidth = () => window.innerWidth;
+const getServerWidth = () => 1024;
 
 export function NavBar() {
     const { activeItem, setActiveItem } = useNavStore();
     const resolvedRoutes = useResolvedRoutes();
     const { preload } = usePreload();
     const t = useTranslations('navbar');
-    const isMobile = useIsMobile();
+    const width = useSyncExternalStore(subscribeWidth, getWidth, getServerWidth);
+    const isMobile = width < 768;
+    const [moreOpen, setMoreOpen] = useState(false);
+    // 每项 40px + 4px 间距，保留导航内边距和两侧安全净空；最后一格用于更多入口。
+    const capacity = Math.max(2, Math.floor((width - 40) / 44));
+    const overflowRoutes = isMobile && resolvedRoutes.length > capacity ? resolvedRoutes.slice(capacity - 1) : [];
+    const visibleRoutes = overflowRoutes.length ? resolvedRoutes.slice(0, capacity - 1) : resolvedRoutes;
+    const navRoutes = overflowRoutes.length ? [...visibleRoutes, {
+        id: '__more', label: t('more'), icon: Ellipsis, order: 1000,
+    }] : visibleRoutes;
     // 减少动态效果时取消逐项 stagger 与按压缩放，保留纯透明度过渡。
     const shouldReduceMotion = useReducedMotion() ?? false;
-    const rawActiveIndex = resolvedRoutes.findIndex((route) => route.id === activeItem);
+    const inMore = overflowRoutes.some((route) => route.id === activeItem);
+    const rawActiveIndex = inMore ? navRoutes.length - 1 : navRoutes.findIndex((route) => route.id === activeItem);
     const activeIndex = rawActiveIndex >= 0 ? rawActiveIndex : 0;
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     const [isNavHovered, setIsNavHovered] = useState(false);
@@ -64,25 +82,22 @@ export function NavBar() {
                         style={{ opacity: isNavHovered ? 1 : 0 }}
                     />
                 </span>
-                {resolvedRoutes.map((route, index) => {
-                    const isActive = activeItem === route.id;
-                    const label = route.isExtension
-                        ? route.label
-                        : (t.has(route.id) ? t(route.id) : route.label);
+                {navRoutes.map((route, index) => {
+                    const isMore = route.id === '__more';
+                    const isActive = isMore ? inMore : activeItem === route.id;
+                    const label = route.label;
 
-                    return (
-                        <Tooltip key={route.id} side={isMobile ? "top" : "right"} sideOffset={10}>
-                            <TooltipTrigger asChild>
-                                <motion.button
+                    const button = <motion.button
                                     type="button"
                                     aria-label={label}
                                     aria-current={isActive ? 'page' : undefined}
                                     onClick={() => {
+                                        if (isMore) return;
                                         preload(route.id);
                                         setActiveItem(route.id as NavItem);
                                     }}
                                     onMouseEnter={() => {
-                                        preload(route.id);
+                                        if (!isMore) preload(route.id);
                                         if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
                                         // 首次进入先在不可见状态下定位，避免背景从上一次位置移动过来。
                                         if (isNavHovered) {
@@ -93,8 +108,8 @@ export function NavBar() {
                                             setIsNavHovered(true);
                                         }
                                     }}
-                                    onFocus={() => preload(route.id)}
-                                    onTouchStart={() => preload(route.id)}
+                                    onFocus={() => { if (!isMore) preload(route.id); }}
+                                    onTouchStart={() => { if (!isMore) preload(route.id); }}
                                     className={cn(
                                         "relative z-20 flex size-10 items-center justify-center rounded-[11px] p-2 transition-[color,scale] duration-150 ease-emphasized motion-reduce:transition-none hover:z-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 md:size-12 md:p-3",
                                         isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground/75"
@@ -115,7 +130,33 @@ export function NavBar() {
                                     <span className="relative z-10">
                                         <route.icon strokeWidth={2} aria-hidden="true" />
                                     </span>
-                                </motion.button>
+                                </motion.button>;
+                    if (isMore) {
+                        return (
+                            <Popover key={route.id} open={moreOpen} onOpenChange={setMoreOpen}>
+                                <PopoverTrigger asChild>{button}</PopoverTrigger>
+                                <PopoverContent side="top" sideOffset={12} className="z-[60] w-56 max-h-[var(--radix-popover-content-available-height)] overflow-y-auto scrollbar p-2" aria-label={label}>
+                                    {overflowRoutes.map((overflow) => (
+                                        <button key={overflow.id} type="button"
+                                            aria-current={activeItem === overflow.id ? 'page' : undefined}
+                                            className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring', activeItem === overflow.id ? 'bg-accent text-accent-foreground' : 'hover:bg-accent')}
+                                            onClick={() => {
+                                                preload(overflow.id);
+                                                setActiveItem(overflow.id);
+                                                setMoreOpen(false);
+                                            }}
+                                            onFocus={() => preload(overflow.id)}>
+                                            <overflow.icon className="size-4 shrink-0" aria-hidden="true" />
+                                            <span className="truncate">{overflow.label}</span>
+                                        </button>
+                                    ))}
+                                </PopoverContent>
+                            </Popover>
+                        );
+                    }
+                    return (
+                        <Tooltip key={route.id} side={isMobile ? "top" : "right"} sideOffset={10}>
+                            <TooltipTrigger asChild>{button}
                             </TooltipTrigger>
                             <TooltipContent>{label}</TooltipContent>
                         </Tooltip>

@@ -23,6 +23,14 @@ pnpm build
 
 构建产物直接输出到 `static/out`，供 Go 二进制文件嵌入。
 
+## 扩展外壳启动与恢复
+
+管理端完成认证后先获取并发布本次身份的扩展界面清单，再挂载外壳、内置页面预加载与订阅。整站替换可在 `ctx.ui.replace('core.layout.shell', Shell, { contentMode: 'custom' })` 声明完全接管，也可通过清单的 `ui.client.contentMode` 提供默认值。自定义模式的 `content` 与 `actions` 为 `null`，不会请求不可见的内置页面数据；外壳渲染失败时由宿主重新挂载内置内容和操作区。
+
+路由标签、顺序、导航切换方向及页面标题读取同一运行时清单；插件页 ID 统一在所属扩展命名空间内。扩展卸载或恢复模式下的失效活动页在外壳外回退主页，即使自定义外壳不渲染原页面也生效。窄屏按可用宽度将多余入口收进“更多”，桌面仍显示完整导航。
+
+从新文档访问 `/?safe-ui=1` 可在动态导入前跳过全部界面扩展，并使用内置导航进入扩展中心；认证仍正常执行。撤销已加载的同页模块会重载文档。身份切换时清除查询缓存，在新文档接管前只显示加载状态；注销请求结束后重载，失败时也通过新文档重新认证，避免在已执行管理插件的文档里展示登录输入或 API Key 仪表盘。
+
 ## 滚动与浮层布局
 
 `src/globals.css` 在 `@layer base` 对 `*` 设置 `scrollbar-width: none`，原生滚动条默认全部隐藏；只有真实可滚动的容器显式加上 `.scrollbar`，作为由增强轨道接管的标记。`src/lib/overlay-scrollbars.ts` 与 `src/components/common/OverlayScrollbars.tsx` 在 `main.tsx` 的 Provider 下安装一次，识别所有带 `.scrollbar` 的原生滚动容器（包括作为主文档视口的 `html.scrollbar`），用绝对或固定定位的轨道覆盖原生滚动条位置，同时覆盖纵向、横向以及 `textarea`。`src/globals.css` 仍提供轨道的拇指色（由主题前景色经 `color-mix` 推导，亮/暗主题自动适配），增强本身为本地实现，未引入新依赖。

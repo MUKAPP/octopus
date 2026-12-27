@@ -179,7 +179,7 @@ export function createExtensionSDKContext(
                         extensionVersion: item.version,
                         priority: opts?.priority ?? item.priority,
                         component,
-                        contentMode: opts?.contentMode ?? 'default',
+                        contentMode: opts?.contentMode ?? item.client?.contentMode ?? 'default',
                     },
                 });
             },
@@ -220,7 +220,7 @@ export function createExtensionSDKContext(
             has: (targetId) => extensionRegistry.hasTarget(targetId),
             listTargets: () => extensionRegistry.listTargets(),
             page: (def) => {
-                const namespacedId = def.id.includes('.') ? def.id : `${item.id}.${def.id}`;
+                const namespacedId = def.id.startsWith(`${item.id}.`) ? def.id : `${item.id}.${def.id}`;
                 staging.pages.push({
                     ...def,
                     id: namespacedId,

@@ -1,9 +1,8 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { getResolvedRoutes } from '@/route/config'
 
 export type NavItem = string
-
-const NAV_ORDER: string[] = ['home', 'analytics', 'channel', 'group', 'model', 'log', 'extensions', 'setting']
 
 interface NavState {
     activeItem: NavItem
@@ -24,9 +23,10 @@ export const useNavStore = create<NavState>()(
 
                 // 虚拟列表挂载时就会读取窗口偏移，必须在通知新页面渲染前归顶。
                 window.scrollTo({ top: 0, behavior: 'instant' })
-                const currentIndex = NAV_ORDER.indexOf(activeItem)
-                const newIndex = NAV_ORDER.indexOf(item)
-                const direction = newIndex > currentIndex ? 1 : -1
+                const order = getResolvedRoutes().map((route) => route.id)
+                const currentIndex = order.indexOf(activeItem)
+                const newIndex = order.indexOf(item)
+                const direction = currentIndex < 0 || newIndex < 0 ? 0 : newIndex > currentIndex ? 1 : -1
 
                 set({
                     activeItem: item,

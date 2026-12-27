@@ -15,6 +15,7 @@ type RetryState = {
 export function ContentLoader({ activeRoute }: { activeRoute: string }) {
     'use no memo'; // 同一路由的扩展组件会随外部注册表更新或移除。
     const t = useTranslations('route');
+    const tNav = useTranslations('navbar');
     const rev = useExtensionRevision();
     const setActiveItem = useNavStore((s) => s.setActiveItem);
     const [retryState, setRetryState] = useState<RetryState>({
@@ -52,7 +53,7 @@ export function ContentLoader({ activeRoute }: { activeRoute: string }) {
                     <div className="flex h-full min-h-64 flex-col items-center justify-center gap-3 px-4" role="alert">
                         <p className="text-sm text-destructive">{extPage.extensionId}: {t('loadFailed')}</p>
                         <Button type="button" variant="outline" size="sm" onClick={() => setActiveItem('home')}>
-                            Home
+                            {tNav('home')}
                         </Button>
                     </div>
                 }
