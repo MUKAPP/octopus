@@ -87,6 +87,7 @@ export function CreateDialogContent() {
                 param_override: paramOverride,
                 param_append: paramAppend,
                 match_regex: formData.match_regex.trim(),
+                extension_bindings: formData.extension_bindings,
             },
             {
                 onSuccess: () => {

@@ -1,10 +1,15 @@
 import { useTranslations } from 'use-intl';
+import { useId } from 'react';
 import type { AttemptExtensionDecision } from '@/api/endpoints/log';
-import { useExtensionBindings } from '@/api/extensions';
+import { useExtensionBindings, useExtensionList } from '@/api/extensions';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Button } from '@/components/ui/button';
+import { extensionRegistry } from './registry';
+import { useExtensionRevision } from './use-revision';
+import { invalidConfigField } from './declarative-config';
 import {
     Select,
     SelectContent,
@@ -12,6 +17,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+
 
 interface SchemaProperty {
     type?: string;
@@ -29,14 +35,21 @@ export function DeclarativeConfigForm({
     value,
     onChange,
     fieldLabels,
+    sources,
+    onInherit,
 }: {
     schema?: Record<string, unknown>;
     value: Record<string, unknown>;
     onChange: (next: Record<string, unknown>) => void;
     fieldLabels?: Record<string, string>;
+    sources?: Record<string, 'default' | 'instance' | 'binding'>;
+    onInherit?: (key: string) => void;
 }) {
+    const id = useId();
+    const t = useTranslations('extensions');
     const props = (schema?.properties ?? {}) as Record<string, SchemaProperty>;
     const keys = Object.keys(props);
+    const invalid = invalidConfigField(schema, value);
     if (keys.length === 0) return null;
 
     return (
@@ -45,15 +58,19 @@ export function DeclarativeConfigForm({
                 const rule = props[key] ?? {};
                 const label = fieldLabels?.[key] ?? key;
                 const current = value[key];
+                const caption = <span className="inline-flex flex-wrap items-center gap-1">{label}
+                    {sources?.[key] && <span className="font-normal text-muted-foreground">({t(`configSource.${sources[key]}`)})</span>}
+                    {onInherit && sources?.[key] === 'binding' && <Button type="button" size="sm" variant="ghost" className="h-5 px-1 text-[10px]" onClick={() => onInherit(key)}>{t('declarative.inherit')}</Button>}
+                </span>;
 
                 if (rule.type === 'boolean') {
                     return (
                         <div key={key} className="flex items-center justify-between rounded-xl border border-border px-3 py-2">
-                            <Label htmlFor={`ext-cfg-${key}`} className="text-xs font-medium">
-                                {label}
+                            <Label htmlFor={`${id}-${key}`} className="text-xs font-medium">
+                                {caption}
                             </Label>
                             <Switch
-                                id={`ext-cfg-${key}`}
+                                id={`${id}-${key}`}
                                 checked={Boolean(current)}
                                 onCheckedChange={(checked) => onChange({ ...value, [key]: checked })}
                             />
@@ -66,8 +83,8 @@ export function DeclarativeConfigForm({
                     const strVal = currentIndex < 0 ? '' : String(currentIndex);
                     return (
                         <div key={key} className="space-y-1">
-                            <Label htmlFor={`ext-cfg-${key}`} className="text-xs font-medium">
-                                {label}
+                            <Label htmlFor={`${id}-${key}`} className="text-xs font-medium">
+                                {caption}
                             </Label>
                             <Select
                                 value={strVal}
@@ -76,7 +93,7 @@ export function DeclarativeConfigForm({
                                     if (option !== undefined) onChange({ ...value, [key]: option });
                                 }}
                             >
-                                <SelectTrigger id={`ext-cfg-${key}`} className="h-9 rounded-xl">
+                                <SelectTrigger id={`${id}-${key}`} className="h-9 rounded-xl">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -96,11 +113,12 @@ export function DeclarativeConfigForm({
                     const max = rule.max ?? rule.maximum;
                     return (
                         <div key={key} className="space-y-1">
-                            <Label htmlFor={`ext-cfg-${key}`} className="text-xs font-medium">
-                                {label}
+                            <Label htmlFor={`${id}-${key}`} className="text-xs font-medium">
+                                {caption}
                             </Label>
                             <Input
-                                id={`ext-cfg-${key}`}
+                                id={`${id}-${key}`}
+                                ref={(node) => node?.setCustomValidity(invalid ? t('installed.invalidConfigField', { field: invalid }) : '')}
                                 type="number"
                                 min={min}
                                 max={max}
@@ -127,11 +145,11 @@ export function DeclarativeConfigForm({
 
                 return (
                     <div key={key} className="space-y-1">
-                        <Label htmlFor={`ext-cfg-${key}`} className="text-xs font-medium">
-                            {label}
+                        <Label htmlFor={`${id}-${key}`} className="text-xs font-medium">
+                            {caption}
                         </Label>
                         <Input
-                            id={`ext-cfg-${key}`}
+                            id={`${id}-${key}`}
                             value={current == null ? '' : String(current)}
                             onChange={(e) => onChange({ ...value, [key]: e.target.value })}
                             className="h-9 rounded-xl"
@@ -147,6 +165,7 @@ export function DeclarativeConfigForm({
 export function ChannelExtensionBindingsSection({ channelId }: { channelId: number }) {
     const t = useTranslations('extensions');
     const { data: bindings } = useExtensionBindings();
+    const { data: extensions } = useExtensionList();
     const matched = (bindings ?? []).filter((b) => {
         if (!b.enabled) return false;
         let channelIds: number[] = [];
@@ -169,7 +188,16 @@ export function ChannelExtensionBindingsSection({ channelId }: { channelId: numb
         <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3">
             <div className="text-xs font-semibold text-foreground">{t('channelBindingsTitle')}</div>
             <div className="space-y-1.5">
-                {matched.map((b) => (
+                {matched.map((b) => {
+                    const instance = extensions?.items.find((item) => item.extension.id === b.extension_id)?.extension;
+                    let defaults: Record<string, unknown> = {}, config: Record<string, unknown> = {}, override: Record<string, unknown> = {};
+                    try {
+                        defaults = JSON.parse(instance?.manifest_json || '{}').config ?? {};
+                        config = JSON.parse(instance?.config_json || '{}');
+                        override = JSON.parse(b.config_override_json || '{}');
+                    } catch { /* 无法解析的既有记录只展示绑定状态。 */ }
+                    const effective = { ...defaults, ...config, ...override };
+                    return (
                     <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-background/80 px-2.5 py-1.5 text-xs">
                         <span className="font-mono font-medium">{b.extension_id}</span>
                         <div className="flex flex-wrap items-center gap-1">
@@ -185,16 +213,25 @@ export function ChannelExtensionBindingsSection({ channelId }: { channelId: numb
                                 {b.on_mismatch}
                             </Badge>
                         </div>
+                        {Object.keys(effective).length > 0 && <details className="w-full"><summary className="cursor-pointer text-muted-foreground">{t('declarative.effectiveConfig')}</summary>
+                            <dl className="mt-1 space-y-1">{Object.entries(effective).map(([key, value]) => <div key={key} className="flex flex-wrap justify-between gap-2">
+                                <dt>{key} <span className="text-muted-foreground">({t(`configSource.${Object.hasOwn(override, key) ? 'binding' : Object.hasOwn(config, key) ? 'instance' : 'default'}`)})</span></dt>
+                                <dd className="font-mono">{JSON.stringify(value)}</dd>
+                            </div>)}</dl>
+                        </details>}
                     </div>
-                ))}
+                ); })}
             </div>
         </div>
     );
 }
 
 /** 日志尝试详情中渲染结构化扩展决策（仅标量字段，不含正文与密钥）。 */
-export function LogAttemptExtensionDecisionView({ decision }: { decision: AttemptExtensionDecision }) {
+export function LogAttemptExtensionDecisionView({ decision, declared = false }: { decision: AttemptExtensionDecision; declared?: boolean }) {
+    'use no memo';
+    useExtensionRevision();
     const t = useTranslations('extensions');
+    if (!declared && extensionRegistry.getSlotItems('log.attempt.detail').some((item) => item.extensionId === decision.extension_id && item.id.startsWith('declarative:log_panels:'))) return null;
     const entries = decision.fields ? Object.entries(decision.fields) : [];
     return (
         <div className="mt-2 space-y-1.5 rounded-xl border border-border/70 bg-muted/40 p-2.5 text-xs">

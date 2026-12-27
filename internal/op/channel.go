@@ -13,6 +13,7 @@ import (
 	"github.com/bestruirui/octopus/internal/utils/cache"
 	"github.com/bestruirui/octopus/internal/utils/log"
 	"github.com/bestruirui/octopus/internal/utils/xstrings"
+	"gorm.io/gorm"
 )
 
 var channelCache = cache.New[int, model.Channel](16)
@@ -75,6 +76,17 @@ func validateChannelWithProvider(ctx context.Context, ch *model.Channel) error {
 	return nil
 }
 
+func channelSaveTransaction(ctx context.Context, bindings []model.ChannelExtensionBindingInput, save func(*gorm.DB) (int, error)) error {
+	if len(bindings) > 0 {
+		mgr := extension.DefaultManager()
+		if mgr == nil {
+			return fmt.Errorf("extension manager is unavailable")
+		}
+		return mgr.SaveChannelBindings(ctx, bindings, save)
+	}
+	return db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error { _, err := save(tx); return err })
+}
+
 func ChannelCreate(channel *model.Channel, ctx context.Context) error {
 	if channel.Priority < 0 {
 		return fmt.Errorf("优先级不能小于 0")
@@ -88,22 +100,19 @@ func ChannelCreate(channel *model.Channel, ctx context.Context) error {
 	if err := validateChannelWithProvider(ctx, channel); err != nil {
 		return err
 	}
-	tx := db.GetDB().WithContext(ctx).Begin()
-	if tx.Error != nil {
-		return tx.Error
-	}
-	if err := tx.Create(channel).Error; err != nil {
-		tx.Rollback()
+	if err := channelSaveTransaction(ctx, channel.ExtensionBindings, func(tx *gorm.DB) (int, error) {
+		if err := tx.Create(channel).Error; err != nil {
+			return 0, err
+		}
+		// 渠道 ID 可能复用，清理历史统计与新绑定共同提交。
+		if err := tx.Where("channel_id = ?", channel.ID).Delete(&model.StatsChannel{}).Error; err != nil {
+			return 0, err
+		}
+		return channel.ID, nil
+	}); err != nil {
 		return err
 	}
-	// 渠道 ID 可能复用；删除同 ID 的历史统计，避免新渠道继承已删除渠道的数据。
-	if err := tx.Where("channel_id = ?", channel.ID).Delete(&model.StatsChannel{}).Error; err != nil {
-		tx.Rollback()
-		return err
-	}
-	if err := tx.Commit().Error; err != nil {
-		return err
-	}
+	channel.ExtensionBindings = nil
 	statsChannelCacheClear(channel.ID)
 	channelCache.Set(channel.ID, *channel)
 	for _, k := range channel.Keys {
@@ -188,268 +197,248 @@ func ChannelUpdate(req *model.ChannelUpdateRequest, ctx context.Context) (*model
 		return nil, fmt.Errorf("channel not found")
 	}
 
-	tx := db.GetDB().WithContext(ctx).Begin()
-	if tx.Error != nil {
-		return nil, tx.Error
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
-	var selectFields []string
-	updates := model.Channel{ID: req.ID}
-	var modelNames []string
 	var affectedGroupIDs []int
-	var affectedGroupItemIDs []int
+	var saved model.Channel
+	if err := channelSaveTransaction(ctx, req.ExtensionBindings, func(tx *gorm.DB) (int, error) {
+		var selectFields []string
+		updates := model.Channel{ID: req.ID}
+		var modelNames []string
+		var affectedGroupItemIDs []int
 
-	if req.Name != nil {
-		selectFields = append(selectFields, "name")
-		updates.Name = *req.Name
-	}
-	if req.Type != nil {
-		selectFields = append(selectFields, "type")
-		updates.Type = *req.Type
-	}
-	if req.Enabled != nil {
-		selectFields = append(selectFields, "enabled")
-		updates.Enabled = *req.Enabled
-	}
-	if req.BaseUrls != nil {
-		selectFields = append(selectFields, "base_urls")
-		updates.BaseUrls = *req.BaseUrls
-	}
-	if req.Model != nil || req.CustomModel != nil {
-		autoModels := oldChannel.Model
-		customModels := oldChannel.CustomModel
-		if req.Model != nil {
-			autoModels = *req.Model
-		}
-		if req.CustomModel != nil {
-			customModels = *req.CustomModel
-		}
-
-		customModelNames := normalizeChannelModelNames(customModels)
-		customModelSet := make(map[string]struct{}, len(customModelNames))
-		for _, modelName := range customModelNames {
-			customModelSet[modelName] = struct{}{}
-		}
-		autoModelNames := normalizeChannelModelNames(autoModels)
-		filteredAutoModels := make([]string, 0, len(autoModelNames))
-		for _, modelName := range autoModelNames {
-			if _, custom := customModelSet[modelName]; !custom {
-				filteredAutoModels = append(filteredAutoModels, modelName)
-			}
-		}
-
-		selectFields = append(selectFields, "model")
-		updates.Model = strings.Join(filteredAutoModels, ",")
-		modelNames = append(filteredAutoModels, customModelNames...)
-		if req.CustomModel != nil {
-			selectFields = append(selectFields, "custom_model")
-			updates.CustomModel = strings.Join(customModelNames, ",")
-		}
-	}
-	if req.Proxy != nil {
-		selectFields = append(selectFields, "proxy")
-		updates.Proxy = *req.Proxy
-	}
-	if req.AutoSync != nil {
-		selectFields = append(selectFields, "auto_sync")
-		updates.AutoSync = *req.AutoSync
-	}
-	if req.RateMultiplier != nil {
-		if *req.RateMultiplier < 0 {
-			tx.Rollback()
-			return nil, fmt.Errorf("倍率不能小于 0")
-		}
-		selectFields = append(selectFields, "rate_multiplier")
-		updates.RateMultiplier = *req.RateMultiplier
-	}
-	if req.RateMultiplierAutoSynced != nil {
-		selectFields = append(selectFields, "rate_multiplier_auto_synced")
-		updates.RateMultiplierAutoSynced = *req.RateMultiplierAutoSynced
-	} else if req.RateMultiplier != nil {
-		selectFields = append(selectFields, "rate_multiplier_auto_synced")
-		updates.RateMultiplierAutoSynced = false
-	}
-	if req.Priority != nil {
-		if *req.Priority < 0 {
-			tx.Rollback()
-			return nil, fmt.Errorf("优先级不能小于 0")
-		}
-		selectFields = append(selectFields, "priority")
-		updates.Priority = *req.Priority
-	}
-	if req.AutoGroup != nil {
-		selectFields = append(selectFields, "auto_group")
-		updates.AutoGroup = *req.AutoGroup
-	}
-	if req.CustomHeader != nil {
-		selectFields = append(selectFields, "custom_header")
-		updates.CustomHeader = *req.CustomHeader
-	}
-	if req.ChannelProxy != nil {
-		selectFields = append(selectFields, "channel_proxy")
-		updates.ChannelProxy = req.ChannelProxy
-	}
-	if req.ParamOverride != nil {
-		selectFields = append(selectFields, "param_override")
-		updates.ParamOverride = req.ParamOverride
-	}
-	if req.ParamAppend != nil {
-		selectFields = append(selectFields, "param_append")
-		updates.ParamAppend = req.ParamAppend
-	}
-	if req.MatchRegex != nil {
-		selectFields = append(selectFields, "match_regex")
-		updates.MatchRegex = req.MatchRegex
-	}
-
-	if len(selectFields) > 0 || len(req.KeysToAdd) > 0 || len(req.KeysToDelete) > 0 {
-		candidate := oldChannel
 		if req.Name != nil {
-			candidate.Name = updates.Name
+			selectFields = append(selectFields, "name")
+			updates.Name = *req.Name
 		}
 		if req.Type != nil {
-			candidate.Type = updates.Type
+			selectFields = append(selectFields, "type")
+			updates.Type = *req.Type
 		}
 		if req.Enabled != nil {
-			candidate.Enabled = updates.Enabled
+			selectFields = append(selectFields, "enabled")
+			updates.Enabled = *req.Enabled
 		}
 		if req.BaseUrls != nil {
-			candidate.BaseUrls = updates.BaseUrls
+			selectFields = append(selectFields, "base_urls")
+			updates.BaseUrls = *req.BaseUrls
 		}
 		if req.Model != nil || req.CustomModel != nil {
-			candidate.Model = updates.Model
+			autoModels := oldChannel.Model
+			customModels := oldChannel.CustomModel
+			if req.Model != nil {
+				autoModels = *req.Model
+			}
 			if req.CustomModel != nil {
-				candidate.CustomModel = updates.CustomModel
+				customModels = *req.CustomModel
+			}
+
+			customModelNames := normalizeChannelModelNames(customModels)
+			customModelSet := make(map[string]struct{}, len(customModelNames))
+			for _, modelName := range customModelNames {
+				customModelSet[modelName] = struct{}{}
+			}
+			autoModelNames := normalizeChannelModelNames(autoModels)
+			filteredAutoModels := make([]string, 0, len(autoModelNames))
+			for _, modelName := range autoModelNames {
+				if _, custom := customModelSet[modelName]; !custom {
+					filteredAutoModels = append(filteredAutoModels, modelName)
+				}
+			}
+
+			selectFields = append(selectFields, "model")
+			updates.Model = strings.Join(filteredAutoModels, ",")
+			modelNames = append(filteredAutoModels, customModelNames...)
+			if req.CustomModel != nil {
+				selectFields = append(selectFields, "custom_model")
+				updates.CustomModel = strings.Join(customModelNames, ",")
 			}
 		}
 		if req.Proxy != nil {
-			candidate.Proxy = updates.Proxy
+			selectFields = append(selectFields, "proxy")
+			updates.Proxy = *req.Proxy
 		}
 		if req.AutoSync != nil {
-			candidate.AutoSync = updates.AutoSync
+			selectFields = append(selectFields, "auto_sync")
+			updates.AutoSync = *req.AutoSync
 		}
 		if req.RateMultiplier != nil {
-			candidate.RateMultiplier = updates.RateMultiplier
+			if *req.RateMultiplier < 0 {
+				return 0, fmt.Errorf("倍率不能小于 0")
+			}
+			selectFields = append(selectFields, "rate_multiplier")
+			updates.RateMultiplier = *req.RateMultiplier
+		}
+		if req.RateMultiplierAutoSynced != nil {
+			selectFields = append(selectFields, "rate_multiplier_auto_synced")
+			updates.RateMultiplierAutoSynced = *req.RateMultiplierAutoSynced
+		} else if req.RateMultiplier != nil {
+			selectFields = append(selectFields, "rate_multiplier_auto_synced")
+			updates.RateMultiplierAutoSynced = false
 		}
 		if req.Priority != nil {
-			candidate.Priority = updates.Priority
-		}
-		keyCount := len(oldChannel.Keys) - len(req.KeysToDelete) + len(req.KeysToAdd)
-		if keyCount < 0 {
-			keyCount = 0
-		}
-		candidate.Keys = make([]model.ChannelKey, keyCount)
-		if err := validateChannelWithProvider(ctx, &candidate); err != nil {
-			tx.Rollback()
-			return nil, err
-		}
-	}
-
-	// 只有当有字段需要更新时才执行 UPDATE
-	if len(selectFields) > 0 {
-		if err := tx.Model(&model.Channel{}).Where("id = ?", req.ID).Select(selectFields).Updates(&updates).Error; err != nil {
-			tx.Rollback()
-			return nil, fmt.Errorf("failed to update channel: %w", err)
-		}
-	}
-
-	// 删除 keys
-	if len(req.KeysToDelete) > 0 {
-		if err := tx.Where("id IN ? AND channel_id = ?", req.KeysToDelete, req.ID).Delete(&model.ChannelKey{}).Error; err != nil {
-			tx.Rollback()
-			return nil, fmt.Errorf("failed to delete channel keys: %w", err)
-		}
-	}
-
-	// 更新 keys（逐条，只更新提供的字段）
-	if len(req.KeysToUpdate) > 0 {
-		for _, ku := range req.KeysToUpdate {
-			updates := map[string]interface{}{}
-			if ku.Enabled != nil {
-				updates["enabled"] = *ku.Enabled
+			if *req.Priority < 0 {
+				return 0, fmt.Errorf("优先级不能小于 0")
 			}
-			if ku.ChannelKey != nil {
-				updates["channel_key"] = *ku.ChannelKey
-			}
-			if ku.Remark != nil {
-				updates["remark"] = *ku.Remark
-			}
-			if len(updates) == 0 {
-				continue
-			}
-			if err := tx.Model(&model.ChannelKey{}).
-				Where("id = ? AND channel_id = ?", ku.ID, req.ID).
-				Updates(updates).Error; err != nil {
-				tx.Rollback()
-				return nil, fmt.Errorf("failed to update channel key %d: %w", ku.ID, err)
-			}
+			selectFields = append(selectFields, "priority")
+			updates.Priority = *req.Priority
 		}
-	}
-
-	// 新增 keys
-	if len(req.KeysToAdd) > 0 {
-		newKeys := make([]model.ChannelKey, 0, len(req.KeysToAdd))
-		for _, ka := range req.KeysToAdd {
-			newKeys = append(newKeys, model.ChannelKey{
-				ChannelID:  req.ID,
-				Enabled:    ka.Enabled,
-				ChannelKey: ka.ChannelKey,
-				Remark:     ka.Remark,
-			})
+		if req.AutoGroup != nil {
+			selectFields = append(selectFields, "auto_group")
+			updates.AutoGroup = *req.AutoGroup
 		}
-		if err := tx.Create(&newKeys).Error; err != nil {
-			tx.Rollback()
-			return nil, fmt.Errorf("failed to create channel keys: %w", err)
+		if req.CustomHeader != nil {
+			selectFields = append(selectFields, "custom_header")
+			updates.CustomHeader = *req.CustomHeader
 		}
-	}
-	if req.Model != nil || req.CustomModel != nil {
-		staleItems := tx.Model(&model.GroupItem{}).Where("channel_id = ?", req.ID)
-		if len(modelNames) > 0 {
-			staleItems = staleItems.Where("model_name NOT IN ?", modelNames)
+		if req.ChannelProxy != nil {
+			selectFields = append(selectFields, "channel_proxy")
+			updates.ChannelProxy = req.ChannelProxy
 		}
-		if err := staleItems.Distinct("group_id").Pluck("group_id", &affectedGroupIDs).Error; err != nil {
-			tx.Rollback()
-			return nil, fmt.Errorf("failed to find stale group ids: %w", err)
+		if req.ParamOverride != nil {
+			selectFields = append(selectFields, "param_override")
+			updates.ParamOverride = req.ParamOverride
+		}
+		if req.ParamAppend != nil {
+			selectFields = append(selectFields, "param_append")
+			updates.ParamAppend = req.ParamAppend
+		}
+		if req.MatchRegex != nil {
+			selectFields = append(selectFields, "match_regex")
+			updates.MatchRegex = req.MatchRegex
 		}
 
-		staleItems = tx.Model(&model.GroupItem{}).Where("channel_id = ?", req.ID)
-		if len(modelNames) > 0 {
-			staleItems = staleItems.Where("model_name NOT IN ?", modelNames)
-		}
-		if err := staleItems.Pluck("id", &affectedGroupItemIDs).Error; err != nil {
-			tx.Rollback()
-			return nil, fmt.Errorf("failed to find stale group items: %w", err)
-		}
-		if len(affectedGroupItemIDs) > 0 {
-			if err := tx.Where("id IN ? AND channel_id = ?", affectedGroupItemIDs, req.ID).Delete(&model.GroupItem{}).Error; err != nil {
-				tx.Rollback()
-				return nil, fmt.Errorf("failed to delete stale group items: %w", err)
+		if len(selectFields) > 0 || len(req.KeysToAdd) > 0 || len(req.KeysToDelete) > 0 {
+			candidate := oldChannel
+			if req.Name != nil {
+				candidate.Name = updates.Name
+			}
+			if req.Type != nil {
+				candidate.Type = updates.Type
+			}
+			if req.Enabled != nil {
+				candidate.Enabled = updates.Enabled
+			}
+			if req.BaseUrls != nil {
+				candidate.BaseUrls = updates.BaseUrls
+			}
+			if req.Model != nil || req.CustomModel != nil {
+				candidate.Model = updates.Model
+				if req.CustomModel != nil {
+					candidate.CustomModel = updates.CustomModel
+				}
+			}
+			if req.Proxy != nil {
+				candidate.Proxy = updates.Proxy
+			}
+			if req.AutoSync != nil {
+				candidate.AutoSync = updates.AutoSync
+			}
+			if req.RateMultiplier != nil {
+				candidate.RateMultiplier = updates.RateMultiplier
+			}
+			if req.Priority != nil {
+				candidate.Priority = updates.Priority
+			}
+			keyCount := len(oldChannel.Keys) - len(req.KeysToDelete) + len(req.KeysToAdd)
+			if keyCount < 0 {
+				keyCount = 0
+			}
+			candidate.Keys = make([]model.ChannelKey, keyCount)
+			if err := validateChannelWithProvider(ctx, &candidate); err != nil {
+				return 0, err
 			}
 		}
-	}
 
-	// key 更新、新增和模型清理都在同一事务中完成，避免缓存暴露半更新状态。
-	if err := tx.Commit().Error; err != nil {
-		return nil, fmt.Errorf("failed to commit transaction: %w", err)
-	}
-	for _, groupID := range affectedGroupIDs {
-		if err := groupRefreshCacheByID(groupID, ctx); err != nil {
-			return nil, fmt.Errorf("failed to refresh group cache for group %d: %w", groupID, err)
+		// 只有当有字段需要更新时才执行 UPDATE
+		if len(selectFields) > 0 {
+			if err := tx.Model(&model.Channel{}).Where("id = ?", req.ID).Select(selectFields).Updates(&updates).Error; err != nil {
+				return 0, fmt.Errorf("failed to update channel: %w", err)
+			}
 		}
-	}
 
-	// 刷新缓存并返回最新数据。
-	if err := channelRefreshCacheByID(req.ID, ctx); err != nil {
+		// 删除 keys
+		if len(req.KeysToDelete) > 0 {
+			if err := tx.Where("id IN ? AND channel_id = ?", req.KeysToDelete, req.ID).Delete(&model.ChannelKey{}).Error; err != nil {
+				return 0, fmt.Errorf("failed to delete channel keys: %w", err)
+			}
+		}
+
+		// 更新 keys（逐条，只更新提供的字段）
+		if len(req.KeysToUpdate) > 0 {
+			for _, ku := range req.KeysToUpdate {
+				updates := map[string]interface{}{}
+				if ku.Enabled != nil {
+					updates["enabled"] = *ku.Enabled
+				}
+				if ku.ChannelKey != nil {
+					updates["channel_key"] = *ku.ChannelKey
+				}
+				if ku.Remark != nil {
+					updates["remark"] = *ku.Remark
+				}
+				if len(updates) == 0 {
+					continue
+				}
+				if err := tx.Model(&model.ChannelKey{}).
+					Where("id = ? AND channel_id = ?", ku.ID, req.ID).
+					Updates(updates).Error; err != nil {
+					return 0, fmt.Errorf("failed to update channel key %d: %w", ku.ID, err)
+				}
+			}
+		}
+
+		// 新增 keys
+		if len(req.KeysToAdd) > 0 {
+			newKeys := make([]model.ChannelKey, 0, len(req.KeysToAdd))
+			for _, ka := range req.KeysToAdd {
+				newKeys = append(newKeys, model.ChannelKey{
+					ChannelID:  req.ID,
+					Enabled:    ka.Enabled,
+					ChannelKey: ka.ChannelKey,
+					Remark:     ka.Remark,
+				})
+			}
+			if err := tx.Create(&newKeys).Error; err != nil {
+				return 0, fmt.Errorf("failed to create channel keys: %w", err)
+			}
+		}
+		if req.Model != nil || req.CustomModel != nil {
+			staleItems := tx.Model(&model.GroupItem{}).Where("channel_id = ?", req.ID)
+			if len(modelNames) > 0 {
+				staleItems = staleItems.Where("model_name NOT IN ?", modelNames)
+			}
+			if err := staleItems.Distinct("group_id").Pluck("group_id", &affectedGroupIDs).Error; err != nil {
+				return 0, fmt.Errorf("failed to find stale group ids: %w", err)
+			}
+
+			staleItems = tx.Model(&model.GroupItem{}).Where("channel_id = ?", req.ID)
+			if len(modelNames) > 0 {
+				staleItems = staleItems.Where("model_name NOT IN ?", modelNames)
+			}
+			if err := staleItems.Pluck("id", &affectedGroupItemIDs).Error; err != nil {
+				return 0, fmt.Errorf("failed to find stale group items: %w", err)
+			}
+			if len(affectedGroupItemIDs) > 0 {
+				if err := tx.Where("id IN ? AND channel_id = ?", affectedGroupItemIDs, req.ID).Delete(&model.GroupItem{}).Error; err != nil {
+					return 0, fmt.Errorf("failed to delete stale group items: %w", err)
+				}
+			}
+		}
+
+		if err := tx.Preload("Keys").Preload("Stats").First(&saved, req.ID).Error; err != nil {
+			return 0, err
+		}
+		return req.ID, nil
+	}); err != nil {
 		return nil, err
 	}
-
-	channel, _ := channelCache.Get(req.ID)
-	return &channel, nil
+	// 只在共同提交后发布渠道缓存；不再依赖可取消的请求上下文读取渠道。
+	channelPublishCache(&saved)
+	for _, groupID := range affectedGroupIDs {
+		if err := groupRefreshCacheByID(groupID, context.WithoutCancel(ctx)); err != nil {
+			log.Errorf("failed to refresh group cache for group %d: %v", groupID, err)
+		}
+	}
+	return &saved, nil
 }
 
 func ChannelEnabled(id int, enabled bool, ctx context.Context) error {
@@ -653,8 +642,14 @@ func channelRefreshCacheByID(id int, ctx context.Context) error {
 		First(&channel, id).Error; err != nil {
 		return err
 	}
+	channelPublishCache(&channel)
+	return nil
+}
+
+// channelPublishCache 保留在途请求的运行统计并清理已删除 key 的待持久化状态。
+func channelPublishCache(channel *model.Channel) {
 	channelKeyCacheNeedUpdateLock.Lock()
-	if old, ok := channelCache.Get(id); ok {
+	if old, ok := channelCache.Get(channel.ID); ok {
 		for _, key := range old.Keys {
 			if !slices.ContainsFunc(channel.Keys, func(current model.ChannelKey) bool {
 				return current.ID == key.ID
@@ -674,6 +669,5 @@ func channelRefreshCacheByID(id int, ctx context.Context) error {
 		channelKeyCache.Set(key.ID, channel.Keys[i])
 	}
 	channelKeyCacheNeedUpdateLock.Unlock()
-	channelCache.Set(channel.ID, channel)
-	return nil
+	channelCache.Set(channel.ID, *channel)
 }

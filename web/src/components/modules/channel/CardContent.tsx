@@ -83,6 +83,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
     const handleUpdate = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const req: UpdateChannelRequest = { id: channel.id };
+        if (formData.extension_bindings?.length) req.extension_bindings = formData.extension_bindings;
 
         // only send changed fields to avoid accidental clears
         if (formData.name !== channel.name) req.name = formData.name;

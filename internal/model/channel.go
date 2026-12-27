@@ -21,26 +21,39 @@ const (
 )
 
 type Channel struct {
-	ID                       int            `json:"id" gorm:"primaryKey"`
-	Name                     string         `json:"name" gorm:"unique;not null"`
-	Type                     llm.APIFormat  `json:"type"`
-	Enabled                  bool           `json:"enabled" gorm:"default:true"`
-	BaseUrls                 []BaseUrl      `json:"base_urls" gorm:"serializer:json"`
-	Keys                     []ChannelKey   `json:"keys" gorm:"foreignKey:ChannelID"`
-	Model                    string         `json:"model"`
-	CustomModel              string         `json:"custom_model"`
-	Proxy                    bool           `json:"proxy" gorm:"default:false"`
-	AutoSync                 bool           `json:"auto_sync" gorm:"default:false"`
-	RateMultiplier           float64        `json:"rate_multiplier" gorm:"default:1"`
-	RateMultiplierAutoSynced bool           `json:"rate_multiplier_auto_synced" gorm:"default:false"`
-	Priority                 int            `json:"priority" gorm:"default:0"`
-	AutoGroup                AutoGroupType  `json:"auto_group" gorm:"default:0"`
-	CustomHeader             []CustomHeader `json:"custom_header" gorm:"serializer:json"`
-	ParamOverride            *string        `json:"param_override"`
-	ParamAppend              *string        `json:"param_append"`
-	ChannelProxy             *string        `json:"channel_proxy"`
-	Stats                    *StatsChannel  `json:"stats,omitempty" gorm:"foreignKey:ChannelID"`
-	MatchRegex               *string        `json:"match_regex"`
+	ID                       int                            `json:"id" gorm:"primaryKey"`
+	Name                     string                         `json:"name" gorm:"unique;not null"`
+	Type                     llm.APIFormat                  `json:"type"`
+	Enabled                  bool                           `json:"enabled" gorm:"default:true"`
+	BaseUrls                 []BaseUrl                      `json:"base_urls" gorm:"serializer:json"`
+	Keys                     []ChannelKey                   `json:"keys" gorm:"foreignKey:ChannelID"`
+	Model                    string                         `json:"model"`
+	CustomModel              string                         `json:"custom_model"`
+	Proxy                    bool                           `json:"proxy" gorm:"default:false"`
+	AutoSync                 bool                           `json:"auto_sync" gorm:"default:false"`
+	RateMultiplier           float64                        `json:"rate_multiplier" gorm:"default:1"`
+	RateMultiplierAutoSynced bool                           `json:"rate_multiplier_auto_synced" gorm:"default:false"`
+	Priority                 int                            `json:"priority" gorm:"default:0"`
+	AutoGroup                AutoGroupType                  `json:"auto_group" gorm:"default:0"`
+	CustomHeader             []CustomHeader                 `json:"custom_header" gorm:"serializer:json"`
+	ParamOverride            *string                        `json:"param_override"`
+	ParamAppend              *string                        `json:"param_append"`
+	ChannelProxy             *string                        `json:"channel_proxy"`
+	Stats                    *StatsChannel                  `json:"stats,omitempty" gorm:"foreignKey:ChannelID"`
+	MatchRegex               *string                        `json:"match_regex"`
+	ExtensionBindings        []ChannelExtensionBindingInput `json:"extension_bindings,omitempty" gorm:"-"`
+}
+
+// ChannelExtensionBindingInput 是随渠道原子创建的新保护绑定，作用域由宿主填入。
+type ChannelExtensionBindingInput struct {
+	ExtensionID        string `json:"extension_id"`
+	ExpectedRevision   *int64 `json:"expected_revision"`
+	Enabled            bool   `json:"enabled"`
+	Required           bool   `json:"required"`
+	Mode               string `json:"mode"`
+	OnMismatch         string `json:"on_mismatch"`
+	ConfigOverrideJSON string `json:"config_override_json,omitempty"`
+	QuotaJSON          string `json:"quota_json,omitempty"`
 }
 
 type BaseUrl struct {
@@ -85,9 +98,10 @@ type ChannelUpdateRequest struct {
 	ParamAppend              *string         `json:"param_append,omitempty"`
 	MatchRegex               *string         `json:"match_regex,omitempty"`
 
-	KeysToAdd    []ChannelKeyAddRequest    `json:"keys_to_add,omitempty"`
-	KeysToUpdate []ChannelKeyUpdateRequest `json:"keys_to_update,omitempty"`
-	KeysToDelete []int                     `json:"keys_to_delete,omitempty"`
+	KeysToAdd         []ChannelKeyAddRequest         `json:"keys_to_add,omitempty"`
+	KeysToUpdate      []ChannelKeyUpdateRequest      `json:"keys_to_update,omitempty"`
+	KeysToDelete      []int                          `json:"keys_to_delete,omitempty"`
+	ExtensionBindings []ChannelExtensionBindingInput `json:"extension_bindings,omitempty"`
 }
 
 type ChannelKeyAddRequest struct {

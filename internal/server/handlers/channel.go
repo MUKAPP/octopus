@@ -79,6 +79,10 @@ func createChannel(c *gin.Context) {
 	}
 	channel.RateMultiplierAutoSynced = false
 	if err := op.ChannelCreate(&channel, c.Request.Context()); err != nil {
+		if len(channel.ExtensionBindings) > 0 {
+			extensionWriteError(c, err)
+			return
+		}
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -104,6 +108,10 @@ func updateChannel(c *gin.Context) {
 	}
 	channel, err := op.ChannelUpdate(&req, c.Request.Context())
 	if err != nil {
+		if len(req.ExtensionBindings) > 0 {
+			extensionWriteError(c, err)
+			return
+		}
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}

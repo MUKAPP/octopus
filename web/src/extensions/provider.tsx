@@ -13,6 +13,7 @@ import { createExtensionSDKContext, ensureGlobalExtensionHost } from './sdk';
 import { exitSafeUIMode, isSafeUIMode } from './safe-mode';
 import { UITargetInspector } from './inspector';
 import { IsolatedExtensionFrame } from './isolated-frame';
+import { registerDeclarativeUI } from './declarative-registration';
 
 function reportPlugin(item: UIManifestItem, error?: string) {
     extensionRegistry.setPluginInfo({
@@ -31,9 +32,10 @@ function supportsSDK(item: UIManifestItem) {
 }
 
 function registerHostedUI(item: UIManifestItem) {
+    const staging = extensionRegistry.createStaging(item.id, item.version);
+    registerDeclarativeUI(staging, item);
     if (item.trust_mode === 'isolated' && item.client_entry_url) {
         if (!supportsSDK(item)) return reportPlugin(item, 'Incompatible SDK version');
-        const staging = extensionRegistry.createStaging(item.id, item.version);
         staging.pages.push({
             id: `isolated:${item.id}`,
             extensionId: item.id,
@@ -41,8 +43,8 @@ function registerHostedUI(item: UIManifestItem) {
             label: item.name || item.id,
             component: () => <IsolatedExtensionFrame item={item} />,
         });
-        extensionRegistry.commitStaging(staging);
     }
+    extensionRegistry.commitStaging(staging);
     reportPlugin(item);
 }
 
@@ -118,6 +120,7 @@ export function ExtensionHostProvider({
     const safeMode = isSafeUIMode();
     const [ready, setReady] = useState(safeMode || !enabled);
     const importedModule = useRef(false);
+    const registeredHosted = useRef(new Map<string, UIManifestItem>());
     const { data, error, isFetchedAfterMount } = useAdminUIManifest(enabled && !safeMode);
     // 重新登录时只执行本次挂载后获取的清单，不能从上一身份的缓存启动。
     const current = isFetchedAfterMount && !error ? data : undefined;
@@ -126,7 +129,11 @@ export function ExtensionHostProvider({
 
     useEffect(() => {
         extensionRegistry.setSafeMode(safeMode);
-        return () => extensionRegistry.disposeAll();
+        const registered = registeredHosted.current;
+        return () => {
+            extensionRegistry.disposeAll();
+            registered.clear();
+        };
     }, [enabled, safeMode]);
 
     useEffect(() => {
@@ -135,11 +142,19 @@ export function ExtensionHostProvider({
 
     // 隔离页和声明式贡献不需要导入同页模块，可以单独热更新。
     useEffect(() => {
-        if (!enabled || safeMode || !hosted) return;
-        for (const item of hosted) registerHostedUI(item);
-        return () => {
-            for (const item of hosted) extensionRegistry.disposePlugin(item.id);
-        };
+        if (!enabled || safeMode) return;
+        const registered = registeredHosted.current;
+        const next = new Map((hosted ?? []).map((item) => [item.id, item]));
+        for (const [id, item] of registered) {
+            if (next.get(id) === item) continue;
+            extensionRegistry.disposePlugin(id);
+            registered.delete(id);
+        }
+        for (const item of hosted ?? []) {
+            if (registered.get(item.id) === item) continue;
+            registerHostedUI(item);
+            registered.set(item.id, item);
+        }
     }, [enabled, safeMode, hosted]);
 
     useEffect(() => {
@@ -169,6 +184,7 @@ export function ExtensionHostProvider({
                     }
 
                     const staging = extensionRegistry.createStaging(item.id, item.version);
+                    registerDeclarativeUI(staging, item);
                     pending = staging;
                     try {
                         releaseHost ??= ensureGlobalExtensionHost(queryClient);

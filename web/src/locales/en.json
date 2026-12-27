@@ -1203,6 +1203,8 @@
         "componentFallback": "{owner} failed to load. The built-in view has been restored.",
         "channelBindingsTitle": "Active Extension Bindings",
         "logDecisionTitle": "Extension Decision",
+        "configSource": { "default": "Package default", "instance": "Extension instance", "binding": "Channel override" },
+        "declarative": { "inherit": "Inherit", "effectiveConfig": "Effective configuration", "channelHint": "Add protection with this channel save. The channel and new binding are committed together." },
         "inspector": {
             "title": "UI Target Inspector",
             "close": "Close inspector",

@@ -3,6 +3,18 @@ import { apiRequest } from './client';
 import { logger } from "@/lib/logger";
 import { formatCount, formatMoney, formatTime } from "@/lib/utils";
 import { StatsChannel, type StatsMetricsFormatted } from "./stats";
+import { extensionQueryKeys } from './extensions';
+
+export interface ChannelExtensionBindingInput {
+    extension_id: string;
+    expected_revision: number;
+    enabled: boolean;
+    required: boolean;
+    mode: 'enforce' | 'observe';
+    on_mismatch: 'skip_candidate' | 'reject_request';
+    config_override_json?: string;
+    quota_json?: string;
+}
 /**
  * 渠道类型枚举
  */
@@ -84,6 +96,7 @@ export type ChannelServer = Omit<Channel, "base_urls" | "custom_header" | "keys"
  * 创建渠道请求：必填字段 + 可选字段
  */
 export type CreateChannelRequest = {
+	extension_bindings?: ChannelExtensionBindingInput[];
 	name: string;
 	type: ChannelType;
 	enabled?: boolean;
@@ -107,6 +120,7 @@ export type CreateChannelRequest = {
  * 更新渠道请求：id + 可选字段 + keys diff
  */
 export type UpdateChannelRequest = {
+	extension_bindings?: ChannelExtensionBindingInput[];
 	id: number;
 	name?: string;
 	type?: ChannelType;
@@ -217,6 +231,7 @@ export function useCreateChannel() {
 		},
 		onSuccess: (data) => {
 			logger.log("渠道创建成功:", data);
+			void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
 			queryClient.invalidateQueries({ queryKey: ["channels", "list"] });
 			queryClient.invalidateQueries({ queryKey: ["models", "list"] });
 			queryClient.invalidateQueries({ queryKey: ["models", "channel"] });
@@ -253,6 +268,7 @@ export function useUpdateChannel() {
 		},
 		onSuccess: (data) => {
 			logger.log("渠道更新成功:", data);
+			void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
 			queryClient.invalidateQueries({ queryKey: ["channels", "list"] });
 			queryClient.invalidateQueries({ queryKey: ["models", "list"] });
 			queryClient.invalidateQueries({ queryKey: ["models", "channel"] });

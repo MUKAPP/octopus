@@ -1203,6 +1203,8 @@
         "componentFallback": "{owner} 載入失敗，已還原內建介面。",
         "channelBindingsTitle": "已生效擴充繫結",
         "logDecisionTitle": "擴充決策",
+        "configSource": { "default": "套件預設", "instance": "擴充實例", "binding": "供應源覆寫" },
+        "declarative": { "inherit": "繼承", "effectiveConfig": "生效配置", "channelHint": "隨本次供應源儲存新增保護繫結；供應源與新繫結共同提交。" },
         "inspector": {
             "title": "介面目標檢查器",
             "close": "關閉檢查器",

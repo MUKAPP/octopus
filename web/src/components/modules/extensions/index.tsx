@@ -76,6 +76,7 @@ import {
     enterSafeUIMode,
     extensionRegistry,
 } from '@/extensions';
+import { invalidConfigField } from '@/extensions/declarative-config';
 
 function parseJSONObject(raw?: string): Record<string, unknown> {
     if (!raw) return {};
@@ -105,30 +106,6 @@ function formatTimestamp(ts: number): string {
     return new Date(ms).toLocaleString();
 }
 
-// 仅预检数值输入与跨字段约束；持久化前由宿主对所有受影响的绑定做完整校验。
-function invalidConfigField(schema: Record<string, unknown> | undefined, config: Record<string, unknown>) {
-    const properties = (schema?.properties ?? {}) as Record<string, {
-        type?: string; min?: number; minimum?: number; max?: number; maximum?: number;
-    }>;
-    for (const [key, rule] of Object.entries(properties)) {
-        if (!Object.hasOwn(config, key) || (rule?.type !== 'integer' && rule?.type !== 'number')) continue;
-        const value = config[key];
-        if (typeof value !== 'number' || !Number.isFinite(value) || (rule.type === 'integer' && !Number.isInteger(value))
-            || value < (rule.min ?? rule.minimum ?? -Infinity) || value > (rule.max ?? rule.maximum ?? Infinity)) {
-            return key;
-        }
-    }
-    if (Array.isArray(schema?.constraints)) {
-        for (const { left, op, right } of schema.constraints) {
-            const a = config[left], b = config[right];
-            if (typeof a !== 'number' || typeof b !== 'number') continue;
-            if ((op === '<' && a >= b) || (op === '<=' && a > b) || (op === '>' && a <= b) || (op === '>=' && a < b)) {
-                return [left, op, right].join(' ');
-            }
-        }
-    }
-}
-
 function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const t = useTranslations('extensions');
     const ext = item.extension;
@@ -136,7 +113,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const configSchema = (manifest.configSchema ?? undefined) as Record<string, unknown> | undefined;
     const uiBlock = parseJSONObject(JSON.stringify(manifest.ui ?? {}));
     const uiClient = parseJSONObject(JSON.stringify(uiBlock.client ?? {}));
-    const hasUIClient = typeof uiClient.entrypoint === 'string' && uiClient.entrypoint.length > 0;
+    const hasUIClient = Object.keys(uiBlock).length > 0;
     const uiTrust = typeof uiClient.trust === 'string' ? uiClient.trust : 'declarative';
     const uiCapabilities = Array.isArray(uiClient.capabilities)
         ? uiClient.capabilities.filter((x): x is string => typeof x === 'string')

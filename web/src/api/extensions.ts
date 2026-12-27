@@ -147,6 +147,8 @@ export interface UIManifestItem {
     declarative_ui?: Record<string, unknown>;
     config?: Record<string, unknown>;
     config_schema?: Record<string, unknown>;
+    instance_revision: number;
+    config_sources?: Record<string, 'default' | 'instance'>;
     locales?: Record<string, Record<string, unknown>>;
 }
 

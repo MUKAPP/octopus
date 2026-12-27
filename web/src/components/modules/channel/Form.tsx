@@ -1,4 +1,4 @@
-import { AutoGroupType, ChannelType, type Channel, useFetchModel } from '@/api/channel';
+import { AutoGroupType, ChannelType, type Channel, type ChannelExtensionBindingInput, useFetchModel } from '@/api/channel';
 import {
     Select,
     SelectContent,
@@ -27,6 +27,7 @@ export interface ChannelKeyFormItem {
 }
 
 export interface ChannelFormData {
+    extension_bindings?: ChannelExtensionBindingInput[];
     name: string;
     type: ChannelType;
     base_urls: Channel['base_urls'];
@@ -730,7 +731,7 @@ export function ChannelForm({
                 </AccordionItem>
             </Accordion>
 
-            <ExtensionSlot id="channel.form" context={{ formData, onFormDataChange }} />
+            <ExtensionSlot id="channel.form" context={{ formData, onFormDataChange, idPrefix }} />
 
             <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-muted/20 border border-border/50">
                 <label className="flex items-center gap-2 cursor-pointer">

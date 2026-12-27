@@ -56,21 +56,23 @@ type ApproveUIGrantInput struct {
 
 // UIManifestItem 是下发给已认证前端运行时的单条扩展 UI 清单项。
 type UIManifestItem struct {
-	ID              string                    `json:"id"`
-	Name            string                    `json:"name"`
-	Version         string                    `json:"version"`
-	Priority        int                       `json:"priority"`
-	Surface         string                    `json:"surface"`
-	TrustMode       string                    `json:"trust_mode"`
-	AssetDigest     string                    `json:"asset_digest"`
-	SDKMajorVersion int                       `json:"sdk_major_version"`
-	Capabilities    []string                  `json:"capabilities"`
-	Client          *UIClientManifest         `json:"client,omitempty"`
-	ClientEntryURL  string                    `json:"client_entry_url,omitempty"`
-	DeclarativeUI   map[string]any            `json:"declarative_ui,omitempty"`
-	Config          map[string]any            `json:"config,omitempty"`
-	ConfigSchema    map[string]any            `json:"config_schema,omitempty"`
-	Locales         map[string]map[string]any `json:"locales,omitempty"`
+	ID               string                    `json:"id"`
+	Name             string                    `json:"name"`
+	Version          string                    `json:"version"`
+	Priority         int                       `json:"priority"`
+	Surface          string                    `json:"surface"`
+	TrustMode        string                    `json:"trust_mode"`
+	AssetDigest      string                    `json:"asset_digest"`
+	SDKMajorVersion  int                       `json:"sdk_major_version"`
+	Capabilities     []string                  `json:"capabilities"`
+	Client           *UIClientManifest         `json:"client,omitempty"`
+	ClientEntryURL   string                    `json:"client_entry_url,omitempty"`
+	DeclarativeUI    map[string]any            `json:"declarative_ui,omitempty"`
+	Config           map[string]any            `json:"config,omitempty"`
+	ConfigSchema     map[string]any            `json:"config_schema,omitempty"`
+	InstanceRevision int64                     `json:"instance_revision"`
+	ConfigSources    map[string]string         `json:"config_sources,omitempty"`
+	Locales          map[string]map[string]any `json:"locales,omitempty"`
 }
 
 // UIManifestResponse 是 GET /api/v1/extensions/ui/manifest 的返回结构。
@@ -439,10 +441,11 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 
 	var grants []struct {
 		model.ExtensionUIGrant
-		ConfigJSON    string
-		ServerVersion string
+		ConfigJSON       string
+		ServerVersion    string
+		InstanceRevision int64
 	}
-	if err := m.activeUIGrants(ctx).Select("extension_ui_grants.*, extensions.config_json, extensions.version AS server_version").
+	if err := m.activeUIGrants(ctx).Select("extension_ui_grants.*, extensions.config_json, extensions.version AS server_version, extensions.revision AS instance_revision").
 		Where("surface = ?", s).Find(&grants).Error; err != nil {
 		return nil, err
 	}
@@ -471,6 +474,13 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 		if err != nil {
 			continue
 		}
+		sources := make(map[string]string, len(mergedCfg))
+		for key := range mergedCfg {
+			sources[key] = "default"
+			if _, exists := instCfg[key]; exists {
+				sources[key] = "instance"
+			}
+		}
 		client := parseUIClientManifest(pkg.Manifest.UI)
 		entryURL := ""
 		if (grant.TrustMode == UITrustTrustedPage || grant.TrustMode == UITrustIsolated) && client != nil && strings.TrimSpace(client.Entrypoint) != "" {
@@ -496,21 +506,23 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 		}
 
 		resp.Extensions = append(resp.Extensions, UIManifestItem{
-			ID:              pkg.ID,
-			Name:            pkg.Manifest.Metadata.Name,
-			Version:         pkg.Version,
-			Priority:        pkg.Manifest.EffectivePriority(),
-			Surface:         s,
-			TrustMode:       grant.TrustMode,
-			AssetDigest:     grant.AssetDigest,
-			SDKMajorVersion: grant.SDKMajorVersion,
-			Capabilities:    caps,
-			Client:          client,
-			ClientEntryURL:  entryURL,
-			DeclarativeUI:   declarative,
-			Config:          mergedCfg,
-			ConfigSchema:    pkg.Manifest.ConfigSchema,
-			Locales:         loadPackageLocales(pkg),
+			ID:               pkg.ID,
+			Name:             pkg.Manifest.Metadata.Name,
+			Version:          pkg.Version,
+			Priority:         pkg.Manifest.EffectivePriority(),
+			Surface:          s,
+			TrustMode:        grant.TrustMode,
+			AssetDigest:      grant.AssetDigest,
+			SDKMajorVersion:  grant.SDKMajorVersion,
+			Capabilities:     caps,
+			Client:           client,
+			ClientEntryURL:   entryURL,
+			DeclarativeUI:    declarative,
+			Config:           mergedCfg,
+			ConfigSchema:     pkg.Manifest.ConfigSchema,
+			InstanceRevision: grant.InstanceRevision,
+			ConfigSources:    sources,
+			Locales:          loadPackageLocales(pkg),
 		})
 	}
 	slices.SortFunc(resp.Extensions, func(a, b UIManifestItem) int {

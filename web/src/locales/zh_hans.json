@@ -1203,6 +1203,8 @@
         "componentFallback": "{owner} 加载失败，已恢复内置界面。",
         "channelBindingsTitle": "已生效扩展绑定",
         "logDecisionTitle": "扩展决策",
+        "configSource": { "default": "包默认", "instance": "扩展实例", "binding": "渠道覆盖" },
+        "declarative": { "inherit": "继承", "effectiveConfig": "生效配置", "channelHint": "随本次渠道保存新增保护绑定；渠道与新绑定共同提交。" },
         "inspector": {
             "title": "界面目标检查器",
             "close": "关闭检查器",
