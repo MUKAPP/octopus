@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/looplj/axonhub/llm/httpclient"
 )
@@ -18,6 +19,10 @@ const debugRedactedValue = "[REDACTED]"
 // 原始正文与头部仅存于 record 私有字段，不进入列表、SSE、数据库或统计备份。
 type relayLogDebugAttempt struct {
 	request                  string
+	protocol                 string
+	isJSON                   bool
+	beforeTransform          string
+	normalized               string
 	requestHeaders           []RelayLogDebugHeader
 	requestHeadersBytes      int
 	requestHeadersTruncated  bool
@@ -165,8 +170,60 @@ headersLoop:
 	return stored, totalBytes, truncated
 }
 
-// RelayLogStoreDebugRequest 保存最终出站协议及参数覆盖处理后的请求正文及初始出站请求头。
-func RelayLogStoreDebugRequest(id int64, attemptIndex int, body []byte, headers http.Header) {
+// RelayLogStoreDebugInbound 复用注册时尚未合并渠道参数的标准化正文。
+func RelayLogStoreDebugInbound(id int64, raw, beforeParsedPatch []byte) {
+	relayLogStore.Lock()
+	defer relayLogStore.Unlock()
+	record := relayLogStore.records[id]
+	if record == nil || !record.overview.DebugEnabled {
+		return
+	}
+	record.debugInbound.raw = string(raw)
+	record.debugInbound.parsed = string(beforeParsedPatch)
+	if !record.overview.RequestContentTruncated {
+		record.debugInbound.normalized = record.overview.RequestContent
+	}
+}
+
+// RelayLogStoreReplay 一次读取同一请求和指定尝试，缺失的快照不从其他尝试推断。
+func RelayLogStoreReplay(id int64, attemptIndex int) (*extension.RequestReplay, bool) {
+	relayLogStore.RLock()
+	defer relayLogStore.RUnlock()
+	record := relayLogStore.records[id]
+	if record == nil {
+		return nil, false
+	}
+	r := extension.RequestReplay{
+		ClientProtocol: record.overview.ClientProtocol,
+		RequestModel:   record.overview.RequestModelName,
+		Raw:            record.debugInbound.raw,
+		Parsed:         cmp.Or(record.debugInbound.parsed, record.debugInbound.normalized),
+		Normalized:     record.debugInbound.normalized,
+	}
+	if attempt := record.debugBodies[attemptIndex]; attempt != nil {
+		r.Outbound, r.OutboundProtocol = attempt.request, attempt.protocol
+		r.OutboundJSON = attempt.isJSON
+		r.OutboundHeaders = make(http.Header)
+		for _, kv := range attempt.requestHeaders {
+			if kv.Name != "" && !extension.IsHeaderBlocked(kv.Name) {
+				r.OutboundHeaders.Add(kv.Name, kv.Value)
+			}
+		}
+		r.BeforeTransform = attempt.beforeTransform
+		r.CandidateNormalized = cmp.Or(attempt.normalized, r.Normalized)
+	}
+	return &r, true
+}
+
+// RelayLogDebugStages 仅在调试模式下随候选传至实际发送门。
+type RelayLogDebugStages struct {
+	BeforeTransform, Normalized []byte
+	Protocol                    string
+	IsJSON                      bool
+}
+
+// RelayLogStoreDebugRequest 保存冻结请求及其实际协议，并保留运行时用于候选的标准化视图。
+func RelayLogStoreDebugRequest(id int64, attemptIndex int, body []byte, headers http.Header, stages RelayLogDebugStages) {
 	sanitized, headerBytes, truncated := sanitizeDebugHeaders(headers)
 
 	relayLogStore.Lock()
@@ -180,6 +237,10 @@ func RelayLogStoreDebugRequest(id int64, attemptIndex int, body []byte, headers 
 	}
 	record.debugBodies[attemptIndex] = &relayLogDebugAttempt{
 		request:                 string(body),
+		protocol:                stages.Protocol,
+		isJSON:                  stages.IsJSON,
+		beforeTransform:         string(stages.BeforeTransform),
+		normalized:              string(stages.Normalized),
 		requestHeaders:          sanitized,
 		requestHeadersBytes:     headerBytes,
 		requestHeadersTruncated: truncated,

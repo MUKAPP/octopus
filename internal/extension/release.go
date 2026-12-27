@@ -86,7 +86,7 @@ func (m *Manager) prepareRelease(ctx context.Context, pkg *ScannedPackage, perms
 		// 冒烟请求同时包含请求、响应和流片段字段，不使用真实流量或生产状态。
 		for _, hook := range pkg.Manifest.Hooks {
 			trials = append(trials, DryRunInput{
-				Stage: string(hook), Protocol: "openai", RequestModel: "staging",
+				Stage: string(hook), Protocol: "openai/chat_completions", RequestModel: "staging",
 				ChannelID: 1, GroupID: 1,
 				Body: `{"model":"staging","stream":false,"messages":[{"role":"user","content":"staging"}],"choices":[{"index":0,"message":{"role":"assistant","content":"staging"},"delta":{"content":"staging"}}]}`,
 			})

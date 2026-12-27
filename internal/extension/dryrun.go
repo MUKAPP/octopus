@@ -1,12 +1,14 @@
 package extension
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bestruirui/octopus/internal/extension/conversation"
 	"github.com/bestruirui/octopus/internal/model"
@@ -28,6 +30,7 @@ type DryRunInput struct {
 	CompareVersion     string                      `json:"compare_version,omitempty"`
 	Stage              string                      `json:"stage,omitempty"`
 	Protocol           string                      `json:"protocol"`
+	ClientProtocol     string                      `json:"client_protocol,omitempty"`
 	APIKeyID           int                         `json:"api_key_id,omitempty"`
 	RequestModel       string                      `json:"request_model,omitempty"`
 	ChannelID          int                         `json:"channel_id,omitempty"`
@@ -41,6 +44,46 @@ type DryRunInput struct {
 	QuotaSnapshot      *DryRunQuotaSnapshot        `json:"quota_snapshot,omitempty"`
 	RecordAudit        bool                        `json:"record_audit,omitempty"`
 	RequestID          int64                       `json:"request_id,omitempty"`
+	Replay             *RequestReplay              `json:"-"`
+}
+
+// RequestReplay 由日志宿主提供，不接受客户端伪造冻结状态或替换协议。
+type RequestReplay struct {
+	Raw, Parsed, Normalized              string
+	BeforeTransform, CandidateNormalized string
+	Outbound, OutboundProtocol           string
+	OutboundJSON                         bool
+	OutboundHeaders                      http.Header
+	ClientProtocol, RequestModel         string
+}
+
+func (in *DryRunInput) selectReplay(hook Hook) error {
+	r := in.Replay
+	in.ClientProtocol, in.Protocol = r.ClientProtocol, r.ClientProtocol
+	in.RequestModel = cmp.Or(in.RequestModel, r.RequestModel)
+	switch hook {
+	case HookOnRequestReceived:
+		in.Body = r.Raw
+	case HookOnRequestParsed:
+		in.Body = r.Parsed
+	case HookOnSessionResolved, HookBeforeRoute, HookBeforeCandidate:
+		in.Body = r.Normalized
+	case HookBeforeOutboundTransform:
+		in.Body = r.BeforeTransform
+	case HookBeforeDispatch:
+		if !r.OutboundJSON || r.OutboundProtocol == "" {
+			return errors.New("outbound JSON snapshot or protocol unavailable")
+		}
+		in.Protocol, in.Body = r.OutboundProtocol, r.Outbound
+	case HookOnOutboundRequest:
+		return errors.New("frozen outbound snapshots only support beforeDispatch; supply a pre-transform body for onOutboundRequest")
+	default:
+		return fmt.Errorf("request snapshot cannot replay hook %q", hook)
+	}
+	if in.Body == "" || in.Protocol == "" || !utf8.ValidString(in.Body) {
+		return fmt.Errorf("%s snapshot unavailable; supply a complete JSON body", hook)
+	}
+	return nil
 }
 
 // DryRunResult 是离线试运行的结构化输出，不含任何敏感头或真实写操作副作用。
@@ -66,11 +109,11 @@ type DryRunResult struct {
 func stageSource(h Hook) string {
 	switch h {
 	case HookOnRequestReceived:
-		return "inbound"
+		return conversation.SourceInbound
 	case HookOnRequestParsed, HookOnSessionResolved, HookBeforeRoute, HookBeforeCandidate, HookBeforeOutboundTransform:
-		return "normalized"
+		return conversation.SourceNormalized
 	default:
-		return "outbound"
+		return conversation.SourceOutbound
 	}
 }
 
@@ -186,6 +229,11 @@ func (m *Manager) DryRun(ctx context.Context, in DryRunInput) (*DryRunResult, er
 	if err := ValidateHook(hook); err != nil {
 		return nil, err
 	}
+	if in.Replay != nil {
+		if err := in.selectReplay(hook); err != nil {
+			return nil, err
+		}
+	}
 
 	primary, err := m.runSingleDryRun(ctx, in, in.Version, hook)
 	if err != nil {
@@ -218,12 +266,22 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 	}
 	rawBody := []byte(in.Body)
 	source := stageSource(hook)
-	analysis := conversation.Analyze(in.Protocol, rawBody, source, conversation.AnalyzeOptions{
+	clientProtocol := cmp.Or(in.ClientProtocol, in.Protocol)
+	view := conversation.NewSnapshot(in.Protocol, rawBody, source, conversation.AnalyzeOptions{
 		Profile:   in.ClientProfile,
 		Truncated: in.Truncated,
 	})
+	analysis := view.Analysis()
+	if in.Truncated {
+		// 即使截断前缀恰好是合法 JSON，也不能暴露给脚本或据此推断会话。
+		rawBody = nil
+	}
 	// 试运行使用独立空响应链，不读取也不污染生产 ResponseChain。
-	session := conversation.ResolveIdentity(in.APIKeyID, headers, rawBody, in.Protocol, nil)
+	sessionBody, sessionProtocol := rawBody, analysis.Protocol
+	if in.Replay != nil && !in.Truncated {
+		sessionBody, sessionProtocol = []byte(in.Replay.Raw), clientProtocol
+	}
+	session := conversation.ResolveIdentity(in.APIKeyID, headers, sessionBody, sessionProtocol, nil)
 
 	cfg, err := compiled.Manifest.effectiveConfig(instCfg, in.ConfigOverride)
 	if err != nil {
@@ -233,7 +291,7 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 	ctxIn := &HookContextInput{
 		RequestID:          reqIDStringOrEmpty(in.RequestID),
 		APIKeyID:           in.APIKeyID,
-		ClientProtocol:     in.Protocol,
+		ClientProtocol:     clientProtocol,
 		RequestModel:       in.RequestModel,
 		RequestType:        "chat",
 		InboundHeaders:     headers,
@@ -251,6 +309,15 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 	}
 	if hook == HookBeforeRoute && in.ChannelID > 0 {
 		ctxIn.Candidates = []CandidateSummary{{ChannelID: in.ChannelID, ModelName: in.RequestModel}}
+	}
+	if r := in.Replay; r != nil && perms.Has(PermConversationReadInbound) {
+		opts := conversation.AnalyzeOptions{Profile: in.ClientProfile}
+		if source != conversation.SourceInbound && r.Raw != "" {
+			ctxIn.InboundConversation = conversation.NewSnapshot(clientProtocol, []byte(r.Raw), conversation.SourceInbound, opts)
+		}
+		if source == conversation.SourceOutbound && r.CandidateNormalized != "" {
+			ctxIn.NormalizedConversation = conversation.NewSnapshot(clientProtocol, []byte(r.CandidateNormalized), conversation.SourceNormalized, opts)
+		}
 	}
 	switch hook {
 	case HookOnOutboundResponse:
@@ -275,18 +342,21 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 		ctxIn.RequestSuccess = &success
 	}
 	switch source {
-	case "inbound":
+	case conversation.SourceInbound:
 		ctxIn.RawInboundBody = rawBody
-		ctxIn.InboundConversation = analysis.ToMap()
-	case "normalized":
+		ctxIn.InboundConversation = view
+	case conversation.SourceNormalized:
 		ctxIn.NormalizedBody = rawBody
-		ctxIn.InboundConversation = analysis.ToMap()
+		ctxIn.NormalizedConversation = view
 	default:
-		ctxIn.OutboundProtocol = in.Protocol
+		ctxIn.OutboundProtocol = analysis.Protocol
 		ctxIn.OutboundHeaders = headers
+		if in.Replay != nil {
+			ctxIn.OutboundHeaders = in.Replay.OutboundHeaders
+		}
 		ctxIn.OutboundBody = rawBody
 		ctxIn.OutboundIsJSON = json.Valid(rawBody)
-		ctxIn.OutboundConv = analysis.ToMap()
+		ctxIn.OutboundConv = view
 	}
 
 	// 默认只读隔离回调，历史试运行不写 KV。
@@ -317,7 +387,7 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 		Version:     resolvedVer,
 		Stage:       string(hook),
 		Source:      source,
-		Protocol:    in.Protocol,
+		Protocol:    analysis.Protocol,
 		Session:     session,
 		Analysis:    analysis,
 		Decision:    dec,
@@ -327,7 +397,7 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 	if execErr != nil {
 		res.Error = execErr.Error()
 		res.Decision = &Decision{Action: ActionSkipCandidate, Reason: "hook_error"}
-	} else if dec != nil && len(dec.Patch) > 0 && json.Valid(rawBody) {
+	} else if dec != nil && (dec.Action == ActionRewriteRequest || dec.Action == ActionRewriteResp || dec.Action == ActionRewriteEvent) && len(dec.Patch) > 0 && json.Valid(rawBody) {
 		opts := PatchOptions{RejectRootOp: true}
 		if hook == HookOnOutboundRequest {
 			opts.ProtectedPaths = []string{"/model", "/stream"}
@@ -339,7 +409,7 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 			res.PatchedBody = string(patched)
 		}
 	}
-	if dec != nil && len(dec.HeadersPatch) > 0 {
+	if execErr == nil && dec != nil && hook == HookOnOutboundRequest && (dec.Action == ActionRewriteRequest || dec.Action == ActionRewriteHeaders) && len(dec.HeadersPatch) > 0 {
 		res.HeadersPatch = dec.HeadersPatch
 		if _, err := ApplyHeaderPatch(headers.Clone(), dec.HeadersPatch); err != nil {
 			res.PatchError = err.Error()

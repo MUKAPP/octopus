@@ -10,6 +10,7 @@ import (
 	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/extension/conversation"
 	dbmodel "github.com/bestruirui/octopus/internal/model"
+	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/relay/balancer"
 	"github.com/gin-gonic/gin"
 	"github.com/looplj/axonhub/llm"
@@ -33,6 +34,12 @@ const (
 	relayDeferExtension
 )
 
+// inboundStages 在入站补丁前固定原文；标准化视图在解析补丁后独立更新。
+type inboundStages struct {
+	raw, normalized            *conversation.Snapshot
+	rawJSON, beforeParsedPatch []byte
+}
+
 type relayRun struct {
 	c               *gin.Context
 	inAdapter       transformer.Inbound
@@ -53,7 +60,7 @@ type relayRun struct {
 	extSnapshot          *extension.Snapshot
 	originalRequestModel string
 	sessionIdentity      conversation.SessionIdentity
-	inboundConv          map[string]any
+	stages               inboundStages
 	extSkippedChannels   map[int]struct{}
 	extRejectedErr       *relayExtensionRejectError
 
@@ -82,6 +89,7 @@ type relayAttempt struct {
 	attemptIndex     int
 	attemptRequest   *llm.Request
 	preparedOutbound *httpclient.Request
+	debugStages      op.RelayLogDebugStages
 	auditCorrelation *extension.AuditCorrelation
 	quotaLeases      []*extension.QuotaLease
 	quotaMu          sync.Mutex // 流式预读可能在主协程取消并结算时仍处于发送门。

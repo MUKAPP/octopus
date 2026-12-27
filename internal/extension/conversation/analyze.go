@@ -5,6 +5,13 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"sync"
+)
+
+const (
+	SourceInbound    = "inbound"
+	SourceNormalized = "normalized"
+	SourceOutbound   = "outbound"
 )
 
 // Analysis 描述单份入站、标准化或最终出站请求的对话结构统计结果。
@@ -34,6 +41,7 @@ type Analysis struct {
 	HasHistory      bool `json:"hasHistory"`
 	EstimatedTokens int  `json:"estimatedTokens"`
 
+	Protocol         string `json:"protocol"`
 	Source           string `json:"source"`
 	AlgorithmVersion string `json:"algorithmVersion"`
 }
@@ -64,6 +72,7 @@ func (a Analysis) ToMap() map[string]any {
 		"hasImages":            a.HasImages,
 		"hasHistory":           a.HasHistory,
 		"estimatedTokens":      a.EstimatedTokens,
+		"protocol":             a.Protocol,
 		"source":               a.Source,
 		"algorithmVersion":     a.AlgorithmVersion,
 	}
@@ -106,6 +115,7 @@ func DefaultClientProfile() *ClientProfile {
 type AnalyzeOptions struct {
 	Profile   *ClientProfile
 	Truncated bool
+	NonJSON   bool
 }
 
 func unavailableAnalysis(source, algoVer, reason string) Analysis {
@@ -117,15 +127,67 @@ func unavailableAnalysis(source, algoVer, reason string) Analysis {
 	}
 }
 
+// Snapshot 绑定一次不可变正文；多个授权 Hook 共享统计，补丁产生新快照。
+type Snapshot struct {
+	protocol string
+	analyze  func() Analysis
+}
+
+func NewSnapshot(protocol string, rawBody []byte, source string, opts AnalyzeOptions) *Snapshot {
+	proto := analysisProtocol(protocol, source)
+	return &Snapshot{protocol: proto, analyze: sync.OnceValue(func() Analysis {
+		return Analyze(proto, rawBody, source, opts)
+	})}
+}
+
+// NewNormalizedSnapshot 延迟序列化已去除原文和二进制字段的标准请求。
+func NewNormalizedSnapshot(request any) *Snapshot {
+	return &Snapshot{protocol: SourceNormalized, analyze: sync.OnceValue(func() Analysis {
+		body, err := json.Marshal(request)
+		if err != nil {
+			a := unavailableAnalysis(SourceNormalized, algorithmVersionForProtocol(SourceNormalized), "marshal_error")
+			a.Protocol = SourceNormalized
+			return a
+		}
+		return Analyze(SourceNormalized, body, SourceNormalized, AnalyzeOptions{})
+	})}
+}
+
+func (s *Snapshot) Analysis() Analysis { return s.analyze() }
+
+// AlgorithmVersion 读取审计元信息不触发正文解析。
+func (s *Snapshot) AlgorithmVersion() string {
+	if s == nil {
+		return ""
+	}
+	return algorithmVersionForProtocol(s.protocol)
+}
+
+func analysisProtocol(protocol, source string) string {
+	if source == SourceNormalized {
+		return SourceNormalized
+	}
+	return strings.ToLower(strings.TrimSpace(protocol))
+}
+
 // Analyze 按协议分发对话结构分析，不把 Responses 阈值或算法隐式套用到其他协议。
 func Analyze(protocol string, rawBody []byte, source string, opts AnalyzeOptions) Analysis {
 	if source == "" {
-		source = "outbound"
+		source = SourceOutbound
 	}
-	proto := strings.ToLower(strings.TrimSpace(protocol))
+	proto := analysisProtocol(protocol, source)
+	a := analyze(proto, rawBody, source, opts)
+	a.Protocol = proto
+	return a
+}
+
+func analyze(proto string, rawBody []byte, source string, opts AnalyzeOptions) Analysis {
 	algoVer := algorithmVersionForProtocol(proto)
 	if opts.Truncated {
 		return unavailableAnalysis(source, algoVer, "truncated_body")
+	}
+	if opts.NonJSON {
+		return unavailableAnalysis(source, algoVer, "non_json_body")
 	}
 	if len(bytes.TrimSpace(rawBody)) == 0 {
 		return unavailableAnalysis(source, algoVer, "empty_body")
@@ -138,12 +200,10 @@ func Analyze(protocol string, rawBody []byte, source string, opts AnalyzeOptions
 	switch proto {
 	case "openai/responses", "openai/responses_compact":
 		return analyzeResponses(rawBody, source, algoVer, profile)
-	case "openai/chat_completions", "doubao":
+	case "openai/chat_completions", "doubao", SourceNormalized:
 		return analyzeChatCompletions(rawBody, source, algoVer, profile)
 	case "anthropic/messages":
 		return analyzeAnthropicMessages(rawBody, source, algoVer, profile)
-	case "normalized":
-		return analyzeChatCompletions(rawBody, source, algoVer, profile)
 	default:
 		return unavailableAnalysis(source, algoVer, "unsupported_protocol")
 	}
@@ -157,7 +217,7 @@ func algorithmVersionForProtocol(proto string) string {
 		return "chat-v1"
 	case "anthropic/messages":
 		return "anthropic-v1"
-	case "normalized":
+	case SourceNormalized:
 		return "normalized-v1"
 	default:
 		return "unknown"

@@ -16,6 +16,7 @@ import (
 	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/extension/conversation"
 	dbmodel "github.com/bestruirui/octopus/internal/model"
+	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/relay/balancer"
 	"github.com/bestruirui/octopus/internal/utils/log"
 	"github.com/gin-gonic/gin"
@@ -179,19 +180,20 @@ func (r *relayRun) baseExtensionInput() *extension.HookContextInput {
 		apiKeyID = r.metrics.APIKeyID
 	}
 	in := &extension.HookContextInput{
-		RequestID:           r.requestIDString(),
-		APIKeyID:            apiKeyID,
-		ClientProtocol:      string(r.inboundType),
-		RequestModel:        reqModel,
-		OriginalModel:       r.originalRequestModel,
-		RequestType:         reqType,
-		Stream:              stream,
-		InboundHeaders:      r.effectiveInboundHeaders(),
-		InboundConversation: r.inboundConv,
-		SessionIDAvailable:  r.sessionIdentity.Available,
-		SessionTrusted:      r.sessionIdentity.Trusted,
-		SessionSource:       r.sessionIdentity.Source,
-		SessionRef:          r.sessionIdentity.Ref,
+		RequestID:              r.requestIDString(),
+		APIKeyID:               apiKeyID,
+		ClientProtocol:         string(r.inboundType),
+		RequestModel:           reqModel,
+		OriginalModel:          r.originalRequestModel,
+		RequestType:            reqType,
+		Stream:                 stream,
+		InboundHeaders:         r.effectiveInboundHeaders(),
+		InboundConversation:    r.stages.raw,
+		NormalizedConversation: r.stages.normalized,
+		SessionIDAvailable:     r.sessionIdentity.Available,
+		SessionTrusted:         r.sessionIdentity.Trusted,
+		SessionSource:          r.sessionIdentity.Source,
+		SessionRef:             r.sessionIdentity.Ref,
 	}
 	if r.c != nil && r.c.Request != nil {
 		if deadline, ok := r.c.Request.Context().Deadline(); ok {
@@ -484,29 +486,42 @@ func (r *relayRun) prepareCandidateWithExtensions(
 	outAdapter transformer.Outbound,
 	scope extension.BindingScope,
 	in *extension.HookContextInput,
+	debugStages *op.RelayLogDebugStages,
 ) (*httpclient.Request, *llm.Request, string, string, []*extension.QuotaLease, *extension.Verdict, error) {
 	candReq := cloneLLMRequestShallow(r.internalRequest)
 	candReq.Model = item.ModelName
 
-	if r.extSnapshot.HasHook(extension.HookBeforeOutboundTransform) {
+	hasBeforeOutboundTransform := r.extSnapshot.HasHook(extension.HookBeforeOutboundTransform)
+	if hasBeforeOutboundTransform || r.metrics.DebugEnabled {
 		normBytes, err := json.Marshal(filterRequestForLog(candReq))
 		if err == nil {
-			v := r.extManager.RunBeforeOutboundTransform(ctx, r.extSnapshot, scope, in, normBytes)
-			if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop || v.Action == extension.ActionSkipCandidate || v.Action == extension.ActionDeferCandidate {
-				return nil, nil, "", "", nil, v, nil
-			}
-			if v.BodyModified && len(v.Body) > 0 {
-				var patched llm.Request
-				if err := json.Unmarshal(v.Body, &patched); err != nil {
-					return nil, nil, "", "", nil, &extension.Verdict{
-						Action: extension.ActionSkipCandidate,
-						Reason: "transform_unmarshal_error",
-					}, nil
+			if r.metrics.DebugEnabled {
+				debugStages.BeforeTransform = normBytes
+				if hasBeforeOutboundTransform {
+					debugStages.Normalized = normBytes
 				}
-				patched.RawRequest = candReq.RawRequest
-				patched.Model = item.ModelName
-				preserveImageRequestBinaryFields(&patched, candReq)
-				candReq = &patched
+			}
+			if hasBeforeOutboundTransform {
+				v := r.extManager.RunBeforeOutboundTransform(ctx, r.extSnapshot, scope, in, normBytes)
+				if r.metrics.DebugEnabled && v.BodyModified {
+					debugStages.Normalized = v.Body
+				}
+				if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop || v.Action == extension.ActionSkipCandidate || v.Action == extension.ActionDeferCandidate {
+					return nil, nil, "", "", nil, v, nil
+				}
+				if v.BodyModified && len(v.Body) > 0 {
+					var patched llm.Request
+					if err := json.Unmarshal(v.Body, &patched); err != nil {
+						return nil, nil, "", "", nil, &extension.Verdict{
+							Action: extension.ActionSkipCandidate,
+							Reason: "transform_unmarshal_error",
+						}, nil
+					}
+					patched.RawRequest = candReq.RawRequest
+					patched.Model = item.ModelName
+					preserveImageRequestBinaryFields(&patched, candReq)
+					candReq = &patched
+				}
 			}
 		}
 	}
@@ -539,6 +554,7 @@ func (r *relayRun) prepareCandidateWithExtensions(
 	isJSON := isJSONContentType(httpReq.Headers.Get("Content-Type") + " " + httpReq.ContentType)
 	// 同一适配器可发送聊天、嵌入或图片请求，优先使用转换后的实际协议。
 	in.OutboundProtocol = cmp.Or(httpReq.APIFormat, string(outAdapter.APIFormat()))
+	in.OutboundConv = conversation.NewSnapshot(in.OutboundProtocol, httpReq.Body, conversation.SourceOutbound, conversation.AnalyzeOptions{NonJSON: !isJSON})
 	if r.extSnapshot.HasHook(extension.HookOnOutboundRequest) {
 		v := r.extManager.RunOnOutboundRequest(ctx, r.extSnapshot, scope, in, httpReq.Body, httpReq.Headers, isJSON)
 		if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop || v.Action == extension.ActionSkipCandidate || v.Action == extension.ActionDeferCandidate {
@@ -553,21 +569,6 @@ func (r *relayRun) prepareCandidateWithExtensions(
 	in.OutboundHeaders = httpReq.Headers.Clone()
 	in.OutboundBody = httpReq.Body
 	in.OutboundIsJSON = isJSON
-	if r.extSnapshot.NeedsOutboundConversation(scope) {
-		if isJSON {
-			conv := conversation.Analyze(in.OutboundProtocol, httpReq.Body, "outbound", conversation.AnalyzeOptions{
-				Profile: conversation.DefaultClientProfile(),
-			})
-			in.OutboundConv = conv.ToMap()
-		} else {
-			in.OutboundConv = conversation.Analysis{
-				Available:         false,
-				UnavailableReason: "non_json_body",
-				Source:            "outbound",
-				AlgorithmVersion:  "unknown",
-			}.ToMap()
-		}
-	}
 
 	dispatchVerdict := r.extManager.RunBeforeDispatch(ctx, r.extSnapshot, scope, in)
 	if dispatchVerdict.Action == extension.ActionRejectRequest || dispatchVerdict.Action == extension.ActionStop || dispatchVerdict.Action == extension.ActionSkipCandidate || dispatchVerdict.Action == extension.ActionDeferCandidate {
@@ -660,11 +661,8 @@ func (r *relayRun) resolveSessionAndInboundConversation(ctx context.Context, gro
 		string(r.inboundType),
 		r.extManager.ResponseChain(),
 	)
-	if r.extSnapshot.NeedsInboundConversation() && len(rawBody) > 0 {
-		conv := conversation.Analyze(string(r.inboundType), rawBody, "inbound", conversation.AnalyzeOptions{
-			Profile: conversation.DefaultClientProfile(),
-		})
-		r.inboundConv = conv.ToMap()
+	if r.stages.normalized == nil {
+		r.stages.normalized = conversation.NewNormalizedSnapshot(filterRequestForLog(r.internalRequest))
 	}
 	if r.extSnapshot.HasHook(extension.HookOnSessionResolved) {
 		in := r.baseExtensionInput()
@@ -747,11 +745,15 @@ func (r *relayRun) notifyRequestFinished(ctx context.Context, success bool) {
 }
 
 // runInboundRawExtension 在入站解析前运行 onRequestReceived。
-func runInboundRawExtension(c *gin.Context, inboundType llm.APIFormat, httpRequest *httpclient.Request, extMgr *extension.Manager, snap *extension.Snapshot) (*relayExtensionRejectError, error) {
-	if extMgr == nil || snap == nil || !snap.HasHook(extension.HookOnRequestReceived) {
-		return nil, nil
+func (s *inboundStages) runInboundRawExtension(c *gin.Context, inboundType llm.APIFormat, httpRequest *httpclient.Request, extMgr *extension.Manager, snap *extension.Snapshot) (*relayExtensionRejectError, error) {
+	isJSON := isJSONContentType(httpRequest.Headers.Get("Content-Type") + " " + httpRequest.ContentType)
+	if isJSON {
+		s.rawJSON = httpRequest.Body
 	}
-	if !isJSONContentType(httpRequest.Headers.Get("Content-Type") + " " + httpRequest.ContentType) {
+	if snap.NeedsInboundConversation() {
+		s.raw = conversation.NewSnapshot(string(inboundType), s.rawJSON, conversation.SourceInbound, conversation.AnalyzeOptions{NonJSON: !isJSON})
+	}
+	if !isJSON || extMgr == nil || !snap.HasHook(extension.HookOnRequestReceived) {
 		return nil, nil
 	}
 	var peek struct {
@@ -759,12 +761,13 @@ func runInboundRawExtension(c *gin.Context, inboundType llm.APIFormat, httpReque
 	}
 	_ = json.Unmarshal(httpRequest.Body, &peek)
 	in := &extension.HookContextInput{
-		RequestID:      strconv.FormatInt(relayRequestID(c), 10),
-		APIKeyID:       c.GetInt("api_key_id"),
-		ClientProtocol: string(inboundType),
-		RequestModel:   peek.Model,
-		InboundHeaders: httpRequest.Headers,
-		RawInboundBody: httpRequest.Body,
+		RequestID:           strconv.FormatInt(relayRequestID(c), 10),
+		APIKeyID:            c.GetInt("api_key_id"),
+		ClientProtocol:      string(inboundType),
+		RequestModel:        peek.Model,
+		InboundHeaders:      httpRequest.Headers,
+		RawInboundBody:      httpRequest.Body,
+		InboundConversation: s.raw,
 	}
 	v, err := extMgr.RunInboundHook(c.Request.Context(), snap, extension.HookOnRequestReceived, in, httpRequest.Body, extension.PatchOptions{RejectRootOp: true})
 	if err != nil {
@@ -793,7 +796,7 @@ func runInboundRawExtension(c *gin.Context, inboundType llm.APIFormat, httpReque
 }
 
 // runInboundParsedExtension 在标准化解析后、最终模型授权与分组解析前运行 onRequestParsed。
-func runInboundParsedExtension(c *gin.Context, inboundType llm.APIFormat, internalRequest *llm.Request, rawHeaders http.Header, extMgr *extension.Manager, snap *extension.Snapshot) (*llm.Request, *relayExtensionRejectError, error) {
+func (s *inboundStages) runInboundParsedExtension(c *gin.Context, inboundType llm.APIFormat, internalRequest *llm.Request, rawHeaders http.Header, extMgr *extension.Manager, snap *extension.Snapshot) (*llm.Request, *relayExtensionRejectError, error) {
 	if extMgr == nil || snap == nil || !snap.HasHook(extension.HookOnRequestParsed) {
 		return internalRequest, nil, nil
 	}
@@ -801,16 +804,19 @@ func runInboundParsedExtension(c *gin.Context, inboundType llm.APIFormat, intern
 	if err != nil {
 		return internalRequest, nil, nil
 	}
+	s.normalized = conversation.NewSnapshot(string(inboundType), body, conversation.SourceNormalized, conversation.AnalyzeOptions{})
 	in := &extension.HookContextInput{
-		RequestID:      strconv.FormatInt(relayRequestID(c), 10),
-		APIKeyID:       c.GetInt("api_key_id"),
-		ClientProtocol: string(inboundType),
-		RequestModel:   internalRequest.Model,
-		OriginalModel:  internalRequest.Model,
-		RequestType:    string(internalRequest.RequestType),
-		Stream:         internalRequest.Stream != nil && *internalRequest.Stream,
-		InboundHeaders: rawHeaders,
-		NormalizedBody: body,
+		RequestID:              strconv.FormatInt(relayRequestID(c), 10),
+		APIKeyID:               c.GetInt("api_key_id"),
+		ClientProtocol:         string(inboundType),
+		RequestModel:           internalRequest.Model,
+		OriginalModel:          internalRequest.Model,
+		RequestType:            string(internalRequest.RequestType),
+		Stream:                 internalRequest.Stream != nil && *internalRequest.Stream,
+		InboundHeaders:         rawHeaders,
+		NormalizedBody:         body,
+		InboundConversation:    s.raw,
+		NormalizedConversation: s.normalized,
 	}
 	v, err := extMgr.RunInboundHook(c.Request.Context(), snap, extension.HookOnRequestParsed, in, body, extension.PatchOptions{RejectRootOp: true})
 	if err != nil {
@@ -835,6 +841,8 @@ func runInboundParsedExtension(c *gin.Context, inboundType llm.APIFormat, intern
 		}
 		patched.RawRequest = internalRequest.RawRequest
 		preserveImageRequestBinaryFields(&patched, internalRequest)
+		s.beforeParsedPatch = body
+		s.normalized = conversation.NewNormalizedSnapshot(filterRequestForLog(&patched))
 		return &patched, nil, nil
 	}
 	return internalRequest, nil, nil

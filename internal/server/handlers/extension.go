@@ -406,52 +406,20 @@ func dryRunExtension(c *gin.Context) {
 
 	input := req.DryRunInput
 	if input.RequestID > 0 && input.Body == "" {
-		overview, exists := op.RelayLogStoreGet(input.RequestID)
+		idx := 0
+		if req.AttemptIndex != nil {
+			idx = *req.AttemptIndex
+		}
+		if idx < 0 {
+			resp.Error(c, http.StatusBadRequest, "attempt_index must be non-negative")
+			return
+		}
+		replay, exists := op.RelayLogStoreReplay(input.RequestID, idx)
 		if !exists {
 			resp.Error(c, http.StatusNotFound, "log not found")
 			return
 		}
-		if input.RequestModel == "" {
-			input.RequestModel = overview.RequestModelName
-		}
-		if input.Protocol == "" {
-			input.Protocol = overview.ClientProtocol
-		}
-
-		useOutbound := req.AttemptIndex != nil || input.Stage == "" || input.Stage == string(extension.HookBeforeDispatch) || input.Stage == string(extension.HookOnOutboundRequest)
-		if useOutbound {
-			idx := 0
-			if req.AttemptIndex != nil {
-				idx = *req.AttemptIndex
-			}
-			if idx < 0 {
-				resp.Error(c, http.StatusBadRequest, "attempt_index must be non-negative")
-				return
-			}
-			if debugBody, ok := op.RelayLogStoreDebugBody(input.RequestID, idx, false); ok {
-				if debugBody.Encoding != "utf-8" {
-					resp.Error(c, http.StatusBadRequest, "outbound attempt snapshot encoding is unsupported")
-					return
-				}
-				input.Body = debugBody.Content
-				input.Truncated = !debugBody.Complete
-				if len(debugBody.Headers) > 0 && len(input.Headers) == 0 {
-					hdrs := make(map[string]string, len(debugBody.Headers))
-					for _, kv := range debugBody.Headers {
-						if kv.Name != "" && !extension.IsHeaderBlocked(kv.Name) {
-							hdrs[kv.Name] = kv.Value
-						}
-					}
-					input.Headers = hdrs
-				}
-			} else {
-				resp.Error(c, http.StatusBadRequest, "outbound attempt snapshot unavailable")
-				return
-			}
-		} else if body, ok := op.RelayLogStoreBody(input.RequestID, false); ok {
-			input.Body = body.Content
-			input.Truncated = body.Truncated
-		}
+		input.Replay = replay
 	}
 
 	result, err := mgr.DryRun(c.Request.Context(), input)

@@ -117,6 +117,7 @@ type relayLogStoreRecord struct {
 	// responseImages 只保存图片的私有元信息（本地文件路径或远程 URL）；不进入 overview、
 	// 订阅快照或列表，也不保留输入 Base64，仅由正文按需接口与图片路由读取。
 	responseImages []relayLogStoredImage
+	debugInbound   struct{ raw, parsed, normalized string }
 	debugBodies    map[int]*relayLogDebugAttempt
 }
 
@@ -690,7 +691,9 @@ func RelayLogStoreComplete(id int64, state RelayLogState, log model.RelayLog, er
 func relayLogRecordBodyBytes(record *relayLogStoreRecord) int64 {
 	// RequestBody/ResponseBody 与 RelayLog 正文字段共享同一字符串数据，只计一次。
 	bytes := int64(len(record.overview.RequestContent) + len(record.overview.ResponseContent))
+	bytes += int64(len(record.debugInbound.raw) + len(record.debugInbound.parsed) + len(record.debugInbound.normalized))
 	for _, attempt := range record.debugBodies {
+		bytes += int64(len(attempt.normalized) + len(attempt.beforeTransform))
 		bytes += int64(len(attempt.request) + cap(attempt.response) + attempt.requestHeadersBytes + attempt.responseHeadersBytes)
 	}
 	return bytes

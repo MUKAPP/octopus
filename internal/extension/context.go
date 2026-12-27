@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/bestruirui/octopus/internal/extension/conversation"
 )
 
 // RouteInfo 描述当前候选路由与尝试的脱敏元信息（不含渠道 Key 明文）。
@@ -58,42 +60,44 @@ type TaskTickInfo struct {
 
 // HookContextInput 承载宿主构造的完整阶段上下文，再由 ProjectContext 按权限严格裁剪。
 type HookContextInput struct {
-	RequestID             string
-	APIKeyID              int
-	ClientProtocol        string
-	RequestModel          string
-	OriginalModel         string
-	RequestType           string
-	Stream                bool
-	Deadline              time.Time
-	SessionIDAvailable    bool
-	SessionTrusted        bool
-	SessionSource         string
-	SessionRef            string
-	InboundHeaders        http.Header
-	RawInboundBody        []byte
-	NormalizedBody        []byte
-	InboundConversation   map[string]any
-	Route                 *RouteInfo
-	Candidates            []CandidateSummary
-	OutboundProtocol      string
-	OutboundHeaders       http.Header
-	OutboundBody          []byte
-	OutboundIsJSON        bool
-	OutboundConv          map[string]any
-	ResponseStatusCode    int
-	ResponseHeaders       http.Header
-	ResponseBody          []byte
-	ResponseIsJSON        bool
-	StreamEventType       string
-	StreamEventData       []byte
-	StreamEventIsTerminal bool
-	StreamEventIndex      int
-	ErrorInfo             *ErrorSummary
-	TaskInfo              *TaskTickInfo
-	AttemptResult         *AttemptSummary
-	RequestSuccess        *bool
-	RequestDurationMS     int64
+	RequestID              string
+	APIKeyID               int
+	ClientProtocol         string
+	RequestModel           string
+	OriginalModel          string
+	RequestType            string
+	Stream                 bool
+	Deadline               time.Time
+	SessionIDAvailable     bool
+	SessionTrusted         bool
+	SessionSource          string
+	SessionRef             string
+	InboundHeaders         http.Header
+	RawInboundBody         []byte
+	NormalizedBody         []byte
+	OriginalConversation   *conversation.Snapshot
+	InboundConversation    *conversation.Snapshot
+	NormalizedConversation *conversation.Snapshot
+	Route                  *RouteInfo
+	Candidates             []CandidateSummary
+	OutboundProtocol       string
+	OutboundHeaders        http.Header
+	OutboundBody           []byte
+	OutboundIsJSON         bool
+	OutboundConv           *conversation.Snapshot
+	ResponseStatusCode     int
+	ResponseHeaders        http.Header
+	ResponseBody           []byte
+	ResponseIsJSON         bool
+	StreamEventType        string
+	StreamEventData        []byte
+	StreamEventIsTerminal  bool
+	StreamEventIndex       int
+	ErrorInfo              *ErrorSummary
+	TaskInfo               *TaskTickInfo
+	AttemptResult          *AttemptSummary
+	RequestSuccess         *bool
+	RequestDurationMS      int64
 }
 
 // RedactHeaders 返回过滤敏感头后的只读 Header 副本。
@@ -137,6 +141,14 @@ func decodeBodyForContext(raw []byte) (any, bool, string) {
 		return nil, false, "invalid_json"
 	}
 	return doc, true, ""
+}
+
+// 入站 Hook 的主视图随解析阶段切换，原始入站统计仍可独立对照。
+func (in *HookContextInput) inboundConversation() *conversation.Snapshot {
+	if in.NormalizedConversation != nil {
+		return in.NormalizedConversation
+	}
+	return in.InboundConversation
 }
 
 // ProjectContext 仅投影已授权权限允许访问的字段，杜绝越权读取正文、头或内部对象。
@@ -189,8 +201,17 @@ func ProjectContext(in *HookContextInput, granted PermissionSet, cfg map[string]
 	}
 	if granted.Has(PermConversationReadInbound) {
 		if in.InboundConversation != nil {
-			inbound["conversation"] = DeepCopyMap(in.InboundConversation)
-		} else {
+			inbound["conversation"] = in.InboundConversation.Analysis().ToMap()
+			inbound["rawConversation"] = inbound["conversation"]
+			if in.OriginalConversation != nil && in.OriginalConversation != in.InboundConversation {
+				inbound["rawConversation"] = in.OriginalConversation.Analysis().ToMap()
+			}
+		}
+		if in.NormalizedConversation != nil {
+			inbound["normalizedConversation"] = in.NormalizedConversation.Analysis().ToMap()
+			inbound["conversation"] = inbound["normalizedConversation"]
+		}
+		if in.inboundConversation() == nil {
 			inbound["conversation"] = map[string]any{
 				"available":         false,
 				"unavailableReason": "analyzer_not_available",
@@ -252,7 +273,7 @@ func ProjectContext(in *HookContextInput, granted PermissionSet, cfg map[string]
 		}
 		if granted.Has(PermConversationReadOutbound) {
 			if in.OutboundConv != nil {
-				outbound["conversation"] = DeepCopyMap(in.OutboundConv)
+				outbound["conversation"] = in.OutboundConv.Analysis().ToMap()
 			} else {
 				outbound["conversation"] = map[string]any{
 					"available":         false,

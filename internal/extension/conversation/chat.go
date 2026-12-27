@@ -27,6 +27,13 @@ func analyzeChatCompletions(rawBody []byte, source, algoVer string, profile *Cli
 	inAssistantTurn := false
 	inActionTurn := false
 	pendingCalls := make(map[string]int)
+	matchResult := func(result map[string]any) {
+		a.ToolResults++
+		if id := strings.TrimSpace(stringField(result, "tool_call_id")); pendingCalls[id] > 0 {
+			pendingCalls[id]--
+			a.MatchedToolCalls++
+		}
+	}
 	userEstimate := 0
 	userEstimateKnown := true
 
@@ -77,8 +84,14 @@ func analyzeChatCompletions(rawBody []byte, source, algoVer string, profile *Cli
 			a.AssistantMessages++
 			hasReasoning := strings.TrimSpace(stringField(obj, "reasoning_content")) != "" ||
 				strings.TrimSpace(stringField(obj, "reasoning")) != ""
-			if hasReasoning {
+			// llm.Message 可同时保留逐项推理和兼容文本，按项计数，避免重复。
+			items, _ := obj["reasoning_items"].([]any)
+			if source == SourceNormalized && len(items) > 0 {
+				a.ReasoningBlocks += len(items)
+				hasReasoning = true
+			} else if hasReasoning || (source == SourceNormalized && (stringField(obj, "reasoning_signature") != "" || stringField(obj, "redacted_reasoning_content") != "")) {
 				a.ReasoningBlocks++
+				hasReasoning = true
 			}
 			toolCallCount := 0
 			if tcs, ok := obj["tool_calls"].([]any); ok && len(tcs) > 0 {
@@ -109,15 +122,20 @@ func analyzeChatCompletions(rawBody []byte, source, algoVer string, profile *Cli
 				a.AssistantActionTurns++
 				inActionTurn = true
 			}
-
-		case "tool", "function":
-			a.ToolResults++
-			if callID := strings.TrimSpace(stringField(obj, "tool_call_id")); callID != "" {
-				if pendingCalls[callID] > 0 {
-					pendingCalls[callID]--
-					a.MatchedToolCalls++
+			if source == SourceNormalized {
+				results, _ := obj["inline_tool_results"].([]any)
+				for _, raw := range results {
+					result, ok := raw.(map[string]any)
+					if !ok {
+						return unavailableAnalysis(source, algoVer, "invalid_tool_result")
+					}
+					matchResult(result)
+					resetSegments()
 				}
 			}
+
+		case "tool", "function":
+			matchResult(obj)
 			resetSegments()
 
 		default:

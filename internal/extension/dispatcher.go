@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/extension/conversation"
 	"github.com/bestruirui/octopus/internal/model"
 )
 
@@ -153,7 +154,7 @@ func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBindi
 
 // RecordQuotaDecision 记录宿主账本裁决，与脚本的 beforeDispatch 决策使用同一候选关联。
 func (m *Manager) RecordQuotaDecision(ctx context.Context, in *HookContextInput, b *CompiledBinding, action DecisionAction, reason string) {
-	m.recordAudit(ctx, parseRequestID(in.RequestID), b, in.Route, HookBeforeDispatch, action, reason, "", "", nil, 0)
+	m.recordAudit(ctx, parseRequestID(in.RequestID), b, in.Route, HookBeforeDispatch, action, reason, "", in.OutboundConv.AlgorithmVersion(), nil, 0)
 }
 
 func reqIDStringOrEmpty(id int64) string {
@@ -193,16 +194,6 @@ func effectiveFailureAction(b *CompiledBinding, hook Hook) (DecisionAction, bool
 	return ActionSkipCandidate, true
 }
 
-func algoVersionFromConv(conv map[string]any) string {
-	if conv == nil {
-		return ""
-	}
-	if s, ok := conv["algorithmVersion"].(string); ok {
-		return s
-	}
-	return ""
-}
-
 func mergeVerdictPriority(current *Verdict, nextAction DecisionAction, reason, msg string, status int, b *CompiledBinding, algoVer string, fields map[string]any) {
 	if nextAction == ActionPass {
 		return
@@ -227,7 +218,7 @@ func mergeVerdictPriority(current *Verdict, nextAction DecisionAction, reason, m
 	current.Fields = fields
 }
 
-func (m *Manager) checkRequiredAvailability(ctx context.Context, snap *Snapshot, b *CompiledBinding, route *RouteInfo, hook Hook, reqID int64, verdict *Verdict) bool {
+func (m *Manager) checkRequiredAvailability(ctx context.Context, b *CompiledBinding, route *RouteInfo, hook Hook, reqID int64, verdict *Verdict, algoVer string) bool {
 	if !b.Record.Required {
 		return true
 	}
@@ -242,12 +233,10 @@ func (m *Manager) checkRequiredAvailability(ctx context.Context, snap *Snapshot,
 	if b.Record.OnMismatch == "reject_request" {
 		action = ActionRejectRequest
 	}
-	if b.Record.Mode == "observe" {
-		m.recordAudit(ctx, reqID, b, route, hook, action, reason, reason, "", nil, 0)
-		return false
+	m.recordAudit(ctx, reqID, b, route, hook, action, reason, reason, algoVer, nil, 0)
+	if b.Record.Mode != "observe" {
+		mergeVerdictPriority(verdict, action, reason, "required extension unavailable", http.StatusServiceUnavailable, b, algoVer, nil)
 	}
-	m.recordAudit(ctx, reqID, b, route, hook, action, reason, reason, "", nil, 0)
-	mergeVerdictPriority(verdict, action, reason, "required extension unavailable", http.StatusServiceUnavailable, b, "", nil)
 	return false
 }
 
@@ -265,6 +254,14 @@ func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook,
 
 	var mutatedPaths []string
 	currentBody := body
+	current := in.InboundConversation
+	if hook == HookOnRequestParsed {
+		current = in.NormalizedConversation
+	}
+	if current == nil {
+		current = conversation.NewSnapshot(in.ClientProtocol, body, stageSource(hook), conversation.AnalyzeOptions{})
+	}
+	algoVer := current.AlgorithmVersion()
 	for _, b := range bindings {
 		ae := b.Extension
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[hook] {
@@ -274,29 +271,32 @@ func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook,
 		inCopy := *in
 		if hook == HookOnRequestReceived {
 			inCopy.RawInboundBody = currentBody
+			inCopy.OriginalConversation = in.InboundConversation
+			inCopy.InboundConversation = current
 		} else {
 			inCopy.NormalizedBody = currentBody
+			inCopy.NormalizedConversation = current
 		}
 		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, hook, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, hook)
-			m.recordAudit(ctx, reqID, b, in.Route, hook, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
 			if block {
 				if failAct == ActionRejectRequest || failAct == ActionStop {
-					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, "", nil)
+					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, algoVer, nil)
 				} else {
-					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, "", nil)
+					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, algoVer, nil)
 				}
 			}
 			continue
 		}
 		if dec == nil || dec.Action == ActionPass {
-			m.recordAudit(ctx, reqID, b, in.Route, hook, ActionPass, decReason(dec), "", algoVersionFromConv(inCopy.InboundConversation), decAudit(dec), dur)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, ActionPass, decReason(dec), "", algoVer, decAudit(dec), dur)
 			continue
 		}
 		if b.Record.Mode == "observe" {
-			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVersionFromConv(inCopy.InboundConversation), dec.Audit, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 			continue
 		}
 		switch dec.Action {
@@ -305,26 +305,27 @@ func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook,
 			if status == 0 {
 				status = http.StatusForbidden
 			}
-			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVersionFromConv(inCopy.InboundConversation), dec.Audit, dur)
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVersionFromConv(inCopy.InboundConversation), dec.Audit)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit)
 			return verdict, nil
 		case ActionRewriteRequest:
 			if hasPathConflict(mutatedPaths, dec.Patch) {
-				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_conflict", "extension patch conflict", http.StatusInternalServerError, b, "", dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_conflict", "extension patch conflict", http.StatusInternalServerError, b, algoVer, dec.Audit)
 				return verdict, nil
 			}
 			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, patchOpts)
 			if err != nil {
-				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_error", "extension patch failed", http.StatusBadRequest, b, "", dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_error", "extension patch failed", http.StatusBadRequest, b, algoVer, dec.Audit)
 				return verdict, nil
 			}
 			currentBody = nextBody
+			current = conversation.NewSnapshot(in.ClientProtocol, currentBody, stageSource(hook), conversation.AnalyzeOptions{})
 			mutatedPaths = append(mutatedPaths, paths...)
 			verdict.Body = currentBody
 			verdict.BodyModified = true
-			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVersionFromConv(inCopy.InboundConversation), dec.Audit, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 		}
 	}
 	return verdict, nil
@@ -338,7 +339,7 @@ func (m *Manager) RunOnSessionResolved(ctx context.Context, snap *Snapshot, grou
 	}
 	reqID := parseRequestID(in.RequestID)
 	bindings := snap.MatchRequestBindings(groupID, in.RequestModel, in.APIKeyID)
-	algoVer := algoVersionFromConv(in.InboundConversation)
+	algoVer := in.inboundConversation().AlgorithmVersion()
 	for _, b := range bindings {
 		ae := b.Extension
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnSessionResolved] {
@@ -378,6 +379,7 @@ func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID in
 	}
 	reqID := parseRequestID(in.RequestID)
 	bindings := snap.MatchRequestBindings(groupID, in.RequestModel, in.APIKeyID)
+	algoVer := in.inboundConversation().AlgorithmVersion()
 	allowedIDs := make(map[int]struct{}, len(in.Candidates))
 	for _, c := range in.Candidates {
 		allowedIDs[c.ChannelID] = struct{}{}
@@ -392,14 +394,14 @@ func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID in
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeRoute, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookBeforeRoute)
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
 			if block {
-				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension route hook failed", http.StatusServiceUnavailable, b, "", nil)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension route hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
 				return verdict, nil
 			}
 			continue
 		}
-		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, dec.Action, dec.Reason, "", algoVersionFromConv(in.InboundConversation), dec.Audit, dur)
+		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 		if b.Record.Mode == "observe" || dec.Action == ActionPass {
 			continue
 		}
@@ -409,7 +411,7 @@ func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID in
 			if status == 0 {
 				status = http.StatusServiceUnavailable
 			}
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, "", dec.Audit)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit)
 			return verdict, nil
 		case ActionSkipCandidate:
 			for _, id := range dec.SkipChannelIDs {
@@ -441,8 +443,9 @@ func (m *Manager) RunBeforeCandidate(ctx context.Context, snap *Snapshot, scope 
 	}
 	reqID := parseRequestID(in.RequestID)
 	bindings := snap.MatchBindings(scope)
+	algoVer := in.inboundConversation().AlgorithmVersion()
 	for _, b := range bindings {
-		if !m.checkRequiredAvailability(ctx, snap, b, in.Route, HookBeforeCandidate, reqID, verdict) {
+		if !m.checkRequiredAvailability(ctx, b, in.Route, HookBeforeCandidate, reqID, verdict, algoVer) {
 			continue
 		}
 		ae := b.Extension
@@ -454,17 +457,17 @@ func (m *Manager) RunBeforeCandidate(ctx context.Context, snap *Snapshot, scope 
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeCandidate, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookBeforeCandidate)
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
 			if block {
-				mergeVerdictPriority(verdict, failAct, "hook_error", "extension candidate hook failed", http.StatusServiceUnavailable, b, "", nil)
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension candidate hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
 			}
 			continue
 		}
-		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, dec.Action, dec.Reason, "", algoVersionFromConv(in.InboundConversation), dec.Audit, dur)
+		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 		if b.Record.Mode == "observe" || dec.Action == ActionPass {
 			continue
 		}
-		mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVersionFromConv(in.InboundConversation), dec.Audit)
+		mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit)
 	}
 	return verdict
 }
@@ -478,6 +481,8 @@ func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot
 	reqID := parseRequestID(in.RequestID)
 	bindings := snap.MatchBindings(scope)
 	currentBody := body
+	in.NormalizedConversation = conversation.NewSnapshot(in.ClientProtocol, body, conversation.SourceNormalized, conversation.AnalyzeOptions{})
+	algoVer := in.NormalizedConversation.AlgorithmVersion()
 	var mutatedPaths []string
 	for _, b := range bindings {
 		ae := b.Extension
@@ -491,38 +496,39 @@ func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeOutboundTransform, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookBeforeOutboundTransform)
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
 			if block {
-				mergeVerdictPriority(verdict, failAct, "hook_error", "extension transform hook failed", http.StatusServiceUnavailable, b, "", nil)
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension transform hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
 			}
 			continue
 		}
 		if dec.Action == ActionPass || b.Record.Mode == "observe" {
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVersionFromConv(in.InboundConversation), dec.Audit, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 			continue
 		}
 		if dec.Action == ActionRejectRequest || dec.Action == ActionStop {
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", "", dec.Audit, dur)
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, "", dec.Audit)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit)
 			return verdict
 		}
 		if dec.Action == ActionRewriteRequest {
 			if hasPathConflict(mutatedPaths, dec.Patch) {
-				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "extension patch conflict", 0, b, "", dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "extension patch conflict", 0, b, algoVer, dec.Audit)
 				return verdict
 			}
 			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, PatchOptions{RejectRootOp: true})
 			if err != nil {
-				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "extension patch failed", 0, b, "", dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "extension patch failed", 0, b, algoVer, dec.Audit)
 				return verdict
 			}
 			currentBody = nextBody
+			in.NormalizedConversation = conversation.NewSnapshot(in.ClientProtocol, currentBody, conversation.SourceNormalized, conversation.AnalyzeOptions{})
 			mutatedPaths = append(mutatedPaths, paths...)
 			verdict.Body = currentBody
 			verdict.BodyModified = true
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", "", dec.Audit, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 		}
 	}
 	return verdict
@@ -537,6 +543,7 @@ func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scop
 	reqID := parseRequestID(in.RequestID)
 	bindings := snap.MatchBindings(scope)
 	currentBody := body
+	algoVer := in.OutboundConv.AlgorithmVersion()
 	var mutatedPaths []string
 	var mutatedHeaders []string
 	opts := PatchOptions{
@@ -558,75 +565,76 @@ func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scop
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnOutboundRequest, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookOnOutboundRequest)
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, failAct, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
 			if block {
-				mergeVerdictPriority(verdict, failAct, "hook_error", "extension outbound hook failed", http.StatusServiceUnavailable, b, "", nil)
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension outbound hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
 			}
 			continue
 		}
 		if dec.Action == ActionPass || b.Record.Mode == "observe" {
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVersionFromConv(in.OutboundConv), dec.Audit, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 			continue
 		}
 		switch dec.Action {
 		case ActionSkipCandidate, ActionRejectRequest, ActionStop:
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVersionFromConv(in.OutboundConv), dec.Audit, dur)
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVersionFromConv(in.OutboundConv), dec.Audit)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit)
 			return verdict
 		case ActionRewriteRequest:
 			if len(dec.Patch) > 0 {
 				if !isJSON {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "non_json_body", "non_json_body", "", dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "non_json_body", "cannot patch non-json outbound body", 0, b, "", dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "non_json_body", "non_json_body", algoVer, dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "non_json_body", "cannot patch non-json outbound body", 0, b, algoVer, dec.Audit)
 					return verdict
 				}
 				if hasPathConflict(mutatedPaths, dec.Patch) {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "outbound patch conflict", 0, b, "", dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "outbound patch conflict", 0, b, algoVer, dec.Audit)
 					return verdict
 				}
 				nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, opts)
 				if err != nil {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "outbound patch failed", 0, b, "", dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "outbound patch failed", 0, b, algoVer, dec.Audit)
 					return verdict
 				}
 				currentBody = nextBody
+				in.OutboundConv = conversation.NewSnapshot(in.OutboundProtocol, currentBody, conversation.SourceOutbound, conversation.AnalyzeOptions{})
 				mutatedPaths = append(mutatedPaths, paths...)
 				verdict.Body = currentBody
 				verdict.BodyModified = true
 			}
 			if len(dec.HeadersPatch) > 0 {
 				if hasHeaderConflict(mutatedHeaders, dec.HeadersPatch) {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", "", dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, "", dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", algoVer, dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, algoVer, dec.Audit)
 					return verdict
 				}
 				hPaths, err := ApplyHeaderPatch(headers, dec.HeadersPatch)
 				if err != nil {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, "", dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, algoVer, dec.Audit)
 					return verdict
 				}
 				mutatedHeaders = append(mutatedHeaders, hPaths...)
 				verdict.HeadersModified = true
 			}
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVersionFromConv(in.OutboundConv), dec.Audit, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 		case ActionRewriteHeaders:
 			if hasHeaderConflict(mutatedHeaders, dec.HeadersPatch) {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", "", dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, "", dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", algoVer, dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, algoVer, dec.Audit)
 				return verdict
 			}
 			hPaths, err := ApplyHeaderPatch(headers, dec.HeadersPatch)
 			if err != nil {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, "", dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, algoVer, dec.Audit)
 				return verdict
 			}
 			mutatedHeaders = append(mutatedHeaders, hPaths...)
 			verdict.HeadersModified = true
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVersionFromConv(in.OutboundConv), dec.Audit, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
 		}
 	}
 	return verdict
@@ -640,13 +648,13 @@ func (m *Manager) RunBeforeDispatch(ctx context.Context, snap *Snapshot, scope B
 	}
 	reqID := parseRequestID(in.RequestID)
 	bindings := snap.MatchBindings(scope)
-	algoVer := algoVersionFromConv(in.OutboundConv)
+	algoVer := in.OutboundConv.AlgorithmVersion()
 
 	for _, b := range bindings {
 		if b.Quota != nil && b.Record.Mode == "enforce" {
 			verdict.QuotaBindings = append(verdict.QuotaBindings, b)
 		}
-		if !m.checkRequiredAvailability(ctx, snap, b, in.Route, HookBeforeDispatch, reqID, verdict) {
+		if !m.checkRequiredAvailability(ctx, b, in.Route, HookBeforeDispatch, reqID, verdict, algoVer) {
 			continue
 		}
 		ae := b.Extension

@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,7 +116,8 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		extSnap = extMgr.Snapshot()
 	}
 
-	internalRequest, err := parseRequest(c, inboundType, inAdapter, extMgr, extSnap)
+	var stages inboundStages
+	internalRequest, err := stages.parseRequest(c, inboundType, inAdapter, extMgr, extSnap)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +129,7 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 	} else {
 		rawHeaders = c.Request.Header
 	}
-	internalRequest, rejErr, err := runInboundParsedExtension(c, inboundType, internalRequest, rawHeaders, extMgr, extSnap)
+	internalRequest, rejErr, err := stages.runInboundParsedExtension(c, inboundType, internalRequest, rawHeaders, extMgr, extSnap)
 	if err != nil {
 		resp.Error(c, http.StatusBadRequest, err.Error())
 		return nil, err
@@ -151,7 +153,11 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 	apiKeyID := c.GetInt("api_key_id")
 	iter := balancer.NewIterator(group, apiKeyID, internalRequest.Model)
 	debugEnabled, _ := op.SettingGetBool(dbmodel.SettingKeyDebugMode)
+	if !debugEnabled {
+		stages.rawJSON, stages.beforeParsedPatch = nil, nil
+	}
 	runObj := &relayRun{
+		stages:               stages,
 		c:                    c,
 		inAdapter:            inAdapter,
 		inboundType:          inboundType,
@@ -294,6 +300,10 @@ func (r *relayRun) registerActive() {
 	initialLog := r.metrics.buildRelayLog(nil, 0, nil, 0, "", 0, apiKeyName)
 	stream := r.internalRequest.Stream != nil && *r.internalRequest.Stream
 	op.RelayLogStoreStart(initialLog, r.metrics.StartTime, string(r.inboundType), stream)
+	if r.metrics.DebugEnabled {
+		op.RelayLogStoreDebugInbound(r.metrics.ID, r.stages.rawJSON, r.stages.beforeParsedPatch)
+		r.stages.rawJSON, r.stages.beforeParsedPatch = nil, nil
+	}
 	op.RelayActiveAdd(op.ActiveRelayRequest{
 		ID:                r.metrics.ID,
 		Time:              r.metrics.StartTime.Unix(),
@@ -654,6 +664,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		}
 
 		var preparedOutbound *httpclient.Request
+		var debugStages op.RelayLogDebugStages
 		var preparedReq *llm.Request
 		var preparedOverride, preparedAppend string
 		var quotaLeases []*extension.QuotaLease
@@ -696,7 +707,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 					r.extSnapshot.HasAnyQuotaBinding {
 					var verdict *extension.Verdict
 					var prepErr error
-					preparedOutbound, preparedReq, preparedOverride, preparedAppend, quotaLeases, verdict, prepErr = r.prepareCandidateWithExtensions(r.c.Request.Context(), item, channel, usedKey, outAdapter, scope, candIn)
+					preparedOutbound, preparedReq, preparedOverride, preparedAppend, quotaLeases, verdict, prepErr = r.prepareCandidateWithExtensions(r.c.Request.Context(), item, channel, usedKey, outAdapter, scope, candIn, &debugStages)
 					if prepErr != nil {
 						start := len(r.iter.Attempts())
 						r.iter.Skip(channel.ID, usedKey.ID, channel.Name, prepErr.Error())
@@ -744,6 +755,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		}
 		attempt := r.preparedAttempt(item, channel, usedKey, outAdapter)
 		attempt.preparedOutbound = preparedOutbound
+		attempt.debugStages = debugStages
 		attempt.auditCorrelation = auditCorrelation
 		attempt.quotaLeases = quotaLeases
 		if preparedReq != nil {
@@ -833,7 +845,7 @@ func (ra *relayAttempt) run() (bool, error) {
 }
 
 // parseRequest 解析并验证入站请求
-func parseRequest(c *gin.Context, inboundType llm.APIFormat, inAdapter transformer.Inbound, extMgr *extension.Manager, extSnap *extension.Snapshot) (*llm.Request, error) {
+func (s *inboundStages) parseRequest(c *gin.Context, inboundType llm.APIFormat, inAdapter transformer.Inbound, extMgr *extension.Manager, extSnap *extension.Snapshot) (*llm.Request, error) {
 	if inAdapter == nil {
 		err := fmt.Errorf("unsupported inbound type: %s", inboundType)
 		resp.Error(c, http.StatusBadRequest, err.Error())
@@ -846,7 +858,7 @@ func parseRequest(c *gin.Context, inboundType llm.APIFormat, inAdapter transform
 		return nil, err
 	}
 
-	if rejErr, extErr := runInboundRawExtension(c, inboundType, httpRequest, extMgr, extSnap); extErr != nil {
+	if rejErr, extErr := s.runInboundRawExtension(c, inboundType, httpRequest, extMgr, extSnap); extErr != nil {
 		resp.Error(c, http.StatusBadRequest, extErr.Error())
 		return nil, extErr
 	} else if rejErr != nil {
@@ -1361,7 +1373,10 @@ func (m *relayPipelineMiddleware) OnOutboundRawRequest(ctx context.Context, requ
 		m.attempt.finalizeOutboundRawRequest(request)
 	}
 	if m.attempt.metrics.DebugEnabled {
-		op.RelayLogStoreDebugRequest(m.attempt.metrics.ID, m.attempt.attemptIndex, request.Body, request.Headers)
+		stages := m.attempt.debugStages
+		stages.Protocol = cmp.Or(request.APIFormat, string(outboundFormat))
+		stages.IsJSON = isJSONContentType(request.Headers.Get("Content-Type") + " " + request.ContentType)
+		op.RelayLogStoreDebugRequest(m.attempt.metrics.ID, m.attempt.attemptIndex, request.Body, request.Headers, stages)
 	}
 	m.attempt.recordUpstreamModelName(extractUpstreamModelName(request, outboundFormat))
 	return request, nil
