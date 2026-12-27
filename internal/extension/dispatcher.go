@@ -260,7 +260,7 @@ func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook,
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[hook] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		inCopy := *in
 		if hook == HookOnRequestReceived {
 			inCopy.RawInboundBody = currentBody
@@ -334,7 +334,7 @@ func (m *Manager) RunOnSessionResolved(ctx context.Context, snap *Snapshot, grou
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnSessionResolved] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnSessionResolved, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
@@ -377,7 +377,7 @@ func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID in
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookBeforeRoute] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeRoute, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
@@ -439,7 +439,7 @@ func (m *Manager) RunBeforeCandidate(ctx context.Context, snap *Snapshot, scope 
 		if snap.DisableExtensions || ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookBeforeCandidate] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeCandidate, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
@@ -474,7 +474,7 @@ func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookBeforeOutboundTransform] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		inCopy := *in
 		inCopy.NormalizedBody = currentBody
 		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
@@ -539,7 +539,7 @@ func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scop
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnOutboundRequest] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		inCopy := *in
 		inCopy.OutboundBody = currentBody
 		inCopy.OutboundHeaders = headers
@@ -643,7 +643,7 @@ func (m *Manager) RunBeforeDispatch(ctx context.Context, snap *Snapshot, scope B
 		if snap.DisableExtensions || ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookBeforeDispatch] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeDispatch, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
@@ -691,7 +691,7 @@ func (m *Manager) RunNotificationHook(ctx context.Context, snap *Snapshot, hook 
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[hook] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(notifyCtx, ae.Compiled, hook, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
@@ -725,7 +725,7 @@ func (m *Manager) RunOnOutboundResponse(ctx context.Context, snap *Snapshot, sco
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnOutboundResponse] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		inCopy := *in
 		inCopy.ResponseBody = currentBody
 		inCopy.ResponseIsJSON = isJSON
@@ -786,7 +786,7 @@ func (m *Manager) RunOnStreamEvent(ctx context.Context, snap *Snapshot, scope Bi
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnStreamEvent] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		inCopy := *in
 		inCopy.StreamEventType = eventType
 		inCopy.StreamEventData = currentData
@@ -845,7 +845,7 @@ func (m *Manager) RunOnError(ctx context.Context, snap *Snapshot, scope BindingS
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnError] {
 			continue
 		}
-		cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, b.ConfigOverride)
+		cfg := b.EffectiveConfig
 		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnError, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
@@ -898,7 +898,7 @@ func (m *Manager) InvokeAction(ctx context.Context, extID, actionName string, pa
 	if !ok {
 		return nil, fmt.Errorf("%w: %s/%s", ErrExtensionActionNotFound, extID, actionName)
 	}
-	cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, nil)
+	cfg := ae.InstanceConfig
 	input := map[string]any{
 		"action":  actionName,
 		"payload": DeepCopyMap(payload),

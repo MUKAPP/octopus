@@ -41,12 +41,12 @@ type ActiveExtension struct {
 
 // CompiledBinding 是不可变快照中预解析的绑定条目（按优先级稳定排序）。
 type CompiledBinding struct {
-	Record         model.ExtensionBinding
-	Match          BindingMatch
-	ConfigOverride map[string]any
-	Quota          *QuotaConfig
-	Extension      *ActiveExtension
-	Priority       int
+	Record          model.ExtensionBinding
+	Match           BindingMatch
+	EffectiveConfig map[string]any
+	Quota           *QuotaConfig
+	Extension       *ActiveExtension
+	Priority        int
 }
 
 // Snapshot 是供在途请求无锁读取的不可变扩展运行时快照。
@@ -339,8 +339,14 @@ func (m *Manager) Reload(ctx context.Context) error {
 		}
 		ae.GrantedPermissions = NewPermissionSet(perms)
 
-		if rec.ConfigJSON != "" {
-			_ = json.Unmarshal([]byte(rec.ConfigJSON), &ae.InstanceConfig)
+		instance, err := configObject(rec.ConfigJSON)
+		if err == nil {
+			ae.InstanceConfig, err = manifest.effectiveConfig(instance, nil)
+		}
+		if err != nil {
+			ae.UnavailableReason = "invalid_instance_config"
+			next.Extensions[rec.ID] = ae
+			continue
 		}
 
 		if rec.Enabled && !m.disableExtensions {
@@ -387,8 +393,16 @@ func (m *Manager) Reload(ctx context.Context) error {
 			continue
 		}
 		cb.Match = match
-		if b.ConfigOverrideJSON != "" {
-			_ = json.Unmarshal([]byte(b.ConfigOverrideJSON), &cb.ConfigOverride)
+		if ae := cb.Extension; ae != nil && ae.Available {
+			cb.EffectiveConfig, err = ae.Manifest.bindingConfig(ae.InstanceConfig, b.ConfigOverrideJSON)
+			if err != nil {
+				// 仅此绑定不可用；保留必要保护与宿主配额，不影响同一实例的其他绑定。
+				log.Warnf("extension binding %d invalid config", b.ID)
+				unavailable := *ae
+				unavailable.Available = false
+				unavailable.UnavailableReason = "invalid_binding_config"
+				cb.Extension = &unavailable
+			}
 		}
 		if b.QuotaJSON != "" {
 			var q QuotaConfig
@@ -486,6 +500,7 @@ func (m *Manager) Scan() ([]ScannedPackage, []string, error) {
 
 // InstallInput 定义安装或更新扩展版本的参数。
 type InstallInput struct {
+	ExpectedRevision   *int64         `json:"expected_revision" binding:"required,gte=0"`
 	ID                 string         `json:"id"`
 	Version            string         `json:"version"`
 	ExpectedDigest     string         `json:"expected_digest,omitempty"`
@@ -515,11 +530,9 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		}
 	}
 
-	mergedCfg := MergeConfig(pkg.Manifest.Config, in.Config, nil)
-	if pkg.Manifest.ConfigSchema != nil {
-		if err := ValidateConfig(pkg.Manifest.ConfigSchema, mergedCfg); err != nil {
-			return nil, err
-		}
+	mergedCfg, err := pkg.Manifest.effectiveConfig(in.Config, nil)
+	if err != nil {
+		return nil, err
 	}
 	cfgJSONBytes, err := json.Marshal(mergedCfg)
 	if err != nil {
@@ -541,18 +554,33 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		}
 	}
 
+	// 进程内省略修订只允许首次安装，不能覆盖已有实例。
+	var expected int64
+	if in.ExpectedRevision != nil {
+		expected = *in.ExpectedRevision
+	}
 	now := time.Now().Unix()
 	var saved model.Extension
 	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing model.Extension
-		findErr := tx.Where("id = ?", pkg.ID).First(&existing).Error
-		rev := int64(1)
-		installedAt := now
-		if findErr == nil {
-			rev = existing.Revision + 1
-			installedAt = existing.InstalledAt
-		} else if !errors.Is(findErr, gorm.ErrRecordNotFound) {
+		existing, findErr := lockInstance(tx, pkg.ID)
+		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
 			return findErr
+		}
+		if existing.Revision != expected {
+			return ErrRevisionConflict
+		}
+		rev := existing.Revision + 1
+		installedAt := existing.InstalledAt
+		if findErr != nil {
+			installedAt = now
+			// 重装不能复用卸载前的修订号；微秒时间戳可由管理端精确表示。
+			var releases int64
+			if err := tx.Model(&model.ExtensionRelease{}).Where("extension_id = ?", pkg.ID).Count(&releases).Error; err != nil {
+				return err
+			}
+			if releases > 0 {
+				rev = time.Now().UnixMicro()
+			}
 		}
 
 		saved = model.Extension{
@@ -573,10 +601,14 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 			InstalledAt:            installedAt,
 			UpdatedAt:              now,
 		}
-		if err := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "id"}},
-			UpdateAll: true,
-		}).Create(&saved).Error; err != nil {
+		if findErr == nil {
+			if err := saveInstance(tx, &saved, expected); err != nil {
+				return err
+			}
+		} else if err := checkedWrite(tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&saved)); err != nil {
+			return err
+		}
+		if err := validateBindings(tx, pkg.ID, pkg.Manifest, mergedCfg); err != nil {
 			return err
 		}
 		// 旧版卸载可能遗留授权，重新安装不能恢复这些授权。
@@ -626,138 +658,195 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 	return &saved, nil
 }
 
-// SetEnabled 启用或停用指定扩展并原子重载快照。
-func (m *Manager) SetEnabled(ctx context.Context, id string, enabled bool) (*model.Extension, error) {
-	var rec model.Extension
-	if err := m.db.WithContext(ctx).Where("id = ?", id).First(&rec).Error; err != nil {
-		return nil, err
+// ErrRevisionConflict 表示调用方看到的记录已不是当前修订。
+var ErrRevisionConflict = errors.New("extension revision conflict")
+
+func checkedWrite(result *gorm.DB) error {
+	if result.Error != nil {
+		return result.Error
 	}
-	rec.Enabled = enabled
-	rec.Revision++
-	rec.UpdatedAt = time.Now().Unix()
-	if err := m.db.WithContext(ctx).Model(&model.Extension{}).Where("id = ?", id).
-		Updates(map[string]any{"enabled": enabled, "revision": rec.Revision, "updated_at": rec.UpdatedAt}).Error; err != nil {
+	if result.RowsAffected != 1 {
+		return ErrRevisionConflict
+	}
+	return nil
+}
+
+// 管理 API 显式传入修订；已有进程内调用以调用开始时的快照为准。
+func (m *Manager) expectedRevision(id string, expected []int64) int64 {
+	if len(expected) == 1 {
+		return expected[0]
+	}
+	if len(expected) == 0 {
+		if ae := m.Snapshot().Extensions[id]; ae != nil {
+			return ae.Record.Revision
+		}
+	}
+	return 0
+}
+
+// 实例写入和绑定校验先锁定同一实例，避免两边分别按旧配置验证后同时提交。
+func lockInstance(tx *gorm.DB, id string) (*model.Extension, error) {
+	var rec model.Extension
+	err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).Where("id = ?", id).Take(&rec).Error
+	return &rec, err
+}
+
+func validateBindings(tx *gorm.DB, id string, manifest *Manifest, instance map[string]any) error {
+	var bindings []model.ExtensionBinding
+	if err := tx.Select("id", "config_override_json").Where("extension_id = ?", id).Find(&bindings).Error; err != nil {
+		return err
+	}
+	for _, b := range bindings {
+		if b.ConfigOverrideJSON != "" {
+			if _, err := manifest.bindingConfig(instance, b.ConfigOverrideJSON); err != nil {
+				return fmt.Errorf("binding %d: %w", b.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func saveInstance(tx *gorm.DB, rec *model.Extension, expected int64) error {
+	return checkedWrite(tx.Model(&model.Extension{}).Where("id = ? AND revision = ?", rec.ID, expected).
+		Select("*").Omit("id").Updates(rec))
+}
+
+func (m *Manager) updateInstance(ctx context.Context, id string, expected int64, apply func(*gorm.DB, *model.Extension) error) (*model.Extension, error) {
+	var saved *model.Extension
+	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		rec, err := lockInstance(tx, id)
+		if err != nil {
+			return err
+		}
+		if expected <= 0 || rec.Revision != expected {
+			return ErrRevisionConflict
+		}
+		if err := apply(tx, rec); err != nil {
+			return err
+		}
+		rec.Revision++
+		rec.UpdatedAt = time.Now().Unix()
+		saved = rec
+		return saveInstance(tx, rec, expected)
+	})
+	if err != nil {
 		return nil, err
 	}
 	if err := m.Reload(ctx); err != nil {
 		return nil, err
 	}
-	return &rec, nil
+	return saved, nil
+}
+
+// SetEnabled 启用或停用指定扩展并原子重载快照。
+func (m *Manager) SetEnabled(ctx context.Context, id string, enabled bool, expected ...int64) (*model.Extension, error) {
+	return m.updateInstance(ctx, id, m.expectedRevision(id, expected), func(tx *gorm.DB, rec *model.Extension) error {
+		rec.Enabled = enabled
+		if enabled {
+			return validateInstance(tx, rec)
+		}
+		return nil
+	})
+}
+
+func validateInstance(tx *gorm.DB, rec *model.Extension) error {
+	var manifest Manifest
+	if err := json.Unmarshal([]byte(rec.ManifestJSON), &manifest); err != nil {
+		return err
+	}
+	cfg, err := configObject(rec.ConfigJSON)
+	if err != nil {
+		return err
+	}
+	merged, err := manifest.effectiveConfig(cfg, nil)
+	if err != nil {
+		return err
+	}
+	return validateBindings(tx, rec.ID, &manifest, merged)
 }
 
 // UpdateConfig 校验并更新扩展实例配置。
-func (m *Manager) UpdateConfig(ctx context.Context, id string, cfg map[string]any) (*model.Extension, error) {
-	var rec model.Extension
-	if err := m.db.WithContext(ctx).Where("id = ?", id).First(&rec).Error; err != nil {
-		return nil, err
-	}
-	var manifest Manifest
-	if err := json.Unmarshal([]byte(rec.ManifestJSON), &manifest); err != nil {
-		return nil, err
-	}
-	merged := MergeConfig(manifest.Config, cfg, nil)
-	if manifest.ConfigSchema != nil {
-		if err := ValidateConfig(manifest.ConfigSchema, merged); err != nil {
-			return nil, err
+func (m *Manager) UpdateConfig(ctx context.Context, id string, cfg map[string]any, expected ...int64) (*model.Extension, error) {
+	return m.updateInstance(ctx, id, m.expectedRevision(id, expected), func(tx *gorm.DB, rec *model.Extension) error {
+		var manifest Manifest
+		if err := json.Unmarshal([]byte(rec.ManifestJSON), &manifest); err != nil {
+			return err
 		}
-	}
-	raw, err := json.Marshal(merged)
-	if err != nil {
-		return nil, err
-	}
-	rec.ConfigJSON = string(raw)
-	rec.Revision++
-	rec.UpdatedAt = time.Now().Unix()
-	if err := m.db.WithContext(ctx).Model(&model.Extension{}).Where("id = ?", id).
-		Updates(map[string]any{"config_json": rec.ConfigJSON, "revision": rec.Revision, "updated_at": rec.UpdatedAt}).Error; err != nil {
-		return nil, err
-	}
-	if err := m.Reload(ctx); err != nil {
-		return nil, err
-	}
-	return &rec, nil
+		merged, err := manifest.effectiveConfig(cfg, nil)
+		if err != nil {
+			return err
+		}
+		if err := validateBindings(tx, id, &manifest, merged); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(merged)
+		if err != nil {
+			return err
+		}
+		rec.ConfigJSON = string(raw)
+		return nil
+	})
 }
 
 // UpdatePermissions 显式更新已授予的后端权限（须为 Manifest 申请集合的子集）。
-func (m *Manager) UpdatePermissions(ctx context.Context, id string, perms []Permission) (*model.Extension, error) {
-	var rec model.Extension
-	if err := m.db.WithContext(ctx).Where("id = ?", id).First(&rec).Error; err != nil {
-		return nil, err
-	}
-	var manifest Manifest
-	if err := json.Unmarshal([]byte(rec.ManifestJSON), &manifest); err != nil {
-		return nil, err
-	}
-	requested := NewPermissionSet(manifest.Permissions)
-	granted := NewPermissionSet(perms)
-	for p := range granted {
-		if err := ValidatePermission(p); err != nil {
-			return nil, err
+func (m *Manager) UpdatePermissions(ctx context.Context, id string, perms []Permission, expected int64) (*model.Extension, error) {
+	return m.updateInstance(ctx, id, expected, func(_ *gorm.DB, rec *model.Extension) error {
+		var manifest Manifest
+		if err := json.Unmarshal([]byte(rec.ManifestJSON), &manifest); err != nil {
+			return err
 		}
-		if !requested.Has(p) {
-			return nil, fmt.Errorf("permission %q was not requested by manifest", p)
+		requested := NewPermissionSet(manifest.Permissions)
+		granted := NewPermissionSet(perms)
+		for p := range granted {
+			if err := ValidatePermission(p); err != nil {
+				return err
+			}
+			if !requested.Has(p) {
+				return fmt.Errorf("permission %q was not requested by manifest", p)
+			}
 		}
-	}
-	raw, err := json.Marshal(granted.Slice())
-	if err != nil {
-		return nil, err
-	}
-	rec.GrantedPermissionsJSON = string(raw)
-	rec.Revision++
-	rec.UpdatedAt = time.Now().Unix()
-	if err := m.db.WithContext(ctx).Model(&model.Extension{}).Where("id = ?", id).
-		Updates(map[string]any{"granted_permissions_json": rec.GrantedPermissionsJSON, "revision": rec.Revision, "updated_at": rec.UpdatedAt}).Error; err != nil {
-		return nil, err
-	}
-	if err := m.Reload(ctx); err != nil {
-		return nil, err
-	}
-	return &rec, nil
+		raw, err := json.Marshal(granted.Slice())
+		if err != nil {
+			return err
+		}
+		rec.GrantedPermissionsJSON = string(raw)
+		return nil
+	})
 }
 
 // Rollback 将扩展活动指针回滚到指定历史发布版本（保留已消耗额度）。
-func (m *Manager) Rollback(ctx context.Context, id, targetVersion string) (*model.Extension, error) {
-	var release model.ExtensionRelease
-	if err := m.db.WithContext(ctx).Where("extension_id = ? AND version = ?", id, targetVersion).First(&release).Error; err != nil {
-		return nil, err
-	}
+func (m *Manager) Rollback(ctx context.Context, id, targetVersion string, expected int64) (*model.Extension, error) {
 	pkg, err := ScanPackageDir(m.dir, id, targetVersion)
 	if err != nil {
 		return nil, err
 	}
-	if pkg.ContentDigest != release.ContentDigest {
-		return nil, fmt.Errorf("rollback package digest mismatch for %s@%s", id, targetVersion)
-	}
-	var rec model.Extension
-	if err := m.db.WithContext(ctx).Where("id = ?", id).First(&rec).Error; err != nil {
-		return nil, err
-	}
-	rec.Version = release.Version
-	rec.Name = pkg.Manifest.Metadata.Name
-	rec.Runtime = pkg.Manifest.EffectiveRuntimeType()
-	rec.Priority = pkg.Manifest.EffectivePriority()
-	rec.ContentDigest = release.ContentDigest
-	rec.PackagePath = release.PackagePath
-	rec.APIVersion = pkg.Manifest.APIVersion
-	rec.ManifestJSON = release.ManifestJSON
-	rec.ConfigJSON = release.ConfigJSON
-	rec.GrantedPermissionsJSON = release.GrantedPermissionsJSON
-	rec.ConfigSchemaVersion = pkg.Manifest.ConfigSchemaVersion
-	rec.Revision++
-	rec.UpdatedAt = time.Now().Unix()
-	if err := m.db.WithContext(ctx).Save(&rec).Error; err != nil {
-		return nil, err
-	}
-	if err := m.Reload(ctx); err != nil {
-		return nil, err
-	}
-	return &rec, nil
+	return m.updateInstance(ctx, id, expected, func(tx *gorm.DB, rec *model.Extension) error {
+		var release model.ExtensionRelease
+		if err := tx.Where("extension_id = ? AND version = ?", id, targetVersion).First(&release).Error; err != nil {
+			return err
+		}
+		if pkg.ContentDigest != release.ContentDigest {
+			return fmt.Errorf("rollback package digest mismatch for %s@%s", id, targetVersion)
+		}
+		rec.Version = release.Version
+		rec.Name = pkg.Manifest.Metadata.Name
+		rec.Runtime = pkg.Manifest.EffectiveRuntimeType()
+		rec.Priority = pkg.Manifest.EffectivePriority()
+		rec.ContentDigest = release.ContentDigest
+		rec.PackagePath = release.PackagePath
+		rec.APIVersion = pkg.Manifest.APIVersion
+		rec.ManifestJSON = release.ManifestJSON
+		rec.ConfigJSON = release.ConfigJSON
+		rec.GrantedPermissionsJSON = release.GrantedPermissionsJSON
+		rec.ConfigSchemaVersion = pkg.Manifest.ConfigSchemaVersion
+		return validateInstance(tx, rec)
+	})
 }
 
 // Uninstall 删除扩展记录并撤销所有界面的授权，保留发布历史、审计、配额和绑定。
-func (m *Manager) Uninstall(ctx context.Context, id string) error {
+func (m *Manager) Uninstall(ctx context.Context, id string, expected int64) error {
 	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("id = ?", id).Delete(&model.Extension{}).Error; err != nil {
+		if err := checkedWrite(tx.Where("id = ? AND revision = ?", id, expected).Delete(&model.Extension{})); err != nil {
 			return err
 		}
 		return revokeAllUIGrants(tx, id)
@@ -821,17 +910,52 @@ func (m *Manager) GetExtension(ctx context.Context, id string) (map[string]any, 
 	}, nil
 }
 
-// CreateBinding 创建宿主级扩展绑定并原子重载。
-func (m *Manager) CreateBinding(ctx context.Context, b *model.ExtensionBinding) (*model.ExtensionBinding, error) {
+func validateBindingConfig(tx *gorm.DB, b *model.ExtensionBinding, expected *int64) error {
+	rec, err := lockInstance(tx, b.ExtensionID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if expected != nil && *expected != 0 {
+			return ErrRevisionConflict
+		}
+		// 纯宿主配额无需安装扩展，但不能附带无法校验的插件配置。
+		if b.QuotaJSON != "" && b.ConfigOverrideJSON == "" {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if expected != nil && rec.Revision != *expected {
+		return ErrRevisionConflict
+	}
+	var manifest Manifest
+	if err := json.Unmarshal([]byte(rec.ManifestJSON), &manifest); err != nil {
+		return err
+	}
+	instance, err := configObject(rec.ConfigJSON)
+	if err != nil {
+		return err
+	}
+	_, err = manifest.bindingConfig(instance, b.ConfigOverrideJSON)
+	return err
+}
+
+// CreateBinding 在创建时核对所属扩展修订，并校验最终生效配置。
+func (m *Manager) CreateBinding(ctx context.Context, b *model.ExtensionBinding, expected ...int64) (*model.ExtensionBinding, error) {
 	if err := validateBindingRecord(b); err != nil {
 		return nil, err
 	}
+	rev := m.expectedRevision(b.ExtensionID, expected)
 	now := time.Now().Unix()
 	b.ID = 0
 	b.Revision = 1
 	b.CreatedAt = now
 	b.UpdatedAt = now
-	if err := m.db.WithContext(ctx).Create(b).Error; err != nil {
+	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := validateBindingConfig(tx, b, &rev); err != nil {
+			return err
+		}
+		return tx.Create(b).Error
+	}); err != nil {
 		return nil, err
 	}
 	if err := m.Reload(ctx); err != nil {
@@ -841,10 +965,13 @@ func (m *Manager) CreateBinding(ctx context.Context, b *model.ExtensionBinding) 
 }
 
 // UpdateBinding 更新绑定并递增修订号。
-func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *model.ExtensionBinding) (*model.ExtensionBinding, error) {
+func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *model.ExtensionBinding, expected int64) (*model.ExtensionBinding, error) {
 	var existing model.ExtensionBinding
 	if err := m.db.WithContext(ctx).Where("id = ?", id).First(&existing).Error; err != nil {
 		return nil, err
+	}
+	if existing.Revision != expected {
+		return nil, ErrRevisionConflict
 	}
 	if patch.ExtensionID != "" {
 		existing.ExtensionID = patch.ExtensionID
@@ -871,7 +998,13 @@ func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *model.Exte
 	}
 	existing.Revision++
 	existing.UpdatedAt = time.Now().Unix()
-	if err := m.db.WithContext(ctx).Save(&existing).Error; err != nil {
+	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := validateBindingConfig(tx, &existing, nil); err != nil {
+			return err
+		}
+		return checkedWrite(tx.Model(&model.ExtensionBinding{}).Where("id = ? AND revision = ?", id, expected).
+			Select("*").Omit("id").Updates(&existing))
+	}); err != nil {
 		return nil, err
 	}
 	if err := m.Reload(ctx); err != nil {
@@ -881,8 +1014,8 @@ func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *model.Exte
 }
 
 // DeleteBinding 删除绑定并原子重载。
-func (m *Manager) DeleteBinding(ctx context.Context, id int64) error {
-	if err := m.db.WithContext(ctx).Where("id = ?", id).Delete(&model.ExtensionBinding{}).Error; err != nil {
+func (m *Manager) DeleteBinding(ctx context.Context, id, expected int64) error {
+	if err := checkedWrite(m.db.WithContext(ctx).Where("id = ? AND revision = ?", id, expected).Delete(&model.ExtensionBinding{})); err != nil {
 		return err
 	}
 	return m.Reload(ctx)
@@ -925,12 +1058,6 @@ func validateBindingRecord(b *model.ExtensionBinding) error {
 	}
 	if _, err := parseBindingMatch(*b); err != nil {
 		return err
-	}
-	if b.ConfigOverrideJSON != "" {
-		var tmp map[string]any
-		if err := json.Unmarshal([]byte(b.ConfigOverrideJSON), &tmp); err != nil {
-			return fmt.Errorf("invalid config_override_json: %w", err)
-		}
 	}
 	if b.QuotaJSON != "" {
 		var q QuotaConfig

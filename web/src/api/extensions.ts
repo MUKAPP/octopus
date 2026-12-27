@@ -325,10 +325,12 @@ export function useScanExtensions() {
     });
 }
 
+type ExpectedRevision = { expected_revision: number };
+
 export function useInstallExtension() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (payload: {
+        mutationFn: (payload: ExpectedRevision & {
             id: string;
             version: string;
             expected_digest?: string;
@@ -345,10 +347,10 @@ export function useInstallExtension() {
 export function useEnableExtension() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+        mutationFn: ({ id, enabled, expected_revision }: ExpectedRevision & { id: string; enabled: boolean }) =>
             apiRequest<ExtensionRecord>(`/api/v1/extensions/${encodeURIComponent(id)}/enable`, {
                 method: 'POST',
-                body: { enabled },
+                body: { enabled, expected_revision },
             }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
@@ -359,10 +361,10 @@ export function useEnableExtension() {
 export function useUpdateExtensionConfig() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({ id, config }: { id: string; config: Record<string, unknown> }) =>
+        mutationFn: ({ id, config, expected_revision }: ExpectedRevision & { id: string; config: Record<string, unknown> }) =>
             apiRequest<ExtensionRecord>(`/api/v1/extensions/${encodeURIComponent(id)}/config`, {
                 method: 'PUT',
-                body: { config },
+                body: { config, expected_revision },
             }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
@@ -373,10 +375,10 @@ export function useUpdateExtensionConfig() {
 export function useUpdateExtensionPermissions() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({ id, permissions }: { id: string; permissions: string[] }) =>
+        mutationFn: ({ id, permissions, expected_revision }: ExpectedRevision & { id: string; permissions: string[] }) =>
             apiRequest<ExtensionRecord>(`/api/v1/extensions/${encodeURIComponent(id)}/permissions`, {
                 method: 'POST',
-                body: { permissions },
+                body: { permissions, expected_revision },
             }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
@@ -387,10 +389,10 @@ export function useUpdateExtensionPermissions() {
 export function useRollbackExtension() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({ id, version }: { id: string; version: string }) =>
+        mutationFn: ({ id, version, expected_revision }: ExpectedRevision & { id: string; version: string }) =>
             apiRequest<ExtensionRecord>(`/api/v1/extensions/${encodeURIComponent(id)}/rollback`, {
                 method: 'POST',
-                body: { version },
+                body: { version, expected_revision },
             }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
@@ -401,9 +403,9 @@ export function useRollbackExtension() {
 export function useUninstallExtension() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (id: string) =>
-            apiRequest<null>(`/api/v1/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-        onSuccess: (_, id) => {
+        mutationFn: ({ id, expected_revision }: { id: string } & ExpectedRevision) =>
+            apiRequest<null>(`/api/v1/extensions/${encodeURIComponent(id)}`, { method: 'DELETE', params: { expected_revision } }),
+        onSuccess: (_, { id }) => {
             removeAdminUI(queryClient, id);
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
         },
@@ -423,7 +425,7 @@ export function useExtensionBindings(extId?: string) {
 export function useCreateExtensionBinding() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (payload: Partial<ExtensionBinding>) =>
+        mutationFn: (payload: Partial<ExtensionBinding> & ExpectedRevision) =>
             apiRequest<ExtensionBinding>('/api/v1/extensions/bindings', { method: 'POST', body: payload }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
@@ -434,7 +436,7 @@ export function useCreateExtensionBinding() {
 export function useUpdateExtensionBinding() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({ id, payload }: { id: number; payload: Partial<ExtensionBinding> }) =>
+        mutationFn: ({ id, payload }: { id: number; payload: Partial<ExtensionBinding> & ExpectedRevision }) =>
             apiRequest<ExtensionBinding>(`/api/v1/extensions/bindings/${id}`, { method: 'PUT', body: payload }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
@@ -445,8 +447,8 @@ export function useUpdateExtensionBinding() {
 export function useDeleteExtensionBinding() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (id: number) =>
-            apiRequest<null>(`/api/v1/extensions/bindings/${id}`, { method: 'DELETE' }),
+        mutationFn: ({ id, expected_revision }: { id: number } & ExpectedRevision) =>
+            apiRequest<null>(`/api/v1/extensions/bindings/${id}`, { method: 'DELETE', params: { expected_revision } }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all });
         },
@@ -466,7 +468,7 @@ export function useExtensionUIGrants(extId?: string) {
 export function useApproveUIGrant() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (payload: {
+        mutationFn: (payload: ExpectedRevision & {
             extension_id: string;
             version: string;
             surface: 'admin' | 'apikey';
@@ -488,10 +490,10 @@ export function useApproveUIGrant() {
 export function useRevokeUIGrant() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({ id, surface }: { id: string; surface: 'admin' | 'apikey' }) =>
+        mutationFn: ({ id, surface, expected_revision }: ExpectedRevision & { id: string; surface: 'admin' | 'apikey' }) =>
             apiRequest<ExtensionUIGrant>(
                 `/api/v1/extensions/${encodeURIComponent(id)}/ui/revoke`,
-                { method: 'POST', body: { surface } },
+                { method: 'POST', body: { surface, expected_revision } },
             ),
         onSuccess: (_, { id, surface }) => {
             if (surface === 'admin') removeAdminUI(queryClient, id);

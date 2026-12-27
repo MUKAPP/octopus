@@ -1242,6 +1242,7 @@
             "configTitle": "配置",
             "configJson": "原始 JSON 配置",
             "invalidConfigJson": "配置必须是有效的 JSON 对象。",
+            "invalidConfigField": "配置不符合要求：{field}",
             "saveConfig": "保存配置",
             "rollbackTitle": "回滚版本",
             "rollback": "回滚",

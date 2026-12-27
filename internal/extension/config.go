@@ -143,8 +143,34 @@ func MergeConfig(manifestDefault, instanceConfig, bindingOverride map[string]any
 	return merged
 }
 
-// ValidateConfig 按清单声明的轻量 schema 校验配置对象。
-// 支持属性级 type/min/max/minimum/maximum/enum 与顶层 required。
+func configObject(raw string) (map[string]any, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil || cfg == nil {
+		return nil, fmt.Errorf("config must be a JSON object")
+	}
+	return cfg, nil
+}
+
+func (m *Manifest) effectiveConfig(instance, override map[string]any) (map[string]any, error) {
+	cfg := MergeConfig(m.Config, instance, override)
+	if err := ValidateConfig(m.ConfigSchema, cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func (m *Manifest) bindingConfig(instance map[string]any, raw string) (map[string]any, error) {
+	override, err := configObject(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid config_override_json: %w", err)
+	}
+	return m.effectiveConfig(instance, override)
+}
+
+// ValidateConfig 校验合并后的轻量 schema，包括顶层数值字段之间的约束。
 func ValidateConfig(schema map[string]any, cfg map[string]any) error {
 	if len(schema) == 0 {
 		return nil
@@ -158,13 +184,17 @@ func ValidateConfig(schema map[string]any, cfg map[string]any) error {
 			}
 		}
 	}
-	propsRaw, ok := schema["properties"]
-	if !ok {
-		return nil
-	}
+	propsRaw, exists := schema["properties"]
 	props, ok := propsRaw.(map[string]any)
-	if !ok {
+	if exists && !ok {
 		return fmt.Errorf("configSchema.properties must be an object")
+	}
+	if schema["additionalProperties"] == false {
+		for key := range cfg {
+			if _, ok := props[key]; !ok {
+				return fmt.Errorf("unknown config field %q", key)
+			}
+		}
 	}
 	for key, ruleRaw := range props {
 		val, exists := cfg[key]
@@ -177,6 +207,43 @@ func ValidateConfig(schema map[string]any, cfg map[string]any) error {
 		}
 		if err := validateConfigField(key, val, rule); err != nil {
 			return err
+		}
+	}
+	return validateConstraints(schema, cfg)
+}
+
+func validateConstraints(schema, cfg map[string]any) error {
+	raw, exists := schema["constraints"]
+	if !exists {
+		return nil
+	}
+	rules, ok := raw.([]any)
+	if !ok {
+		return fmt.Errorf("configSchema.constraints must be an array")
+	}
+	props, _ := schema["properties"].(map[string]any)
+	for i, item := range rules {
+		rule, _ := item.(map[string]any)
+		left, _ := rule["left"].(string)
+		right, _ := rule["right"].(string)
+		op, _ := rule["op"].(string)
+		if len(rule) != 3 || left == right || (op != "<" && op != "<=" && op != ">" && op != ">=") {
+			return fmt.Errorf("invalid configSchema.constraints[%d]", i)
+		}
+		for _, name := range []string{left, right} {
+			field, _ := props[name].(map[string]any)
+			if name == "" || (field["type"] != "number" && field["type"] != "integer") {
+				return fmt.Errorf("configSchema.constraints[%d] requires a numeric property %q", i, name)
+			}
+		}
+		// 可选字段缺失时不比较；必填性由 required 负责。
+		a, hasLeft := toFloat64(cfg[left])
+		b, hasRight := toFloat64(cfg[right])
+		if !hasLeft || !hasRight {
+			continue
+		}
+		if (op == "<" && a >= b) || (op == "<=" && a > b) || (op == ">" && a <= b) || (op == ">=" && a < b) {
+			return fmt.Errorf("config requires %q %s %q", left, op, right)
 		}
 	}
 	return nil

@@ -245,10 +245,13 @@ func (m *Manifest) Validate() error {
 		}
 	}
 
-	if m.ConfigSchema != nil && m.Config != nil {
-		if err := ValidateConfig(m.ConfigSchema, m.Config); err != nil {
-			return fmt.Errorf("default config validation failed: %w", err)
+	if m.Config == nil {
+		// 未提供默认值的包可以在安装时补齐必填字段，声明本身仍须合法。
+		if err := validateConstraints(m.ConfigSchema, nil); err != nil {
+			return err
 		}
+	} else if _, err := m.effectiveConfig(nil, nil); err != nil {
+		return fmt.Errorf("default config validation failed: %w", err)
 	}
 
 	if len(m.Tasks) > 0 {

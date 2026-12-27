@@ -360,6 +360,9 @@ http://localhost:5173
 ### 🧩 扩展安装与绑定
 
 - 清单中的 `priority` 默认为 `100`，数值越小越先执行，显式设置的 `0` 有效。
+- 配置按包默认值、实例配置、单条绑定覆盖逐层替换顶层字段。每条绑定独立校验；修改实例、安装或回滚时也会复核已有绑定（含停用项）。`configSchema.additionalProperties: false` 可拒绝未声明字段。
+- 在 `configSchema` 下用 `constraints: [{left: lower, op: "<", right: upper}]` 声明数值比较。两端须是 `properties` 中不同的 `integer` 或 `number` 字段，支持 `<`、`<=`、`>`、`>=`。缺少可选字段时跳过比较；必填项另列入 `required`。
+- 管理写入在 JSON 中传 `expected_revision`（DELETE 用同名查询参数）。安装新实例传 `0`；覆盖安装、启停、配置、权限、回滚、卸载、界面授权或撤销传 `extension.revision`，成功后实例修订递增。新建绑定也校验所属实例修订（无实例的纯配额绑定传 `0`），修改或删除绑定传绑定自身的 `revision`。不要使用列表顶层的快照修订。冲突返回 HTTP 409，刷新后再确认变更。
 - `POST /api/v1/extensions/bindings` 默认启用新绑定。传入 `enabled: false` 可创建禁用的绑定，即使设置了 `required: true` 也不会生效。
 - 渠道概览也会按 `match_json.channel_ids` 筛选全局绑定。渠道绑定的范围还包含其 `scope_id` 指定的渠道。其他条件在实际请求中匹配。
 - 仅已安装的扩展可以获得界面授权，授权独立于后端启用开关。卸载会撤销所有界面的授权并保留发布历史。重装相同 ID 和版本时须使用原包，界面需要重新授权；如果包内容有变，请发布新版本。

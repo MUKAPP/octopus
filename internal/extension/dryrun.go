@@ -10,6 +10,7 @@ import (
 
 	"github.com/bestruirui/octopus/internal/extension/conversation"
 	"github.com/bestruirui/octopus/internal/model"
+	"gorm.io/gorm"
 )
 
 // DryRunQuotaSnapshot 描述离线试运行可选传入的假设账本快照。
@@ -97,9 +98,6 @@ func (m *Manager) loadDryRunTarget(ctx context.Context, extID, version string, r
 				_ = json.Unmarshal([]byte(rec.GrantedPermissionsJSON), &granted)
 			}
 			perms = NewPermissionSet(granted)
-			if rec.ConfigJSON != "" {
-				_ = json.Unmarshal([]byte(rec.ConfigJSON), &instCfg)
-			}
 		} else {
 			return nil, nil, nil, "", fmt.Errorf("extension %q not found; specify version to dry-run an uninstalled package", extID)
 		}
@@ -110,9 +108,11 @@ func (m *Manager) loadDryRunTarget(ctx context.Context, extID, version string, r
 		}
 		manifest = pkg.Manifest
 		// 离线试运行允许显式传入预览权限（限定在 manifest 声明内）；未传时沿用已安装版本授权或 manifest 申请集。
-		if len(requestedPerms) > 0 {
-			perms = NewPermissionSet(requestedPerms)
-		} else if err := m.db.WithContext(ctx).Where("id = ?", extID).First(&rec).Error; err == nil && rec.GrantedPermissionsJSON != "" {
+		err = m.db.WithContext(ctx).Where("id = ?", extID).First(&rec).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, nil, "", err
+		}
+		if err == nil && rec.GrantedPermissionsJSON != "" {
 			var granted []Permission
 			_ = json.Unmarshal([]byte(rec.GrantedPermissionsJSON), &granted)
 			perms = NewPermissionSet(granted)
@@ -121,6 +121,13 @@ func (m *Manager) loadDryRunTarget(ctx context.Context, extID, version string, r
 		}
 	}
 
+	if rec.Version == resolvedVersion {
+		cfg, err := configObject(rec.ConfigJSON)
+		if err != nil {
+			return nil, nil, nil, "", err
+		}
+		instCfg = cfg
+	}
 	if len(requestedPerms) > 0 {
 		reqSet := NewPermissionSet(manifest.Permissions)
 		custom := NewPermissionSet(requestedPerms)
@@ -200,11 +207,9 @@ func (m *Manager) runSingleDryRun(ctx context.Context, in DryRunInput, version s
 	// 试运行使用独立空响应链，不读取也不污染生产 ResponseChain。
 	session := conversation.ResolveIdentity(in.APIKeyID, headers, rawBody, in.Protocol, nil)
 
-	cfg := MergeConfig(compiled.Manifest.Config, instCfg, in.ConfigOverride)
-	if compiled.Manifest.ConfigSchema != nil {
-		if err := ValidateConfig(compiled.Manifest.ConfigSchema, cfg); err != nil {
-			return nil, err
-		}
+	cfg, err := compiled.Manifest.effectiveConfig(instCfg, in.ConfigOverride)
+	if err != nil {
+		return nil, err
 	}
 
 	ctxIn := &HookContextInput{

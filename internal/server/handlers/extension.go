@@ -58,6 +58,25 @@ func requireExtensionManager(c *gin.Context) *extension.Manager {
 	return mgr
 }
 
+func deleteRevision(c *gin.Context) (int64, bool) {
+	rev, err := strconv.ParseInt(c.Query("expected_revision"), 10, 64)
+	if err != nil || rev <= 0 {
+		resp.Error(c, http.StatusBadRequest, "expected_revision must be a positive integer")
+		return 0, false
+	}
+	return rev, true
+}
+
+func extensionWriteError(c *gin.Context, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, extension.ErrRevisionConflict) {
+		status = http.StatusConflict
+	} else if errors.Is(err, gorm.ErrRecordNotFound) {
+		status = http.StatusNotFound
+	}
+	resp.Error(c, status, err.Error())
+}
+
 func listExtensions(c *gin.Context) {
 	mgr := requireExtensionManager(c)
 	if mgr == nil {
@@ -107,7 +126,7 @@ func installExtension(c *gin.Context) {
 	}
 	ext, err := mgr.Install(c.Request.Context(), req)
 	if err != nil {
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, ext)
@@ -136,19 +155,16 @@ func enableExtension(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Enabled bool `json:"enabled"`
+		ExpectedRevision int64 `json:"expected_revision" binding:"gt=0"`
+		Enabled          bool  `json:"enabled"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
 	}
-	ext, err := mgr.SetEnabled(c.Request.Context(), c.Param("id"), req.Enabled)
+	ext, err := mgr.SetEnabled(c.Request.Context(), c.Param("id"), req.Enabled, req.ExpectedRevision)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
-			return
-		}
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, ext)
@@ -160,19 +176,16 @@ func updateExtensionConfig(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Config map[string]any `json:"config"`
+		ExpectedRevision int64          `json:"expected_revision" binding:"gt=0"`
+		Config           map[string]any `json:"config" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
 	}
-	ext, err := mgr.UpdateConfig(c.Request.Context(), c.Param("id"), req.Config)
+	ext, err := mgr.UpdateConfig(c.Request.Context(), c.Param("id"), req.Config, req.ExpectedRevision)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
-			return
-		}
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, ext)
@@ -184,19 +197,16 @@ func updateExtensionPermissions(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Permissions []extension.Permission `json:"permissions"`
+		ExpectedRevision int64                  `json:"expected_revision" binding:"gt=0"`
+		Permissions      []extension.Permission `json:"permissions"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
 	}
-	ext, err := mgr.UpdatePermissions(c.Request.Context(), c.Param("id"), req.Permissions)
+	ext, err := mgr.UpdatePermissions(c.Request.Context(), c.Param("id"), req.Permissions, req.ExpectedRevision)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
-			return
-		}
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, ext)
@@ -208,31 +218,32 @@ func rollbackExtension(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Version string `json:"version" binding:"required"`
+		ExpectedRevision int64  `json:"expected_revision" binding:"gt=0"`
+		Version          string `json:"version" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
 	}
-	ext, err := mgr.Rollback(c.Request.Context(), c.Param("id"), req.Version)
+	ext, err := mgr.Rollback(c.Request.Context(), c.Param("id"), req.Version, req.ExpectedRevision)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
-			return
-		}
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, ext)
 }
 
 func uninstallExtension(c *gin.Context) {
+	expected, ok := deleteRevision(c)
+	if !ok {
+		return
+	}
 	mgr := requireExtensionManager(c)
 	if mgr == nil {
 		return
 	}
-	if err := mgr.Uninstall(c.Request.Context(), c.Param("id")); err != nil {
-		resp.Error(c, http.StatusInternalServerError, err.Error())
+	if err := mgr.Uninstall(c.Request.Context(), c.Param("id"), expected); err != nil {
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, nil)
@@ -257,14 +268,18 @@ func createExtensionBinding(c *gin.Context) {
 		return
 	}
 	// 在解码前设置默认值，显式的 enabled: false 会覆盖它。
-	req := model.ExtensionBinding{Enabled: true}
+	var req struct {
+		model.ExtensionBinding
+		ExpectedRevision *int64 `json:"expected_revision" binding:"required,gte=0"`
+	}
+	req.Enabled = true
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
 	}
-	created, err := mgr.CreateBinding(c.Request.Context(), &req)
+	created, err := mgr.CreateBinding(c.Request.Context(), &req.ExtensionBinding, *req.ExpectedRevision)
 	if err != nil {
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, created)
@@ -280,24 +295,27 @@ func updateExtensionBinding(c *gin.Context) {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
 		return
 	}
-	var req model.ExtensionBinding
+	var req struct {
+		ExpectedRevision int64 `json:"expected_revision" binding:"gt=0"`
+		model.ExtensionBinding
+	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
 	}
-	updated, err := mgr.UpdateBinding(c.Request.Context(), id, &req)
+	updated, err := mgr.UpdateBinding(c.Request.Context(), id, &req.ExtensionBinding, req.ExpectedRevision)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
-			return
-		}
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, updated)
 }
 
 func deleteExtensionBinding(c *gin.Context) {
+	expected, ok := deleteRevision(c)
+	if !ok {
+		return
+	}
 	mgr := requireExtensionManager(c)
 	if mgr == nil {
 		return
@@ -307,8 +325,8 @@ func deleteExtensionBinding(c *gin.Context) {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
 		return
 	}
-	if err := mgr.DeleteBinding(c.Request.Context(), id); err != nil {
-		resp.Error(c, http.StatusInternalServerError, err.Error())
+	if err := mgr.DeleteBinding(c.Request.Context(), id, expected); err != nil {
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, nil)
@@ -475,7 +493,7 @@ func approveExtensionUIGrant(c *gin.Context) {
 	}
 	grant, err := mgr.ApproveUIGrant(c.Request.Context(), req)
 	if err != nil {
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, grant)
@@ -487,19 +505,16 @@ func revokeExtensionUIGrant(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Surface string `json:"surface"`
+		ExpectedRevision int64  `json:"expected_revision" binding:"gt=0"`
+		Surface          string `json:"surface"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
 		return
 	}
-	grant, err := mgr.RevokeUIGrant(c.Request.Context(), c.Param("id"), req.Surface)
+	grant, err := mgr.RevokeUIGrant(c.Request.Context(), c.Param("id"), req.Surface, req.ExpectedRevision)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			resp.Error(c, http.StatusNotFound, resp.ErrResourceNotFound)
-			return
-		}
-		resp.Error(c, http.StatusBadRequest, err.Error())
+		extensionWriteError(c, err)
 		return
 	}
 	resp.Success(c, grant)

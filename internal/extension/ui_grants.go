@@ -42,6 +42,7 @@ type UIClientManifest struct {
 
 // ApproveUIGrantInput 描述管理员按界面与资源摘要批准 UI 授权的请求。
 type ApproveUIGrantInput struct {
+	ExpectedRevision    *int64   `json:"expected_revision" binding:"required,gt=0"`
 	ExtensionID         string   `json:"extension_id"`
 	Version             string   `json:"version"`
 	Surface             string   `json:"surface"`
@@ -210,11 +211,16 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 		ApprovedAt:       now,
 		UpdatedAt:        now,
 	}
-	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// 与卸载按同一顺序锁定实例和授权。后端是否启用不影响独立的 UI 授权。
-		var installed model.Extension
-		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
-			Select("id").Where("id = ?", pkg.ID).Take(&installed).Error; err != nil {
+	expected := m.expectedRevision(pkg.ID, nil)
+	if in.ExpectedRevision != nil {
+		expected = *in.ExpectedRevision
+	}
+	_, err = m.updateInstance(ctx, pkg.ID, expected, func(tx *gorm.DB, installed *model.Extension) error {
+		cfg, err := configObject(installed.ConfigJSON)
+		if err != nil {
+			return err
+		}
+		if _, err := pkg.Manifest.effectiveConfig(cfg, nil); err != nil {
 			return err
 		}
 		if err := tx.Clauses(clause.OnConflict{
@@ -231,7 +237,6 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 	if err != nil {
 		return nil, err
 	}
-	_ = m.Reload(ctx)
 	return &grant, nil
 }
 
@@ -245,7 +250,7 @@ func revokeAllUIGrants(tx *gorm.DB, extID string) error {
 }
 
 // RevokeUIGrant 撤销指定扩展在指定界面上的前端授权并递增修订号。
-func (m *Manager) RevokeUIGrant(ctx context.Context, extID, surface string) (*model.ExtensionUIGrant, error) {
+func (m *Manager) RevokeUIGrant(ctx context.Context, extID, surface string, expected int64) (*model.ExtensionUIGrant, error) {
 	if m == nil {
 		return nil, errors.New("extension manager is nil")
 	}
@@ -254,16 +259,18 @@ func (m *Manager) RevokeUIGrant(ctx context.Context, extID, surface string) (*mo
 		return nil, err
 	}
 	var grant model.ExtensionUIGrant
-	if err := m.db.WithContext(ctx).Where("extension_id = ? AND surface = ?", extID, s).First(&grant).Error; err != nil {
+	_, err = m.updateInstance(ctx, extID, expected, func(tx *gorm.DB, _ *model.Extension) error {
+		if err := tx.Where("extension_id = ? AND surface = ?", extID, s).First(&grant).Error; err != nil {
+			return err
+		}
+		grant.Enabled = false
+		grant.RevokedRevision++
+		grant.UpdatedAt = time.Now().Unix()
+		return tx.Save(&grant).Error
+	})
+	if err != nil {
 		return nil, err
 	}
-	grant.Enabled = false
-	grant.RevokedRevision++
-	grant.UpdatedAt = time.Now().Unix()
-	if err := m.db.WithContext(ctx).Save(&grant).Error; err != nil {
-		return nil, err
-	}
-	_ = m.Reload(ctx)
 	return &grant, nil
 }
 
@@ -354,11 +361,14 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 		if grant.CapabilitiesJSON != "" {
 			_ = json.Unmarshal([]byte(grant.CapabilitiesJSON), &caps)
 		}
-		var instCfg map[string]any
-		if grant.ConfigJSON != "" {
-			_ = json.Unmarshal([]byte(grant.ConfigJSON), &instCfg)
+		instCfg, err := configObject(grant.ConfigJSON)
+		if err != nil {
+			continue
 		}
-		mergedCfg := MergeConfig(pkg.Manifest.Config, instCfg, nil)
+		mergedCfg, err := pkg.Manifest.effectiveConfig(instCfg, nil)
+		if err != nil {
+			continue
+		}
 		client := parseUIClientManifest(pkg.Manifest.UI)
 		entryURL := ""
 		if (grant.TrustMode == UITrustTrustedPage || grant.TrustMode == UITrustIsolated) && client != nil && strings.TrimSpace(client.Entrypoint) != "" {

@@ -113,7 +113,7 @@ func (m *Manager) RunTaskTick(ctx context.Context, extID, taskName string) {
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutMS)*time.Millisecond)
 	defer cancel()
 
-	cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, nil)
+	cfg := ae.InstanceConfig
 	in := &HookContextInput{
 		TaskInfo: &TaskTickInfo{
 			Name:            taskDef.Name,

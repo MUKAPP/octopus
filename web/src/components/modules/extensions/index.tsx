@@ -105,6 +105,30 @@ function formatTimestamp(ts: number): string {
     return new Date(ms).toLocaleString();
 }
 
+// 仅预检数值输入与跨字段约束；持久化前由宿主对所有受影响的绑定做完整校验。
+function invalidConfigField(schema: Record<string, unknown> | undefined, config: Record<string, unknown>) {
+    const properties = (schema?.properties ?? {}) as Record<string, {
+        type?: string; min?: number; minimum?: number; max?: number; maximum?: number;
+    }>;
+    for (const [key, rule] of Object.entries(properties)) {
+        if (!Object.hasOwn(config, key) || (rule?.type !== 'integer' && rule?.type !== 'number')) continue;
+        const value = config[key];
+        if (typeof value !== 'number' || !Number.isFinite(value) || (rule.type === 'integer' && !Number.isInteger(value))
+            || value < (rule.min ?? rule.minimum ?? -Infinity) || value > (rule.max ?? rule.maximum ?? Infinity)) {
+            return key;
+        }
+    }
+    if (Array.isArray(schema?.constraints)) {
+        for (const { left, op, right } of schema.constraints) {
+            const a = config[left], b = config[right];
+            if (typeof a !== 'number' || typeof b !== 'number') continue;
+            if ((op === '<' && a >= b) || (op === '<=' && a > b) || (op === '>' && a <= b) || (op === '>=' && a < b)) {
+                return [left, op, right].join(' ');
+            }
+        }
+    }
+}
+
 function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const t = useTranslations('extensions');
     const ext = item.extension;
@@ -156,8 +180,13 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
             toast.error(err instanceof Error ? err.message : t('installed.invalidConfigJson'));
             return;
         }
+        const invalid = invalidConfigField(configSchema, { ...(manifest.config as object), ...parsed });
+        if (invalid) {
+            toast.error(t('installed.invalidConfigField', { field: invalid }));
+            return;
+        }
         updateConfigMutation.mutate(
-            { id: ext.id, config: parsed },
+            { id: ext.id, config: parsed, expected_revision: ext.revision },
             {
                 onSuccess: () => {
                     setConfigObj(parsed);
@@ -172,6 +201,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
         approveUIGrant.mutate(
             {
                 extension_id: ext.id,
+                expected_revision: ext.revision,
                 version: ext.version,
                 surface,
                 trust_mode:
@@ -190,7 +220,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
 
     const handleRevokeUI = () => {
         revokeUIGrant.mutate(
-            { id: ext.id, surface },
+            { id: ext.id, surface, expected_revision: ext.revision },
             {
                 onSuccess: () => toast.success(t('installed.toast.uiRevoked')),
                 onError: (err) => toast.error(err.message),
@@ -201,7 +231,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const handleRollback = () => {
         if (!rollbackVersion) return;
         rollbackMutation.mutate(
-            { id: ext.id, version: rollbackVersion },
+            { id: ext.id, version: rollbackVersion, expected_revision: ext.revision },
             {
                 onSuccess: () => toast.success(t('installed.toast.rolledBack')),
                 onError: (err) => toast.error(err.message),
@@ -214,7 +244,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
             setConfirmUninstall(true);
             return;
         }
-        uninstallMutation.mutate(ext.id, {
+        uninstallMutation.mutate({ id: ext.id, expected_revision: ext.revision }, {
             onSuccess: () => toast.success(t('installed.toast.uninstalled')),
             onError: (err) => toast.error(err.message),
         });
@@ -264,7 +294,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                             disabled={enableMutation.isPending}
                             onCheckedChange={(checked) => {
                                 enableMutation.mutate(
-                                    { id: ext.id, enabled: checked },
+                                    { id: ext.id, enabled: checked, expected_revision: ext.revision },
                                     {
                                         onSuccess: () =>
                                             toast.success(
@@ -455,7 +485,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     );
 }
 
-function DiscoveredPackageCard({ pkg }: { pkg: ScannedPackage }) {
+function DiscoveredPackageCard({ pkg, revision }: { pkg: ScannedPackage; revision: number }) {
     const t = useTranslations('extensions');
     const installMutation = useInstallExtension();
     const manifestPerms = pkg.manifest.permissions ?? [];
@@ -474,6 +504,7 @@ function DiscoveredPackageCard({ pkg }: { pkg: ScannedPackage }) {
                 id: pkg.id,
                 version: pkg.version,
                 expected_digest: pkg.content_digest,
+                expected_revision: revision,
                 granted_permissions: selectedPerms,
                 config: pkg.manifest.config ?? {},
                 enable: enableOnInstall,
@@ -584,9 +615,32 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
         if (!extensionId.trim()) return;
+        const ext = extensions.find(({ extension }) => extension.id === extensionId.trim())?.extension;
+        if (configOverrideJson.trim()) {
+            let override: unknown;
+            try {
+                override = JSON.parse(configOverrideJson);
+            } catch {
+                toast.error(t('installed.invalidConfigJson'));
+                return;
+            }
+            if (!override || typeof override !== 'object' || Array.isArray(override)) {
+                toast.error(t('installed.invalidConfigJson'));
+                return;
+            }
+            const manifest = parseJSONObject(ext?.manifest_json);
+            const invalid = invalidConfigField(manifest.configSchema as Record<string, unknown> | undefined, {
+                ...(manifest.config as object), ...parseJSONObject(ext?.config_json), ...override,
+            });
+            if (invalid) {
+                toast.error(t('installed.invalidConfigField', { field: invalid }));
+                return;
+            }
+        }
         createBinding.mutate(
             {
                 extension_id: extensionId.trim(),
+                expected_revision: ext?.revision ?? 0,
                 scope_type: scopeType,
                 scope_id: scopeId.trim(),
                 mode,
@@ -753,7 +807,7 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                             variant="ghost"
                                             className="h-7 rounded-lg text-destructive hover:text-destructive"
                                             onClick={() =>
-                                                deleteBinding.mutate(b.id, {
+                                                deleteBinding.mutate({ id: b.id, expected_revision: b.revision }, {
                                                     onSuccess: () => toast.success(t('bindings.toast.deleted')),
                                                     onError: (err) => toast.error(err.message),
                                                 })
@@ -1179,7 +1233,11 @@ export function Extensions() {
                             </div>
                         ) : (
                             scanned.packages.map((pkg) => (
-                                <DiscoveredPackageCard key={`${pkg.id}-${pkg.version}-${pkg.content_digest}`} pkg={pkg} />
+                                <DiscoveredPackageCard
+                                    key={`${pkg.id}-${pkg.version}-${pkg.content_digest}`}
+                                    pkg={pkg}
+                                    revision={items.find(({ extension }) => extension.id === pkg.id)?.extension.revision ?? 0}
+                                />
                             ))
                         )}
                     </TabsContent>

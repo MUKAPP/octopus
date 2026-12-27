@@ -134,7 +134,7 @@ func (m *Manager) InvokeChannelValidate(ctx context.Context, in ChannelValidateI
 	if ae == nil {
 		return nil, nil
 	}
-	cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, nil)
+	cfg := ae.InstanceConfig
 	payload := map[string]any{
 		"channel": map[string]any{
 			"name":           in.Name,
@@ -253,7 +253,7 @@ func (m *Manager) InvokeModelPriceQuoteWithSnapshot(ctx context.Context, snap *S
 	if ae == nil {
 		return nil, nil
 	}
-	cfg := MergeConfig(ae.Manifest.Config, ae.InstanceConfig, nil)
+	cfg := ae.InstanceConfig
 	payload := map[string]any{
 		"modelName":    in.ModelName,
 		"defaultFound": in.DefaultFound,

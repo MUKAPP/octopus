@@ -114,7 +114,7 @@ export function DeclarativeConfigForm({
                                         onChange(copy);
                                         return;
                                     }
-                                    const parsed = rule.type === 'integer' ? parseInt(raw, 10) : Number(raw);
+                                    const parsed = Number(raw);
                                     if (!Number.isNaN(parsed)) {
                                         onChange({ ...value, [key]: parsed });
                                     }

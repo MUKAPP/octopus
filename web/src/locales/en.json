@@ -1242,6 +1242,7 @@
             "configTitle": "Configuration",
             "configJson": "Raw JSON config",
             "invalidConfigJson": "Configuration must be a valid JSON object.",
+            "invalidConfigField": "Invalid configuration: {field}",
             "saveConfig": "Save config",
             "rollbackTitle": "Rollback version",
             "rollback": "Rollback",
