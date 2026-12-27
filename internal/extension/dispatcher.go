@@ -105,6 +105,14 @@ func (m *Manager) buildCallbacks(ae *ActiveExtension, in *HookContextInput) Host
 }
 
 func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration) {
+	m.recordAuditWithContext(context.WithoutCancel(ctx), reqID, b, route, hook, action, reason, errCode, algoVer, fields, duration, false)
+}
+
+func (m *Manager) recordAuditContext(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration) {
+	m.recordAuditWithContext(ctx, reqID, b, route, hook, action, reason, errCode, algoVer, fields, duration, true)
+}
+
+func (m *Manager) recordAuditWithContext(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration, stream bool) {
 	if m == nil || m.audit == nil {
 		return
 	}
@@ -131,7 +139,14 @@ func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBindi
 		candChannelID = route.ChannelID
 		candKeyID = route.KeyID
 	}
-	_ = m.audit.recordCandidate(context.WithoutCancel(ctx), model.ExtensionAudit{
+	if stream && correlation != nil {
+		// 流已进入 dispatch：复制固定关联，不在 DB I/O 期间与异步订阅互相持锁。
+		correlation.mu.Lock()
+		frozen := &AuditCorrelation{candidateID: correlation.candidateID, dispatchID: correlation.dispatchID}
+		correlation.mu.Unlock()
+		correlation = frozen
+	}
+	_ = m.audit.recordCandidate(ctx, model.ExtensionAudit{
 		RequestID:          parsedReqID,
 		ExtensionID:        extID,
 		ExtensionVersion:   extVer,
@@ -783,23 +798,36 @@ func (m *Manager) RunOnOutboundResponse(ctx context.Context, snap *Snapshot, sco
 
 // RunOnStreamEvent 在采集原始流用量、模型与错误后逐事件执行受保护变换；终态帧只读审计、禁止改写。
 func (m *Manager) RunOnStreamEvent(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput, eventType string, data []byte, isTerminal bool, index int) *Verdict {
-	verdict := &Verdict{Action: ActionPass, Body: data}
 	if m == nil || snap == nil || !snap.HasHook(HookOnStreamEvent) {
+		return &Verdict{Action: ActionPass, Body: data}
+	}
+	if len(data) > MaxStreamEventBytes {
+		return &Verdict{Action: ActionPass, Body: data}
+	}
+	eventCtx, cancel := context.WithTimeout(ctx, StreamEventBudget)
+	defer cancel()
+	return m.runStreamEvent(eventCtx, snap.MatchBindings(scope), in, eventType, data, isTerminal, index)
+}
+
+func (m *Manager) runStreamEvent(ctx context.Context, bindings []*CompiledBinding, in *HookContextInput, eventType string, data []byte, isTerminal bool, index int) *Verdict {
+	verdict := &Verdict{Action: ActionPass, Body: data}
+	if len(bindings) == 0 || ctx.Err() != nil {
 		return verdict
 	}
 	reqID := parseRequestID(in.RequestID)
-	bindings := snap.MatchBindings(scope)
-	if len(bindings) == 0 {
-		return verdict
-	}
 	currentData := data
+	isTerminal = isTerminal || hasStreamTerminalFact(data)
 	var mutatedPaths []string
 	opts := PatchOptions{
 		ProtectedPaths: []string{"/usage", "/usageMetadata", "/message/usage", "/response/usage", "/error", "/type", "/response/id", "/response/status"},
 		RejectRootOp:   true,
+		MaxBytes:       MaxStreamEventBytes,
 	}
 
 	for _, b := range bindings {
+		if ctx.Err() != nil {
+			break
+		}
 		ae := b.Extension
 		if ae == nil || !ae.Available || ae.Compiled == nil || !ae.Compiled.DeclaredHooks[HookOnStreamEvent] {
 			continue
@@ -813,38 +841,45 @@ func (m *Manager) RunOnStreamEvent(ctx context.Context, snap *Snapshot, scope Bi
 		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnStreamEvent, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
 			continue
 		}
 		if dec == nil || dec.Action == ActionPass || b.Record.Mode == "observe" {
+			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, decAction(dec), decReason(dec), "", "", decAudit(dec), dur)
 			continue
 		}
 		if dec.Action == ActionRewriteEvent {
 			if isTerminal {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "terminal_event_protected", "terminal_event_protected", "", dec.Audit, dur)
+				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "terminal_event_protected", "terminal_event_protected", "", dec.Audit, dur)
 				continue
 			}
 			if len(currentData) == 0 || currentData[0] != '{' {
 				trimmed := strings.TrimSpace(string(currentData))
 				if !strings.HasPrefix(trimmed, "{") {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "non_json_event", "non_json_event", "", dec.Audit, dur)
+					m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "non_json_event", "non_json_event", "", dec.Audit, dur)
 					continue
 				}
 			}
 			if hasPathConflict(mutatedPaths, dec.Patch) {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
+				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
 				continue
 			}
 			nextData, paths, err := ApplyJSONPatch(currentData, dec.Patch, opts)
+			if err == nil {
+				err = validateStreamFacts(currentData, nextData)
+			}
 			if err != nil {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
 				continue
+			}
+			if ctx.Err() != nil {
+				break
 			}
 			currentData = nextData
 			mutatedPaths = append(mutatedPaths, paths...)
 			verdict.Body = currentData
 			verdict.BodyModified = true
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnStreamEvent, dec.Action, dec.Reason, "", "", dec.Audit, dur)
+			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, dec.Action, dec.Reason, "", "", dec.Audit, dur)
 		}
 	}
 	return verdict
@@ -882,6 +917,9 @@ func (m *Manager) RunOnError(ctx context.Context, snap *Snapshot, scope BindingS
 			return verdict
 		}
 		if dec.Action == ActionRetry {
+			if in.ErrorInfo == nil || !in.ErrorInfo.Retryable {
+				continue
+			}
 			verdict.Action = ActionRetry
 			verdict.Reason = dec.Reason
 			verdict.ExtensionID = b.Record.ExtensionID

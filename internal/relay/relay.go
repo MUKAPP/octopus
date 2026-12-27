@@ -226,6 +226,7 @@ func (r *relayRun) run() {
 					log.Infof("request context canceled, stopping retry")
 					r.removeActive()
 					r.metrics.Save(ctx, false, ctx.Err(), r.iter.Attempts())
+					r.notifyRequestFinished(ctx, false)
 					return
 				default:
 				}
@@ -835,7 +836,7 @@ func (ra *relayAttempt) run() (bool, error) {
 	if errors.Is(fwdErr, context.Canceled) && ra.responseCommitted {
 		finalized = true
 	}
-	if errVerdict := ra.runOnErrorExtension(ra.c.Request.Context(), observedStatusCode, fwdErr, finalized || ra.responseCommitted); errVerdict != nil {
+	if errVerdict := ra.runOnErrorExtension(ra.c.Request.Context(), observedStatusCode, fwdErr, finalized || ra.responseCommitted, !finalized); errVerdict != nil {
 		if !finalized && !ra.responseCommitted && (errVerdict.Action == extension.ActionRejectRequest || errVerdict.Action == extension.ActionStop) {
 			ra.relayRun.setExtensionReject(errVerdict)
 			return false, ra.extRejectedErr
@@ -1417,6 +1418,12 @@ func (m *relayPipelineMiddleware) OnOutboundRawResponse(ctx context.Context, res
 
 func (m *relayPipelineMiddleware) OnOutboundRawStream(ctx context.Context, stream streams.Stream[*httpclient.StreamEvent]) (streams.Stream[*httpclient.StreamEvent], error) {
 	eventIndex := 0
+	var session *extension.StreamSession
+	if m.attempt.hasExtensionWork() && m.attempt.extSnapshot.HasHook(extension.HookOnStreamEvent) {
+		session = m.attempt.extManager.NewStreamSession(ctx, m.attempt.extSnapshot, m.attempt.extensionScope(), m.attempt.buildAttemptHookInput())
+	}
+	// 在底层流关闭/取消时撤销订阅；不等待其排空，也不改变流的拉取式背压。
+	stream = &relayExtensionStream{Stream: stream, session: session}
 	return streams.NoNil(streams.MapErr(stream, func(event *httpclient.StreamEvent) (*httpclient.StreamEvent, error) {
 		if event == nil {
 			return nil, nil
@@ -1444,7 +1451,7 @@ func (m *relayPipelineMiddleware) OnOutboundRawStream(ctx context.Context, strea
 			detail, explicit = relayPreCommitResponseFailure(event)
 		}
 		if !explicit {
-			if patched, changed := m.attempt.runOnStreamEventExtension(ctx, event, currentIdx, isRelayStreamTerminal(event)); changed {
+			if patched, changed := m.attempt.runOnStreamEventExtension(ctx, session, event, currentIdx, isRelayStreamTerminal(event)); changed {
 				return patched, nil
 			}
 			return event, nil

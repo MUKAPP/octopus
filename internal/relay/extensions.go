@@ -895,12 +895,11 @@ func (ra *relayAttempt) runOnOutboundResponseExtension(ctx context.Context, resp
 	return &cloned, true
 }
 
-func (ra *relayAttempt) runOnStreamEventExtension(ctx context.Context, event *httpclient.StreamEvent, index int, isTerminal bool) (*httpclient.StreamEvent, bool) {
-	if event == nil || !ra.hasExtensionWork() || !ra.extSnapshot.HasHook(extension.HookOnStreamEvent) {
+func (ra *relayAttempt) runOnStreamEventExtension(ctx context.Context, session *extension.StreamSession, event *httpclient.StreamEvent, index int, isTerminal bool) (*httpclient.StreamEvent, bool) {
+	if event == nil || session == nil {
 		return event, false
 	}
-	in := ra.buildAttemptHookInput()
-	v := ra.extManager.RunOnStreamEvent(ctx, ra.extSnapshot, ra.extensionScope(), in, event.Type, event.Data, isTerminal, index)
+	v := session.Process(ctx, event.Type, event.Data, isTerminal, index)
 	if !v.BodyModified || isTerminal {
 		return event, false
 	}
@@ -909,7 +908,7 @@ func (ra *relayAttempt) runOnStreamEventExtension(ctx context.Context, event *ht
 	return &cloned, true
 }
 
-func (ra *relayAttempt) runOnErrorExtension(ctx context.Context, statusCode int, fwdErr error, responseCommitted bool) *extension.Verdict {
+func (ra *relayAttempt) runOnErrorExtension(ctx context.Context, statusCode int, fwdErr error, responseCommitted, canRetry bool) *extension.Verdict {
 	if fwdErr == nil || !ra.hasExtensionWork() || !ra.extSnapshot.HasHook(extension.HookOnError) {
 		return nil
 	}
@@ -928,7 +927,7 @@ func (ra *relayAttempt) runOnErrorExtension(ctx context.Context, statusCode int,
 		StatusCode:        statusCode,
 		Message:           compactRelayMessage(fwdErr.Error()),
 		ErrorType:         errType,
-		Retryable:         !responseCommitted,
+		Retryable:         ctx.Err() == nil && canRetry,
 		ResponseCommitted: responseCommitted,
 	}
 	return ra.extManager.RunOnError(ctx, ra.extSnapshot, ra.extensionScope(), in)

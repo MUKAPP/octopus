@@ -39,6 +39,9 @@ type HostCallbacks struct {
 }
 
 func runWithInterrupt(ctx context.Context, vm *goja.Runtime, timeout time.Duration, fn func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if timeout <= 0 {
 		timeout = time.Duration(DefaultTimeoutMS) * time.Millisecond
 	}
@@ -226,11 +229,18 @@ func ExecuteHook(
 	if !compiled.DeclaredHooks[hook] {
 		return &Decision{Action: ActionPass}, 0, nil
 	}
+	// 初始化、Hook 与宿主回调共享同一截止时间，不能各自重新获得完整预算。
+	timeout := compiled.Timeout
+	if timeout <= 0 || timeout > time.Duration(MaxTimeoutMS)*time.Millisecond {
+		timeout = time.Duration(DefaultTimeoutMS) * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 
 	vm := goja.New()
 	vm.SetMaxCallStackSize(maxCallStackSize)
 
-	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx, compiled.Timeout)
+	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx, timeout)
 	if err != nil {
 		return nil, time.Since(start), err
 	}
@@ -247,9 +257,13 @@ func ExecuteHook(
 	injectHostCallbacks(ctx, vm, jsCtxObj, granted, callbacks)
 
 	var result goja.Value
-	err = runWithInterrupt(ctx, vm, compiled.Timeout, func() error {
+	var exported any
+	err = runWithInterrupt(ctx, vm, timeout, func() error {
 		var callErr error
 		result, callErr = fn(goja.Undefined(), jsCtxObj)
+		if callErr == nil && result != nil && !goja.IsUndefined(result) && !goja.IsNull(result) {
+			exported = result.Export()
+		}
 		return callErr
 	})
 	elapsed := time.Since(start)
@@ -260,7 +274,6 @@ func ExecuteHook(
 		return &Decision{Action: ActionPass}, elapsed, nil
 	}
 
-	exported := result.Export()
 	raw, err := json.Marshal(exported)
 	if err != nil {
 		return nil, elapsed, fmt.Errorf("marshal decision: %w", err)

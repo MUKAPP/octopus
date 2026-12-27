@@ -353,6 +353,12 @@ Manage model pricing information in the system.
 
 Billing and statistics use upstream usage captured before any response rewrite. Streaming counts are cumulative: the latest value for each field within an attempt replaces earlier values. Response patches cannot modify `usage`, `response.usage`, `message.usage` or `usageMetadata`.
 
+Streaming extension rewrites have a shared 25 ms deadline per event and a cumulative 250 ms processing budget per upstream attempt. Events larger than 64 KiB or beyond 8 MiB of processed stream data pass through unchanged. Invalid, conflicting or over-budget rewrites are ignored while earlier valid rewrites remain; protocol IDs, model, usage, errors and termination fields are protected, including changes made through parent objects. Terminal frames remain read-only, and choice/block termination does not prevent reading later usage frames.
+
+Stream bindings in `observe` mode run asynchronously against copied upstream events, before any rewrite. Each attempt has one consumer and a queue of at most 32 events (2 MiB of queued event data), with its own 25 ms per-subscription deadline and shared 250 ms processing budget. Full queues, size/budget limits and stream closure discard observations without waiting or affecting forwarding, billing or quota settlement. `stream_summary` audits expose `stream_enqueued`, `stream_processed`, `stream_dropped` and `stream_budget_exceeded`; counts are per stream, not billable usage. Cancellation closes the queue and interrupts its current subscription.
+
+`onError` receives independent `responseCommitted` and `retryable` flags: headers/heartbeats can be committed while fallback is still allowed, but written response content, terminal events, client write failures or request cancellation prevent retry. A `retry` decision remains advisory and uses the host's existing scheduler; it cannot replay committed content or bypass quota settlement.
+
 > 💡 **Tip**: To override a model's default price, simply set a custom price for it in the price management page.
 
 ---

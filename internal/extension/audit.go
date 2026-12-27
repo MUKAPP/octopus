@@ -211,7 +211,7 @@ func auditReason(raw string) string {
 		"non_json_response", "non_json_event", "terminal_event_protected", "action_error", "action_ok",
 		"provider_error", "invalid_contract", "invalid_price", "provider_quoted", "provider_valid", "provider_invalid",
 		"session_identity_unknown", "session_limit_reached", "quota_ledger_error", "quota_reserved",
-		"permission_granted", "permission_revoked", "ui_grant_approved", "ui_grant_revoked":
+		"permission_granted", "permission_revoked", "ui_grant_approved", "ui_grant_revoked", "stream_summary":
 		return raw
 	default:
 		return "extension_decision"
@@ -233,7 +233,8 @@ func auditFieldAllowed(key string) bool {
 	switch key {
 	case "permission", "surface", "trust_mode", "grant_id", "grant_revision", "capability_count", "enabled", "valid",
 		"count", "v", "actionTurns", "userTurns", "assistantActionTurns", "assistantSegments", "toolPairs",
-		"reasoningBlocks", "available", "changed", "patch_count":
+		"reasoningBlocks", "available", "changed", "patch_count",
+		"stream_enqueued", "stream_processed", "stream_dropped", "stream_budget_exceeded":
 		return true
 	default:
 		return false
