@@ -426,12 +426,17 @@ func (s *StateStore) ChargeQuota(ctx context.Context, dispatchIDs ...string) (bo
 }
 
 // SettleQuota 将已扣额的发送记录结算为 completed / failed / unknown，绝不退回 charged_calls。
+// 租约过期形成的 unknown 可由迟到的已知结果结算，已有 completed / failed 不再改写。
 func (s *StateStore) SettleQuota(ctx context.Context, dispatchID string, status QuotaStatus) error {
 	if dispatchID == "" {
 		return nil
 	}
 	if status != QuotaCompleted && status != QuotaFailed && status != QuotaUnknown {
 		return fmt.Errorf("invalid settle quota status: %q", status)
+	}
+	fromStatuses := []string{string(QuotaCharged)}
+	if status != QuotaUnknown {
+		fromStatuses = append(fromStatuses, string(QuotaUnknown))
 	}
 	now := s.nowFunc().Unix()
 	return s.withWriteLock(func() error {
@@ -444,7 +449,7 @@ func (s *StateStore) SettleQuota(ctx context.Context, dispatchID string, status 
 				return err
 			}
 			res := tx.Model(&model.ExtensionQuotaReservation{}).
-				Where("dispatch_id = ? AND status = ?", dispatchID, string(QuotaCharged)).
+				Where("dispatch_id = ? AND status IN ?", dispatchID, fromStatuses).
 				Updates(map[string]any{
 					"status":     string(status),
 					"updated_at": now,
@@ -547,22 +552,28 @@ func reclaimExpiredForSessionTx(tx *gorm.DB, extensionID, quotaScopeID, sessionR
 	return reclaimed, nil
 }
 
-// ReclaimExpiredLeases 定期回收已过期且仍为 reserved 的未发送租约（与 ChargeQuota 条件竞争安全）。
+// ReclaimExpiredLeases 处理过期租约：未发送的 reserved 回滚，已扣额的 charged 标为 unknown。
+// 返回已处理的记录数；仅 reserved 释放预留，charged 绝不退款。状态条件与发送、结算竞争安全。
 func (s *StateStore) ReclaimExpiredLeases(ctx context.Context) (int64, error) {
 	now := s.nowFunc().Unix()
 	var total int64
 	err := s.withWriteLock(func() error {
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var expired []model.ExtensionQuotaReservation
-			if err := tx.Where("status = ? AND lease_expires_at < ?", string(QuotaReserved), now).
-				Limit(200).Find(&expired).Error; err != nil {
+			if err := tx.Where("status IN ? AND lease_expires_at < ?", []string{string(QuotaReserved), string(QuotaCharged)}, now).
+				Order("id").Limit(200).Find(&expired).Error; err != nil {
 				return err
 			}
+			var rolledBack []model.ExtensionQuotaReservation
 			for _, row := range expired {
+				nextStatus := QuotaRolledBack
+				if row.Status == string(QuotaCharged) {
+					nextStatus = QuotaUnknown
+				}
 				res := tx.Model(&model.ExtensionQuotaReservation{}).
-					Where("id = ? AND status = ? AND lease_expires_at < ?", row.ID, string(QuotaReserved), now).
+					Where("id = ? AND status = ? AND lease_expires_at < ?", row.ID, row.Status, now).
 					Updates(map[string]any{
-						"status":     string(QuotaRolledBack),
+						"status":     string(nextStatus),
 						"updated_at": now,
 					})
 				if res.Error != nil {
@@ -571,6 +582,14 @@ func (s *StateStore) ReclaimExpiredLeases(ctx context.Context) (int64, error) {
 				if res.RowsAffected != 1 {
 					continue
 				}
+				if row.Status == string(QuotaReserved) {
+					rolledBack = append(rolledBack, row)
+				}
+				total++
+			}
+			// 先锁本批全部明细，再锁计数行，与结算保持明细 -> 计数的顺序。
+			// 否则混合 reserved / charged 回收可能与迟到结算互相等待。
+			for _, row := range rolledBack {
 				if err := tx.Model(&model.ExtensionSessionState{}).
 					Where("extension_id = ? AND quota_scope_id = ? AND session_ref = ? AND reserved_calls > 0",
 						row.ExtensionID, row.QuotaScopeID, row.SessionRef).
@@ -580,7 +599,6 @@ func (s *StateStore) ReclaimExpiredLeases(ctx context.Context) (int64, error) {
 					}).Error; err != nil {
 					return err
 				}
-				total++
 			}
 			return nil
 		})

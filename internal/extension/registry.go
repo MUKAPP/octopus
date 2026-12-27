@@ -242,6 +242,10 @@ func NewManager(ctx context.Context, opts Options) (*Manager, error) {
 		Create(&model.ExtensionRuntimeRevision{ID: 1, Revision: 1}).Error; err != nil {
 		return nil, fmt.Errorf("initialize extension runtime revision: %w", err)
 	}
+	// 只处理已过期记录，避免启动新实例时误判其他实例的在途发送。
+	if _, err := m.ReclaimExpiredLeases(ctx); err != nil {
+		return nil, fmt.Errorf("recover expired extension quota leases: %w", err)
+	}
 	if err := m.Reload(ctx); err != nil {
 		return nil, err
 	}
@@ -276,7 +280,7 @@ func (m *Manager) ResponseChain() *conversation.ResponseChainStore {
 	return m.responseChain
 }
 
-// ReclaimExpiredLeases 回收已过期且未进入发送边界的配额预留。
+// ReclaimExpiredLeases 回滚过期的未发送预留，并将过期的已扣额发送标为 unknown（不退款）。
 func (m *Manager) ReclaimExpiredLeases(ctx context.Context) (int64, error) {
 	if m == nil || m.state == nil {
 		return 0, nil
