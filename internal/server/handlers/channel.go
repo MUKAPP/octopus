@@ -193,7 +193,10 @@ func fetchModel(c *gin.Context) {
 }
 
 func syncChannel(c *gin.Context) {
-	task.SyncModelsTask()
+	if err := task.SyncModels(c.Request.Context()); err != nil {
+		resp.Error(c, http.StatusConflict, err.Error())
+		return
+	}
 	resp.Success(c, nil)
 }
 

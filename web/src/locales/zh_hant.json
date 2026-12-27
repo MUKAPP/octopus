@@ -1377,11 +1377,19 @@
         },
         "providers": {
             "title": "業務提供者",
-            "subtitle": "未啟用覆寫擴充時保持內建預設實作，停用後自動回退。",
+            "subtitle": "重疊提供者須由管理員選擇；選中實作的作用域之外保持內建行為。",
             "point": "擴充點",
             "default": "內建預設",
             "active": "目前生效",
-            "builtinActive": "內建實作"
+            "builtinActive": "內建實作",
+            "selection": "管理員選擇",
+            "selectionFor": "選擇 {point} 的提供者",
+            "automatic": "自動解析（無衝突）",
+            "conflict": "需要仲裁",
+            "disabled": "業務能力已停用",
+            "scopedActive": "局部覆寫已生效",
+            "scopeActive": "在此範圍生效",
+            "unavailable": "不可用"
         }
     }
 }

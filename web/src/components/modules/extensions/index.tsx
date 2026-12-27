@@ -26,6 +26,7 @@ import {
     type ExtensionConfiguration,
     type ConfigurationImportResult,
     type ExtensionListItem,
+    type ExtensionProviderInfo,
     type ScannedPackage,
     useApproveUIGrant,
     useCreateExtensionBinding,
@@ -45,6 +46,7 @@ import {
     useRevokeUIGrant,
     useRollbackExtension,
     useScanExtensions,
+    useSelectExtensionProvider,
     useUninstallExtension,
     useUpdateExtensionConfig,
     useUpdateExtensionBinding,
@@ -1167,6 +1169,46 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     );
 }
 
+function ProviderRow({ provider: p }: { provider: ExtensionProviderInfo }) {
+    const t = useTranslations('extensions.providers');
+    const reportError = useManagementError();
+    const selectProvider = useSelectExtensionProvider();
+    return <TableRow>
+        <TableCell className="font-mono text-xs">{p.point}</TableCell>
+        <TableCell className="font-mono text-xs text-muted-foreground">{p.default_provider}</TableCell>
+        <TableCell className="space-y-1 text-xs">
+            <Badge variant={p.conflict ? 'destructive' : 'outline'} className="text-[10px]">
+                {p.conflict ? t('conflict') : p.disabled ? t('disabled') : p.scoped ? t('scopedActive') : p.overridden
+                    ? `${p.active_extension_id}@${p.active_extension_version}` : t('builtinActive')}
+            </Badge>
+            {p.candidates.map((candidate) => <div key={candidate.extension_id} className="font-mono text-[10px] text-muted-foreground">
+                {candidate.extension_id}@{candidate.version} · {candidate.scope} · {candidate.operation}
+                {candidate.active && ` · ${t('scopeActive')}`}
+                {!candidate.available && ` · ${t('unavailable')}`}
+            </div>)}
+        </TableCell>
+        <TableCell>
+            <Select value={p.selected_extension_id || '__automatic'} disabled={selectProvider.isPending}
+                onValueChange={(value) => selectProvider.mutate({ point: p.point,
+                    extension_id: value === '__automatic' ? '' : value, expected_revision: p.revision }, { onError: reportError })}>
+                <SelectTrigger className="h-9 min-w-36 rounded-xl text-xs" aria-label={t('selectionFor', { point: p.point })}>
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="__automatic">{t('automatic')}</SelectItem>
+                    <SelectItem value={p.default_provider}>{t('builtinActive')}</SelectItem>
+                    {p.selected_extension_id && p.selected_extension_id !== p.default_provider &&
+                        !p.candidates.some((candidate) => candidate.extension_id === p.selected_extension_id) &&
+                        <SelectItem value={p.selected_extension_id}>{p.selected_extension_id} · {t('unavailable')}</SelectItem>}
+                    {p.candidates.map((candidate) => <SelectItem key={candidate.extension_id} value={candidate.extension_id}>
+                        {candidate.extension_id}@{candidate.version}
+                    </SelectItem>)}
+                </SelectContent>
+            </Select>
+        </TableCell>
+    </TableRow>;
+}
+
 export function Extensions() {
     const t = useTranslations('extensions');
     const reportError = useManagementError();
@@ -1255,28 +1297,11 @@ export function Extensions() {
                                             <TableHead>{t('providers.point')}</TableHead>
                                             <TableHead>{t('providers.default')}</TableHead>
                                             <TableHead>{t('providers.active')}</TableHead>
+                                            <TableHead>{t('providers.selection')}</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {providers.map((p) => (
-                                            <TableRow key={p.point}>
-                                                <TableCell className="font-mono text-xs">{p.point}</TableCell>
-                                                <TableCell className="font-mono text-xs text-muted-foreground">
-                                                    {p.default_provider}
-                                                </TableCell>
-                                                <TableCell className="text-xs">
-                                                    {p.overridden ? (
-                                                        <Badge variant="secondary" className="font-mono text-[10px]">
-                                                            {p.active_extension_id}@{p.active_extension_version}
-                                                        </Badge>
-                                                    ) : (
-                                                        <Badge variant="outline" className="text-[10px]">
-                                                            {t('providers.builtinActive')}
-                                                        </Badge>
-                                                    )}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
+                                        {providers.map((p) => <ProviderRow key={p.point} provider={p} />)}
                                     </TableBody>
                                 </Table>
                             </section>

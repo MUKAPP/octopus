@@ -188,6 +188,9 @@ func CompileJavaScript(manifest *Manifest, source string, digest string) (*Compi
 
 	declaredProviders := make(map[string]string, len(manifest.Providers))
 	for _, p := range manifest.Providers {
+		if p.Operation == "disable" {
+			continue
+		}
 		if _, ok := def.providers[p.Function]; !ok {
 			return nil, fmt.Errorf("manifest declares provider %q -> %q but script does not export it", p.Point, p.Function)
 		}

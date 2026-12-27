@@ -72,6 +72,7 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.RequestMetadata{},
 		&model.RelayLog{},
 		&model.Extension{},
+		&model.ExtensionProviderSelection{},
 		&model.ExtensionRelease{},
 		&model.ExtensionUIGrant{},
 		&model.ExtensionBinding{},

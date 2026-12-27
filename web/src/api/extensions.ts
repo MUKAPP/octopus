@@ -316,6 +316,12 @@ export interface ExtensionProviderInfo {
     active_extension_id?: string;
     active_extension_version?: string;
     overridden: boolean;
+    disabled: boolean;
+    scoped: boolean;
+    conflict: boolean;
+    selected_extension_id: string;
+    revision: number;
+    candidates: { extension_id: string; version: string; scope: string; operation: string; available: boolean; active: boolean }[];
 }
 
 // 按实际贡献分组，利用 React Query 的结构共享忽略仅后端 revision 变化的刷新。
@@ -580,6 +586,18 @@ export function useExtensionProviders() {
     return useQuery({
         queryKey: extensionQueryKeys.providers(),
         queryFn: () => apiRequest<ExtensionProviderInfo[]>('/api/v1/extensions/providers'),
+    });
+}
+
+export function useSelectExtensionProvider() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ point, extension_id, expected_revision }: {
+            point: string; extension_id: string; expected_revision: number;
+        }) => apiRequest(`/api/v1/extensions/providers/${encodeURIComponent(point)}`, {
+            method: 'PUT', body: { extension_id, expected_revision },
+        }),
+        onSuccess: () => { void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all }); },
     });
 }
 

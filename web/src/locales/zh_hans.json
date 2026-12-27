@@ -1377,11 +1377,19 @@
         },
         "providers": {
             "title": "业务提供者",
-            "subtitle": "未启用覆盖扩展时保持内置默认实现，停用后自动回退。",
+            "subtitle": "重叠提供者须由管理员选择；选中实现的作用域之外保持内置行为。",
             "point": "扩展点",
             "default": "内置默认",
             "active": "当前生效",
-            "builtinActive": "内置实现"
+            "builtinActive": "内置实现",
+            "selection": "管理员选择",
+            "selectionFor": "选择 {point} 的提供者",
+            "automatic": "自动解析（无冲突）",
+            "conflict": "需要仲裁",
+            "disabled": "业务能力已停用",
+            "scopedActive": "局部覆盖已生效",
+            "scopeActive": "在此范围生效",
+            "unavailable": "不可用"
         }
     }
 }

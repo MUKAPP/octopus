@@ -59,6 +59,8 @@ type Snapshot struct {
 	HasAnyActiveOrRequired bool
 	HookActive             map[Hook]bool
 	HasAnyQuotaBinding     bool
+	ProviderSelections     map[string]model.ExtensionProviderSelection
+	Providers              map[string][]*activeProvider
 }
 
 // HasHook 以 O(1) 判断快照中是否存在启用且申报了该 Hook 的扩展。
@@ -471,6 +473,9 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 		return 0
 	})
 	next.Bindings = bindings
+	if err := m.prepareProviders(ctx, db, next, strictID); err != nil {
+		return nil, err
+	}
 	return next, nil
 }
 

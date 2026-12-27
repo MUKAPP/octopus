@@ -53,6 +53,7 @@ func validateChannelWithProvider(ctx context.Context, ch *model.Channel) error {
 		return nil
 	}
 	res, err := mgr.InvokeChannelValidate(ctx, extension.ChannelValidateInput{
+		ChannelID:      ch.ID,
 		Name:           ch.Name,
 		Type:           string(ch.Type),
 		Priority:       ch.Priority,

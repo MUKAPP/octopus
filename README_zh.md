@@ -366,6 +366,9 @@ http://localhost:5173
 ### 🧩 扩展安装与绑定
 
 - 清单中的 `priority` 默认为 `100`，数值越小越先执行，显式设置的 `0` 有效。
+- 业务提供者的 `scope` 支持 `global`（省略时默认）、`channel.validate` 的 `channel:<正整数 ID>` 和 `model.price_quote` 的 `model:<名称>`（归一化为小写），拒绝其他维度。渠道创建尚无 ID，仅使用全局校验；更新传入已有 ID。不重叠的作用域可共存；未仲裁的重叠提供者不能原子激活，旧数据库已有冲突在重叠范围回退内置实现。
+- 扩展中心“业务提供者”可选择已安装扩展、内置实现或无冲突的自动解析。`PUT /api/v1/extensions/providers/:point` 接收 `extension_id`（扩展 ID、`builtin:<point>` 内置提供者 ID 或空字符串恢复自动）与独立的 `expected_revision`（初始为 `0`，由 `GET /api/v1/extensions/providers` 返回）。选择仅影响该实现声明的作用域；选中扩展被停用、缺失或不兼容时回退内置，不改选其他扩展。选择单独持久化，不随配置导入导出授权。
+- 停用模型同步时，服务端扩展声明 `providers: [{point: core.model.sync, operation: disable, scope: global}]`，不声明 provider 函数；该扩展点仅支持全局停用。手动 `/api/v1/channel/sync` 与后台 `sync_llm_interval` 在联网、倍率/模型写入及清理前检查同一闸门。停用期间手动入口返回 HTTP 409，后台保留间隔但跳过业务；停用/卸载扩展或选择内置实现后，后续调用恢复同步，已开始的工作沿用开始时的决定。
 - 配置按包默认值、实例配置、单条绑定覆盖逐层替换顶层字段。每条绑定独立校验；修改实例、安装或回滚时也会复核已有绑定（含停用项）。`configSchema.additionalProperties: false` 可拒绝未声明字段。
 - 在 `configSchema` 下用 `constraints: [{left: lower, op: "<", right: upper}]` 声明数值比较。两端须是 `properties` 中不同的 `integer` 或 `number` 字段，支持 `<`、`<=`、`>`、`>=`。缺少可选字段时跳过比较；必填项另列入 `required`。
 - 管理写入在 JSON 中传 `expected_revision`（DELETE 用同名查询参数）。安装新实例传 `0`；覆盖安装、启停、配置、权限、回滚、卸载、界面授权或撤销传 `extension.revision`，成功后实例修订递增。新建绑定也校验所属实例修订（无实例的纯配额绑定传 `0`），修改或删除绑定传绑定自身的 `revision`。不要使用列表顶层的快照修订。冲突返回 HTTP 409，刷新后再确认变更。

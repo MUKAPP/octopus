@@ -65,9 +65,10 @@ type ManifestTask struct {
 
 // ManifestProvider 描述扩展申报的具名业务实现提供者。
 type ManifestProvider struct {
-	Point    string `yaml:"point" json:"point"`
-	Function string `yaml:"function" json:"function"`
-	Scope    string `yaml:"scope,omitempty" json:"scope,omitempty"`
+	Point     string `yaml:"point" json:"point"`
+	Function  string `yaml:"function" json:"function"`
+	Scope     string `yaml:"scope,omitempty" json:"scope,omitempty"`
+	Operation string `yaml:"operation,omitempty" json:"operation,omitempty"`
 }
 
 // ManifestAction 描述扩展暴露给管理 API 与隔离 UI 的具名动作。
@@ -303,7 +304,16 @@ func (m *Manifest) Validate() error {
 			return fmt.Errorf("duplicate provider point: %q", p.Point)
 		}
 		seenProviders[p.Point] = struct{}{}
-		if strings.TrimSpace(p.Function) == "" {
+		if _, err := providerMatch(p); err != nil {
+			return err
+		}
+		if p.Point == ProviderModelSync {
+			if p.Operation != "disable" || p.Function != "" {
+				return errors.New("core.model.sync only supports disable without a function")
+			}
+		} else if p.Operation != "" && p.Operation != "replace" {
+			return fmt.Errorf("provider %q only supports replace", p.Point)
+		} else if strings.TrimSpace(p.Function) == "" {
 			return fmt.Errorf("provider %q requires non-empty function name", p.Point)
 		}
 	}

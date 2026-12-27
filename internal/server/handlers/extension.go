@@ -40,6 +40,7 @@ func init() {
 		AddRoute(router.NewRoute("/install", http.MethodPost).Handle(installExtension)).
 		AddRoute(router.NewRoute("/dry-run", http.MethodPost).Handle(dryRunExtension)).
 		AddRoute(router.NewRoute("/configuration/import", http.MethodPost).Handle(importExtensionConfiguration)).
+		AddRoute(router.NewRoute("/providers/:point", http.MethodPut).Handle(selectExtensionProvider)).
 		AddRoute(router.NewRoute("/:id/enable", http.MethodPost).Handle(enableExtension)).
 		AddRoute(router.NewRoute("/:id/config", http.MethodPut).Handle(updateExtensionConfig)).
 		AddRoute(router.NewRoute("/:id/permissions", http.MethodPost).Handle(updateExtensionPermissions)).
@@ -540,6 +541,27 @@ func listExtensionProviders(c *gin.Context) {
 		return
 	}
 	resp.Success(c, mgr.ListProviders())
+}
+
+func selectExtensionProvider(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		ExtensionID      string `json:"extension_id"`
+		ExpectedRevision *int64 `json:"expected_revision" binding:"required,gte=0"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	selection, err := mgr.SelectProvider(c.Request.Context(), c.Param("point"), req.ExtensionID, *req.ExpectedRevision)
+	if err != nil {
+		extensionWriteError(c, err)
+		return
+	}
+	resp.Success(c, selection)
 }
 
 func invokeExtensionAction(c *gin.Context) {

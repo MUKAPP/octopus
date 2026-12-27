@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/helper"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
@@ -18,12 +19,27 @@ var lastSyncModelsTime = time.Now()
 
 // SyncModelsTask 同步模型任务
 func SyncModelsTask() {
+	if err := SyncModels(context.Background()); err != nil {
+		log.Warnf("sync models task skipped: %v", err)
+	}
+}
+
+// SyncModels 统一检查业务停用状态后才进入内置同步；不影响已经开始的同步。
+func SyncModels(parent context.Context) error {
+	if err := extension.DefaultManager().CheckModelSync(); err != nil {
+		return err
+	}
+	syncModels(parent)
+	return nil
+}
+
+func syncModels(parent context.Context) {
 	log.Debugf("sync models task started")
 	startTime := time.Now()
 	defer func() {
 		log.Debugf("sync models task finished, sync time: %s", time.Since(startTime))
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	ctx, cancel := context.WithTimeout(parent, 30*time.Minute)
 	defer cancel()
 	channels, err := op.ChannelList(ctx)
 	if err != nil {

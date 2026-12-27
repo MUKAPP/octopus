@@ -22,6 +22,14 @@ type Extension struct {
 
 func (Extension) TableName() string { return "extensions" }
 
+// ExtensionProviderSelection 保存管理员对业务扩展点的选择；空值自动解析，builtin:<point> 强制内置。
+type ExtensionProviderSelection struct {
+	Point       string `json:"point" gorm:"primaryKey;size:128"`
+	ExtensionID string `json:"extension_id" gorm:"size:128;not null"`
+	Revision    int64  `json:"revision" gorm:"not null"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
 // ExtensionRelease 保留扩展历史发布修订，用于回滚与审计追踪。
 type ExtensionRelease struct {
 	ID                     int64  `json:"id" gorm:"primaryKey;autoIncrement"`

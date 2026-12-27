@@ -13,24 +13,33 @@ import (
 const (
 	ProviderChannelValidate = "channel.validate"
 	ProviderModelPriceQuote = "model.price_quote"
+	ProviderModelSync       = "core.model.sync"
 )
 
 var allKnownProviderPoints = map[string]string{
 	ProviderChannelValidate: "builtin:channel.validate",
 	ProviderModelPriceQuote: "builtin:model.price_quote",
+	ProviderModelSync:       "builtin:core.model.sync",
 }
 
 // ProviderInfo 描述一个业务扩展点的默认实现与当前覆盖状态。
 type ProviderInfo struct {
-	Point                  string `json:"point"`
-	DefaultProvider        string `json:"default_provider"`
-	ActiveExtensionID      string `json:"active_extension_id,omitempty"`
-	ActiveExtensionVersion string `json:"active_extension_version,omitempty"`
-	Overridden             bool   `json:"overridden"`
+	Point                  string              `json:"point"`
+	DefaultProvider        string              `json:"default_provider"`
+	ActiveExtensionID      string              `json:"active_extension_id,omitempty"`
+	ActiveExtensionVersion string              `json:"active_extension_version,omitempty"`
+	Overridden             bool                `json:"overridden"`
+	Disabled               bool                `json:"disabled"`
+	Scoped                 bool                `json:"scoped"`
+	Conflict               bool                `json:"conflict"`
+	SelectedExtensionID    string              `json:"selected_extension_id"`
+	Revision               int64               `json:"revision"`
+	Candidates             []ProviderCandidate `json:"candidates"`
 }
 
 // ChannelValidateInput 是传递给 channel.validate 提供者的脱敏渠道摘要（不含密钥明文）。
 type ChannelValidateInput struct {
+	ChannelID      int     `json:"channelId"`
 	Name           string  `json:"name"`
 	Type           string  `json:"type"`
 	Priority       int     `json:"priority"`
@@ -63,30 +72,28 @@ type ModelPriceQuoteResult struct {
 	HandledBy string         `json:"handled_by,omitempty"`
 }
 
-func (m *Manager) findActiveProvider(snap *Snapshot, point string) (*ActiveExtension, string) {
+func (m *Manager) findActiveProvider(snap *Snapshot, point string, scope BindingScope) (*ActiveExtension, string) {
 	if snap == nil || snap.DisableExtensions {
 		return nil, ""
 	}
-	var candidates []*ActiveExtension
-	for _, ae := range snap.Extensions {
-		if ae == nil || !ae.Available || ae.Compiled == nil {
-			continue
-		}
-		if _, ok := ae.Compiled.DeclaredProviders[point]; ok {
-			candidates = append(candidates, ae)
-		}
-	}
-	if len(candidates) == 0 {
+	selected := snap.ProviderSelections[point].ExtensionID
+	if selected == allKnownProviderPoints[point] {
 		return nil, ""
 	}
-	slices.SortFunc(candidates, func(a, b *ActiveExtension) int {
-		if a.Record.Priority != b.Record.Priority {
-			return a.Record.Priority - b.Record.Priority
+	var chosen *activeProvider
+	for _, p := range snap.Providers[point] {
+		if !p.extension.Available || !p.match.Matches(scope) || (selected != "" && selected != p.extension.Record.ID) {
+			continue
 		}
-		return strings.Compare(a.Record.ID, b.Record.ID)
-	})
-	chosen := candidates[0]
-	return chosen, chosen.Compiled.DeclaredProviders[point]
+		if chosen != nil {
+			return nil, "" // 老数据库中的未仲裁冲突也不能静默择一。
+		}
+		chosen = p
+	}
+	if chosen == nil {
+		return nil, ""
+	}
+	return chosen.extension, chosen.declaration.Function
 }
 
 // ListProviders 返回所有已定义业务扩展点的默认实现及当前生效的扩展覆盖。
@@ -103,11 +110,32 @@ func (m *Manager) ListProviders() []ProviderInfo {
 		info := ProviderInfo{
 			Point:           pt,
 			DefaultProvider: allKnownProviderPoints[pt],
+			Candidates:      make([]ProviderCandidate, 0),
 		}
-		if ae, _ := m.findActiveProvider(snap, pt); ae != nil {
-			info.ActiveExtensionID = ae.Record.ID
-			info.ActiveExtensionVersion = ae.Record.Version
-			info.Overridden = true
+		if snap != nil {
+			selection := snap.ProviderSelections[pt]
+			info.SelectedExtensionID, info.Revision = selection.ExtensionID, selection.Revision
+			info.Conflict = providerConflict(snap, pt)
+			var active []*activeProvider
+			for _, p := range snap.Providers[pt] {
+				enabled := p.extension.Available && !snap.DisableExtensions &&
+					(selection.ExtensionID == p.extension.Record.ID || selection.ExtensionID == "" && !providerHasConflict(snap, pt, p))
+				info.Candidates = append(info.Candidates, ProviderCandidate{
+					ExtensionID: p.extension.Record.ID, Version: p.extension.Record.Version,
+					Scope: p.declaration.Scope, Operation: p.declaration.Operation, Available: p.extension.Available,
+					Active: enabled,
+				})
+				if enabled {
+					active = append(active, p)
+					info.Scoped = info.Scoped || p.declaration.Scope != "global"
+				}
+			}
+			info.Overridden = len(active) > 0
+			info.Disabled = info.Overridden && pt == ProviderModelSync
+			if len(active) == 1 {
+				info.ActiveExtensionID = active[0].extension.Record.ID
+				info.ActiveExtensionVersion = active[0].extension.Record.Version
+			}
 		}
 		out = append(out, info)
 	}
@@ -130,13 +158,14 @@ func (m *Manager) InvokeChannelValidate(ctx context.Context, in ChannelValidateI
 	if m == nil {
 		return nil, nil
 	}
-	ae, fnName := m.findActiveProvider(m.Snapshot(), ProviderChannelValidate)
+	ae, fnName := m.findActiveProvider(m.Snapshot(), ProviderChannelValidate, BindingScope{ChannelID: in.ChannelID})
 	if ae == nil {
 		return nil, nil
 	}
 	cfg := ae.InstanceConfig
 	payload := map[string]any{
 		"channel": map[string]any{
+			"id":             in.ChannelID,
 			"name":           in.Name,
 			"type":           in.Type,
 			"priority":       in.Priority,
@@ -249,7 +278,7 @@ func (m *Manager) InvokeModelPriceQuoteWithSnapshot(ctx context.Context, snap *S
 	if m == nil {
 		return nil, nil
 	}
-	ae, fnName := m.findActiveProvider(snap, ProviderModelPriceQuote)
+	ae, fnName := m.findActiveProvider(snap, ProviderModelPriceQuote, BindingScope{ModelName: strings.ToLower(strings.TrimSpace(in.ModelName))})
 	if ae == nil {
 		return nil, nil
 	}

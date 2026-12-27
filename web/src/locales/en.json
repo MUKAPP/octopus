@@ -1377,11 +1377,19 @@
         },
         "providers": {
             "title": "Business Providers",
-            "subtitle": "Built-in implementations stay active unless overridden by an enabled extension.",
+            "subtitle": "Overlapping providers require an administrator selection. Outside the selected scope, the built-in implementation remains active.",
             "point": "Extension point",
             "default": "Built-in default",
             "active": "Active provider",
-            "builtinActive": "Built-in"
+            "builtinActive": "Built-in",
+            "selection": "Administrator selection",
+            "selectionFor": "Select provider for {point}",
+            "automatic": "Automatic (no conflicts)",
+            "conflict": "Selection required",
+            "disabled": "Business operation disabled",
+            "scopedActive": "Scoped overrides active",
+            "scopeActive": "Active in scope",
+            "unavailable": "Unavailable"
         }
     }
 }
