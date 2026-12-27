@@ -363,6 +363,9 @@ http://localhost:5173
 - 配置按包默认值、实例配置、单条绑定覆盖逐层替换顶层字段。每条绑定独立校验；修改实例、安装或回滚时也会复核已有绑定（含停用项）。`configSchema.additionalProperties: false` 可拒绝未声明字段。
 - 在 `configSchema` 下用 `constraints: [{left: lower, op: "<", right: upper}]` 声明数值比较。两端须是 `properties` 中不同的 `integer` 或 `number` 字段，支持 `<`、`<=`、`>`、`>=`。缺少可选字段时跳过比较；必填项另列入 `required`。
 - 管理写入在 JSON 中传 `expected_revision`（DELETE 用同名查询参数）。安装新实例传 `0`；覆盖安装、启停、配置、权限、回滚、卸载、界面授权或撤销传 `extension.revision`，成功后实例修订递增。新建绑定也校验所属实例修订（无实例的纯配额绑定传 `0`），修改或删除绑定传绑定自身的 `revision`。不要使用列表顶层的快照修订。冲突返回 HTTP 409，刷新后再确认变更。
+- 安装与回滚先校验候选包、配置和绑定，编译后在隔离沙箱执行声明的 Hook 冒烟请求，再在事务内准备快照；准备或提交失败保留原活动版本。安装可传 `trial_runs`（最多 32 个，格式同离线试运行请求）替代默认冒烟请求，以候选实例配置和权限执行，也可提供 `config_override` 验证绑定配置。发布试运行共享本次准备内初始为空的内存 KV，保留已授权的读写接口；历史离线试运行仍只读。试运行不联网、不扣额、不写生产 KV 或审计；任务、provider 和 action 的导出契约在编译时检查，provider/action 业务输入仍需单独验收。
+- 发布历史的 `config_json` 和 `granted_permissions_json` 保留首次安装快照，`effective_config_json` 和 `effective_granted_permissions_json` 保存离开该版本前的状态。回滚优先恢复最后生效配置；当前版本回滚不改配置。回滚授权取当前授权与目标申请集合的交集，不恢复已撤权限、界面信任、已耗额度或私有 KV。只回收不被当前快照引用的编译缓存，在途请求继续使用旧快照；历史磁盘包保留供回滚。
+- 有私有状态格式的包可声明 `stateSchemaVersion`；切换到不同格式且已有 KV 时，目标清单须在 `compatibleStateVersions` 中列出当前格式（空字符串表示旧包未声明或重装后的未知格式）。宿主不运行包内迁移。配套界面可用 `ui.client.serverVersions: ">=1.0.0 <2.0.0"` 声明后端语义版本范围；不匹配时不下发界面贡献或资产，原因在界面清单的 `unavailable` 中返回，独立授权记录保持不变。单文件限制 8 MiB，整包限制 64 MiB；摘要、编译和资产响应使用同一次扫描的字节。
 - `POST /api/v1/extensions/bindings` 默认启用新绑定。传入 `enabled: false` 可创建禁用的绑定，即使设置了 `required: true` 也不会生效。
 - 渠道概览也会按 `match_json.channel_ids` 筛选全局绑定。渠道绑定的范围还包含其 `scope_id` 指定的渠道。其他条件在实际请求中匹配。
 - 仅已安装的扩展可以获得界面授权，授权独立于后端启用开关。卸载会撤销所有界面的授权并保留发布历史。重装相同 ID 和版本时须使用原包，界面需要重新授权；如果包内容有变，请发布新版本。

@@ -3,6 +3,7 @@ module github.com/bestruirui/octopus
 go 1.27.5
 
 require (
+	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/dlclark/regexp2 v1.11.5
 	github.com/dop251/goja v0.0.0-20261224144934-61795315d335

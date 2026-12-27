@@ -32,8 +32,11 @@ type ExtensionRelease struct {
 	ManifestJSON           string `json:"manifest_json" gorm:"type:text;not null"`
 	ConfigJSON             string `json:"config_json" gorm:"type:text;not null"`
 	GrantedPermissionsJSON string `json:"granted_permissions_json" gorm:"type:text;not null"`
-	Revision               int64  `json:"revision" gorm:"not null"`
-	CreatedAt              int64  `json:"created_at"`
+	// Effective* 保存离开版本前的生效状态，安装时配置与权限快照保持不变。
+	EffectiveConfigJSON             string `json:"effective_config_json,omitempty" gorm:"type:text"`
+	EffectiveGrantedPermissionsJSON string `json:"effective_granted_permissions_json,omitempty" gorm:"type:text"`
+	Revision                        int64  `json:"revision" gorm:"not null"`
+	CreatedAt                       int64  `json:"created_at"`
 }
 
 func (ExtensionRelease) TableName() string { return "extension_releases" }

@@ -24,6 +24,7 @@ const (
 	DefaultTimeoutMS    = 50
 	MaxTimeoutMS        = 500
 	MaxPackageFileBytes = 8 << 20
+	MaxPackageBytes     = 64 << 20
 	MaxManifestBytes    = 256 << 10
 )
 
@@ -78,22 +79,24 @@ type ManifestAction struct {
 
 // Manifest 表示扩展包清单文件（manifest.yaml / .yml / .json）的完整结构。
 type Manifest struct {
-	APIVersion          string             `yaml:"apiVersion" json:"apiVersion"`
-	Kind                string             `yaml:"kind" json:"kind"`
-	Metadata            ManifestMetadata   `yaml:"metadata" json:"metadata"`
-	Runtime             ManifestRuntime    `yaml:"runtime,omitempty" json:"runtime,omitempty"`
-	Permissions         []Permission       `yaml:"permissions,omitempty" json:"permissions,omitempty"`
-	Hooks               []Hook             `yaml:"hooks,omitempty" json:"hooks,omitempty"`
-	Tasks               []ManifestTask     `yaml:"tasks,omitempty" json:"tasks,omitempty"`
-	Providers           []ManifestProvider `yaml:"providers,omitempty" json:"providers,omitempty"`
-	Actions             []ManifestAction   `yaml:"actions,omitempty" json:"actions,omitempty"`
-	Priority            *int               `yaml:"priority,omitempty" json:"priority,omitempty"`
-	ConfigSchemaVersion string             `yaml:"configSchemaVersion,omitempty" json:"configSchemaVersion,omitempty"`
-	ConfigSchema        map[string]any     `yaml:"configSchema,omitempty" json:"configSchema,omitempty"`
-	Config              map[string]any     `yaml:"config,omitempty" json:"config,omitempty"`
-	FailurePolicy       map[Hook]string    `yaml:"failurePolicy,omitempty" json:"failurePolicy,omitempty"`
-	UI                  map[string]any     `yaml:"ui,omitempty" json:"ui,omitempty"`
-	Locales             map[string]string  `yaml:"locales,omitempty" json:"locales,omitempty"`
+	APIVersion              string             `yaml:"apiVersion" json:"apiVersion"`
+	Kind                    string             `yaml:"kind" json:"kind"`
+	Metadata                ManifestMetadata   `yaml:"metadata" json:"metadata"`
+	Runtime                 ManifestRuntime    `yaml:"runtime,omitempty" json:"runtime,omitempty"`
+	Permissions             []Permission       `yaml:"permissions,omitempty" json:"permissions,omitempty"`
+	Hooks                   []Hook             `yaml:"hooks,omitempty" json:"hooks,omitempty"`
+	Tasks                   []ManifestTask     `yaml:"tasks,omitempty" json:"tasks,omitempty"`
+	Providers               []ManifestProvider `yaml:"providers,omitempty" json:"providers,omitempty"`
+	Actions                 []ManifestAction   `yaml:"actions,omitempty" json:"actions,omitempty"`
+	Priority                *int               `yaml:"priority,omitempty" json:"priority,omitempty"`
+	ConfigSchemaVersion     string             `yaml:"configSchemaVersion,omitempty" json:"configSchemaVersion,omitempty"`
+	StateSchemaVersion      string             `yaml:"stateSchemaVersion,omitempty" json:"stateSchemaVersion,omitempty"`
+	CompatibleStateVersions []string           `yaml:"compatibleStateVersions,omitempty" json:"compatibleStateVersions,omitempty"`
+	ConfigSchema            map[string]any     `yaml:"configSchema,omitempty" json:"configSchema,omitempty"`
+	Config                  map[string]any     `yaml:"config,omitempty" json:"config,omitempty"`
+	FailurePolicy           map[Hook]string    `yaml:"failurePolicy,omitempty" json:"failurePolicy,omitempty"`
+	UI                      map[string]any     `yaml:"ui,omitempty" json:"ui,omitempty"`
+	Locales                 map[string]string  `yaml:"locales,omitempty" json:"locales,omitempty"`
 }
 
 // EffectivePriority 返回扩展优先级，未显式设置时默认为 100。
@@ -149,6 +152,7 @@ type ScannedPackage struct {
 	ManifestJSON  string    `json:"manifest_json"`
 	HasServerCode bool      `json:"has_server_code"`
 	HasUI         bool      `json:"has_ui"`
+	files         map[string][]byte
 }
 
 // ParseManifestBytes 解析并严格校验 YAML 或 JSON 清单内容。
@@ -188,6 +192,17 @@ func (m *Manifest) Validate() error {
 	}
 	if !extensionVersionPattern.MatchString(m.Metadata.Version) {
 		return fmt.Errorf("invalid extension version: %q", m.Metadata.Version)
+	}
+	if m.StateSchemaVersion != "" && !extensionVersionPattern.MatchString(m.StateSchemaVersion) {
+		return fmt.Errorf("invalid state schema version: %q", m.StateSchemaVersion)
+	}
+	for _, version := range m.CompatibleStateVersions {
+		if version != "" && !extensionVersionPattern.MatchString(version) {
+			return fmt.Errorf("invalid compatible state version: %q", version)
+		}
+	}
+	if err := validateUIClientManifest(m); err != nil {
+		return err
 	}
 	rt := m.EffectiveRuntimeType()
 	switch rt {
@@ -415,7 +430,8 @@ func readRegularFileBounded(path string, maxBytes int64) ([]byte, error) {
 	return data, nil
 }
 
-func computeDirDigest(pkgDir string, relPrefix string) (string, bool, error) {
+// readPackageFiles 固定本次扫描的字节；清单、摘要、编译及资源响应使用同一份内容。
+func readPackageFiles(pkgDir string) (map[string][]byte, error) {
 	var files []string
 	err := filepath.WalkDir(pkgDir, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -438,40 +454,58 @@ func computeDirDigest(pkgDir string, relPrefix string) (string, bool, error) {
 			return err
 		}
 		slashRel := filepath.ToSlash(rel)
-		if relPrefix != "" && !strings.HasPrefix(slashRel, relPrefix) {
-			return nil
-		}
 		files = append(files, slashRel)
 		return nil
 	})
 	if err != nil {
-		return "", false, err
-	}
-	if len(files) == 0 {
-		return "", false, nil
+		return nil, err
 	}
 	slices.Sort(files)
-	hasher := sha256.New()
+	contents := make(map[string][]byte, len(files))
+	var total int
 	for _, rel := range files {
 		full := filepath.Join(pkgDir, filepath.FromSlash(rel))
 		realFull, err := filepath.EvalSymlinks(full)
 		if err != nil {
-			return "", false, err
+			return nil, err
 		}
 		if !isWithinDir(pkgDir, realFull) {
-			return "", false, fmt.Errorf("file escapes package dir: %s", rel)
+			return nil, fmt.Errorf("file escapes package dir: %s", rel)
 		}
 		data, err := readRegularFileBounded(realFull, MaxPackageFileBytes)
 		if err != nil {
-			return "", false, err
+			return nil, err
 		}
+		total += len(data)
+		if total > MaxPackageBytes {
+			return nil, fmt.Errorf("package exceeds max size %d bytes", MaxPackageBytes)
+		}
+		contents[rel] = data
+	}
+	return contents, nil
+}
+
+func digestPackageFiles(contents map[string][]byte, relPrefix string) (string, bool) {
+	var files []string
+	for rel := range contents {
+		if strings.HasPrefix(rel, relPrefix) {
+			files = append(files, rel)
+		}
+	}
+	if len(files) == 0 {
+		return "", false
+	}
+	slices.Sort(files)
+	hasher := sha256.New()
+	for _, rel := range files {
+		data := contents[rel]
 		_, _ = hasher.Write([]byte(rel))
 		_, _ = hasher.Write([]byte{0})
 		_, _ = fmt.Fprintf(hasher, "%d\n", len(data))
 		_, _ = hasher.Write(data)
 		_, _ = hasher.Write([]byte{0})
 	}
-	return hex.EncodeToString(hasher.Sum(nil)), true, nil
+	return hex.EncodeToString(hasher.Sum(nil)), true
 }
 
 func findManifestFile(pkgDir string) (string, error) {
@@ -504,10 +538,11 @@ func ScanPackageDir(rootDir, extID, version string) (*ScannedPackage, error) {
 	if err != nil {
 		return nil, err
 	}
-	manifestBytes, err := readRegularFileBounded(manifestPath, MaxManifestBytes)
+	files, err := readPackageFiles(pkgDir)
 	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
+		return nil, fmt.Errorf("read package: %w", err)
 	}
+	manifestBytes := files[filepath.Base(manifestPath)]
 	manifest, err := ParseManifestBytes(manifestBytes)
 	if err != nil {
 		return nil, err
@@ -521,28 +556,14 @@ func ScanPackageDir(rootDir, extID, version string) (*ScannedPackage, error) {
 
 	hasServerCode := false
 	if manifest.EffectiveRuntimeType() == "javascript" && manifest.Runtime.Entrypoint != "" {
-		entryPath := filepath.Join(pkgDir, filepath.FromSlash(filepath.ToSlash(manifest.Runtime.Entrypoint)))
-		realEntry, err := filepath.EvalSymlinks(entryPath)
-		if err != nil {
-			return nil, fmt.Errorf("resolve entrypoint %q: %w", manifest.Runtime.Entrypoint, err)
-		}
-		if !isWithinDir(pkgDir, realEntry) {
-			return nil, fmt.Errorf("entrypoint escapes package root: %s", manifest.Runtime.Entrypoint)
-		}
-		if _, err := readRegularFileBounded(realEntry, MaxPackageFileBytes); err != nil {
-			return nil, fmt.Errorf("read entrypoint: %w", err)
+		if _, ok := files[filepath.ToSlash(filepath.Clean(manifest.Runtime.Entrypoint))]; !ok {
+			return nil, fmt.Errorf("entrypoint %q not found in package", manifest.Runtime.Entrypoint)
 		}
 		hasServerCode = true
 	}
 
-	contentDigest, _, err := computeDirDigest(pkgDir, "")
-	if err != nil {
-		return nil, fmt.Errorf("compute package digest: %w", err)
-	}
-	uiDigest, hasUI, err := computeDirDigest(pkgDir, "ui/")
-	if err != nil {
-		return nil, fmt.Errorf("compute ui digest: %w", err)
-	}
+	contentDigest, _ := digestPackageFiles(files, "")
+	uiDigest, hasUI := digestPackageFiles(files, "ui/")
 	if !hasUI && len(manifest.UI) > 0 {
 		hasUI = true
 	}
@@ -561,7 +582,12 @@ func ScanPackageDir(rootDir, extID, version string) (*ScannedPackage, error) {
 		ManifestJSON:  string(manifestJSONBytes),
 		HasServerCode: hasServerCode,
 		HasUI:         hasUI,
+		files:         files,
 	}, nil
+}
+
+func (p *ScannedPackage) entrypointSource() string {
+	return string(p.files[filepath.ToSlash(filepath.Clean(p.Manifest.Runtime.Entrypoint))])
 }
 
 // ReadPackageEntrypoint 在校验路径与摘要边界后读取服务端 JS 入口源码。
@@ -633,6 +659,7 @@ func ScanDirectory(rootDir string) ([]ScannedPackage, []string, error) {
 				continue
 			}
 			packages = append(packages, *pkg)
+			packages[len(packages)-1].files = nil
 		}
 	}
 	slices.SortFunc(packages, func(a, b ScannedPackage) int {

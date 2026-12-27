@@ -8,11 +8,11 @@ import (
 	"mime"
 	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/bestruirui/octopus/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -38,6 +38,7 @@ type UIClientManifest struct {
 	RequiredTargets []string `json:"requiredTargets,omitempty"`
 	OptionalTargets []string `json:"optionalTargets,omitempty"`
 	ContentMode     string   `json:"contentMode,omitempty"`
+	ServerVersions  string   `json:"serverVersions,omitempty"`
 }
 
 // ApproveUIGrantInput 描述管理员按界面与资源摘要批准 UI 授权的请求。
@@ -74,10 +75,17 @@ type UIManifestItem struct {
 
 // UIManifestResponse 是 GET /api/v1/extensions/ui/manifest 的返回结构。
 type UIManifestResponse struct {
-	Disabled   bool             `json:"disabled"`
-	Revision   int64            `json:"revision"`
-	Surface    string           `json:"surface"`
-	Extensions []UIManifestItem `json:"extensions"`
+	Disabled    bool                `json:"disabled"`
+	Revision    int64               `json:"revision"`
+	Surface     string              `json:"surface"`
+	Extensions  []UIManifestItem    `json:"extensions"`
+	Unavailable []UIUnavailableItem `json:"unavailable,omitempty"`
+}
+
+type UIUnavailableItem struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+	Reason  string `json:"reason"`
 }
 
 func validateUISurface(surface string) (string, error) {
@@ -121,6 +129,64 @@ func parseUIClientManifest(ui map[string]any) *UIClientManifest {
 		c.APIVersion = SupportedUISDKMajor
 	}
 	return &c
+}
+
+func validateUIClientManifest(manifest *Manifest) error {
+	raw, exists := manifest.UI["client"]
+	if !exists || raw == nil {
+		return nil
+	}
+	client := parseUIClientManifest(manifest.UI)
+	if client == nil {
+		return errors.New("invalid ui.client manifest")
+	}
+	if client.APIVersion != SupportedUISDKMajor {
+		return fmt.Errorf("unsupported ui.client.apiVersion %d (expected %d)", client.APIVersion, SupportedUISDKMajor)
+	}
+	if client.Entrypoint != "" {
+		if _, err := normalizeUIRelativePath(client.Entrypoint); err != nil {
+			return err
+		}
+	}
+	if client.ServerVersions != "" {
+		if _, err := semver.NewConstraint(client.ServerVersions); err != nil {
+			return fmt.Errorf("invalid ui.client.serverVersions: %w", err)
+		}
+	}
+	return nil
+}
+
+func validateUIClient(pkg *ScannedPackage) error {
+	if err := validateUIClientManifest(pkg.Manifest); err != nil {
+		return err
+	}
+	client := parseUIClientManifest(pkg.Manifest.UI)
+	if client != nil && client.Entrypoint != "" {
+		entry, err := normalizeUIRelativePath(client.Entrypoint)
+		if err != nil {
+			return err
+		}
+		if _, exists := pkg.files[entry]; !exists {
+			return fmt.Errorf("ui entrypoint %q not found in package", entry)
+		}
+	}
+	return nil
+}
+
+func checkUIServerVersion(manifest *Manifest, serverVersion string) error {
+	client := parseUIClientManifest(manifest.UI)
+	if client == nil || client.ServerVersions == "" {
+		return nil
+	}
+	constraint, err := semver.NewConstraint(client.ServerVersions)
+	if err != nil {
+		return err
+	}
+	version, err := semver.NewVersion(serverVersion)
+	if err != nil || !constraint.Check(version) {
+		return fmt.Errorf("server version %q does not satisfy ui.client.serverVersions %q", serverVersion, client.ServerVersions)
+	}
+	return nil
 }
 
 func effectiveUIAssetDigest(pkg *ScannedPackage) string {
@@ -185,8 +251,8 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 		if err != nil {
 			return nil, err
 		}
-		if _, err := ReadPackageEntrypoint(m.dir, pkg.ID, pkg.Version, normEntry); err != nil {
-			return nil, fmt.Errorf("verify ui entrypoint %q: %w", normEntry, err)
+		if _, exists := pkg.files[normEntry]; !exists {
+			return nil, fmt.Errorf("ui entrypoint %q not found in package", normEntry)
 		}
 		if len(caps) == 0 {
 			caps = append([]string(nil), client.Capabilities...)
@@ -216,6 +282,9 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 		expected = *in.ExpectedRevision
 	}
 	_, err = m.updateInstance(ctx, pkg.ID, expected, func(tx *gorm.DB, installed *model.Extension) error {
+		if err := checkUIServerVersion(pkg.Manifest, installed.Version); err != nil {
+			return err
+		}
 		cfg, err := configObject(installed.ConfigJSON)
 		if err != nil {
 			return err
@@ -233,7 +302,7 @@ func (m *Manager) ApproveUIGrant(ctx context.Context, in ApproveUIGrantInput) (*
 			return err
 		}
 		return tx.Where("extension_id = ? AND surface = ?", pkg.ID, surface).First(&grant).Error
-	})
+	}, true)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +336,7 @@ func (m *Manager) RevokeUIGrant(ctx context.Context, extID, surface string, expe
 		grant.RevokedRevision++
 		grant.UpdatedAt = time.Now().Unix()
 		return tx.Save(&grant).Error
-	})
+	}, true)
 	if err != nil {
 		return nil, err
 	}
@@ -290,16 +359,11 @@ func (m *Manager) ListUIGrants(ctx context.Context, extID string) ([]model.Exten
 	return rows, nil
 }
 
-func loadPackageLocales(rootDir, extID, version string) map[string]map[string]any {
-	pkgDir, err := resolveSafePackageDir(rootDir, extID, version)
-	if err != nil {
-		return nil
-	}
+func loadPackageLocales(pkg *ScannedPackage) map[string]map[string]any {
 	out := make(map[string]map[string]any)
 	for _, lang := range []string{"en", "zh_hans", "zh_hant"} {
-		filePath := filepath.Join(pkgDir, "locales", lang+".json")
-		data, err := readRegularFileBounded(filePath, 256<<10)
-		if err != nil {
+		data := pkg.files["locales/"+lang+".json"]
+		if len(data) > 256<<10 {
 			continue
 		}
 		var parsed map[string]any
@@ -342,9 +406,10 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 
 	var grants []struct {
 		model.ExtensionUIGrant
-		ConfigJSON string
+		ConfigJSON    string
+		ServerVersion string
 	}
-	if err := m.activeUIGrants(ctx).Select("extension_ui_grants.*, extensions.config_json").
+	if err := m.activeUIGrants(ctx).Select("extension_ui_grants.*, extensions.config_json, extensions.version AS server_version").
 		Where("surface = ?", s).Find(&grants).Error; err != nil {
 		return nil, err
 	}
@@ -355,6 +420,10 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 		}
 		// 磁盘资源摘要改变后旧授权自动失效，避免未重审代码加载进浏览器。
 		if effectiveUIAssetDigest(pkg) != grant.AssetDigest {
+			continue
+		}
+		if err := checkUIServerVersion(pkg.Manifest, grant.ServerVersion); err != nil {
+			resp.Unavailable = append(resp.Unavailable, UIUnavailableItem{ID: pkg.ID, Version: pkg.Version, Reason: err.Error()})
 			continue
 		}
 		var caps []string
@@ -408,7 +477,7 @@ func (m *Manager) BuildUIManifest(ctx context.Context, surface string) (*UIManif
 			DeclarativeUI:   declarative,
 			Config:          mergedCfg,
 			ConfigSchema:    pkg.Manifest.ConfigSchema,
-			Locales:         loadPackageLocales(m.dir, pkg.ID, pkg.Version),
+			Locales:         loadPackageLocales(pkg),
 		})
 	}
 	slices.SortFunc(resp.Extensions, func(a, b UIManifestItem) int {
@@ -459,33 +528,19 @@ func (m *Manager) ReadApprovedUIAsset(ctx context.Context, extID, digest, relPat
 	if effectiveUIAssetDigest(pkg) != digest {
 		return nil, "", os.ErrNotExist
 	}
-	pkgDir, err := resolveSafePackageDir(m.dir, grant.ExtensionID, grant.Version)
-	if err != nil {
+	var installed model.Extension
+	if err := m.db.WithContext(ctx).Where("id = ?", extID).First(&installed).Error; err != nil {
 		return nil, "", err
 	}
-	uiRoot := filepath.Join(pkgDir, "ui")
-	fullPath := filepath.Join(pkgDir, filepath.FromSlash(normRel))
-	info, err := os.Lstat(fullPath)
-	if err != nil {
+	if err := checkUIServerVersion(pkg.Manifest, installed.Version); err != nil {
 		return nil, "", err
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, "", errors.New("symlink ui asset rejected")
+	data, exists := pkg.files[normRel]
+	if !exists {
+		return nil, "", os.ErrNotExist
 	}
-	realFull, err := filepath.EvalSymlinks(fullPath)
-	if err != nil {
-		return nil, "", err
-	}
-	realUIRoot, err := filepath.EvalSymlinks(uiRoot)
-	if err != nil {
-		return nil, "", err
-	}
-	if !isWithinDir(realUIRoot, realFull) {
-		return nil, "", errors.New("ui asset escapes ui directory")
-	}
-	data, err := readRegularFileBounded(realFull, maxUIAssetServeBytes)
-	if err != nil {
-		return nil, "", err
+	if len(data) > maxUIAssetServeBytes {
+		return nil, "", errors.New("ui asset exceeds host limit")
 	}
 	return data, strictUIMimeType(normRel), nil
 }

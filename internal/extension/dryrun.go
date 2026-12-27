@@ -127,6 +127,21 @@ func (m *Manager) loadDryRunTarget(ctx context.Context, extID, version string, r
 			return nil, nil, nil, "", err
 		}
 		instCfg = cfg
+	} else {
+		var release model.ExtensionRelease
+		if err := m.db.WithContext(ctx).Where("extension_id = ? AND version = ?", extID, resolvedVersion).First(&release).Error; err == nil {
+			raw := release.EffectiveConfigJSON
+			if raw == "" {
+				raw = release.ConfigJSON
+			}
+			cfg, err := configObject(raw)
+			if err != nil {
+				return nil, nil, nil, "", err
+			}
+			instCfg = cfg
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, nil, "", err
+		}
 	}
 	if len(requestedPerms) > 0 {
 		reqSet := NewPermissionSet(manifest.Permissions)
@@ -145,15 +160,14 @@ func (m *Manager) loadDryRunTarget(ctx context.Context, extID, version string, r
 	if manifest.EffectiveRuntimeType() != "javascript" || manifest.Runtime.Entrypoint == "" {
 		return nil, nil, nil, "", errors.New("extension has no server javascript entrypoint")
 	}
-	src, err := ReadPackageEntrypoint(m.dir, extID, resolvedVersion, manifest.Runtime.Entrypoint)
-	if err != nil {
-		return nil, nil, nil, "", err
-	}
 	pkg, err := ScanPackageDir(m.dir, extID, resolvedVersion)
 	if err != nil {
 		return nil, nil, nil, "", err
 	}
-	compiled, err := CompileJavaScript(manifest, src, pkg.ContentDigest)
+	if rec.Version == resolvedVersion && rec.ContentDigest != pkg.ContentDigest {
+		return nil, nil, nil, "", fmt.Errorf("package digest mismatch for %s@%s", extID, resolvedVersion)
+	}
+	compiled, err := CompileJavaScript(pkg.Manifest, pkg.entrypointSource(), pkg.ContentDigest)
 	if err != nil {
 		return nil, nil, nil, "", err
 	}
@@ -193,6 +207,10 @@ func (m *Manager) runSingleDryRun(ctx context.Context, in DryRunInput, version s
 	if err != nil {
 		return nil, err
 	}
+	return m.runPreparedDryRun(ctx, in, hook, compiled, perms, instCfg, resolvedVer, nil)
+}
+
+func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Hook, compiled *CompiledExtension, perms PermissionSet, instCfg map[string]any, resolvedVer string, trialKV *HostCallbacks) (*DryRunResult, error) {
 
 	headers := make(http.Header, len(in.Headers))
 	for k, v := range in.Headers {
@@ -231,6 +249,31 @@ func (m *Manager) runSingleDryRun(ctx context.Context, in DryRunInput, version s
 			ModelName: in.RequestModel,
 		}
 	}
+	if hook == HookBeforeRoute && in.ChannelID > 0 {
+		ctxIn.Candidates = []CandidateSummary{{ChannelID: in.ChannelID, ModelName: in.RequestModel}}
+	}
+	switch hook {
+	case HookOnOutboundResponse:
+		ctxIn.ResponseStatusCode = http.StatusOK
+		ctxIn.ResponseHeaders = headers
+		ctxIn.ResponseBody = rawBody
+		ctxIn.ResponseIsJSON = json.Valid(rawBody)
+	case HookOnStreamEvent:
+		ctxIn.StreamEventType = "message"
+		ctxIn.StreamEventData = rawBody
+	case HookOnError:
+		ctxIn.ErrorInfo = &ErrorSummary{StatusCode: http.StatusBadGateway, Retryable: true}
+	case HookOnTaskTick:
+		if len(compiled.Manifest.Tasks) > 0 {
+			task := compiled.Manifest.Tasks[0]
+			ctxIn.TaskInfo = &TaskTickInfo{Name: task.Name, IntervalSeconds: task.IntervalSeconds}
+		}
+	case HookOnAttemptFinished:
+		ctxIn.AttemptResult = &AttemptSummary{Status: "success", UpstreamStatusCode: http.StatusOK}
+	case HookOnRequestFinished:
+		success := true
+		ctxIn.RequestSuccess = &success
+	}
 	switch source {
 	case "inbound":
 		ctxIn.RawInboundBody = rawBody
@@ -246,8 +289,8 @@ func (m *Manager) runSingleDryRun(ctx context.Context, in DryRunInput, version s
 		ctxIn.OutboundConv = analysis.ToMap()
 	}
 
-	// 只读隔离回调：禁止任何 KV 写入，确保离线试运行无副作用。
-	readOnlyCallbacks := HostCallbacks{
+	// 默认只读隔离回调，历史试运行不写 KV。
+	callbacks := HostCallbacks{
 		GetSafeHeader: func(name string) (string, bool) {
 			if perms.Has(PermRequestReadHeaders) {
 				return GetSafeHeader(headers, name)
@@ -258,9 +301,16 @@ func (m *Manager) runSingleDryRun(ctx context.Context, in DryRunInput, version s
 			return nil, 0, false, nil
 		},
 	}
+	// 仅发布准备提供私有内存 KV；历史试运行继续只读，均不访问生产状态。
+	if trialKV != nil {
+		callbacks.KVGet = trialKV.KVGet
+		callbacks.KVPut = trialKV.KVPut
+		callbacks.KVDelete = trialKV.KVDelete
+		callbacks.KVCAS = trialKV.KVCAS
+	}
 
 	projected := ProjectContext(ctxIn, perms, cfg)
-	dec, dur, execErr := ExecuteHook(ctx, compiled, hook, projected, perms, readOnlyCallbacks)
+	dec, dur, execErr := ExecuteHook(ctx, compiled, hook, projected, perms, callbacks)
 
 	res := &DryRunResult{
 		ExtensionID: in.ExtensionID,
@@ -291,6 +341,9 @@ func (m *Manager) runSingleDryRun(ctx context.Context, in DryRunInput, version s
 	}
 	if dec != nil && len(dec.HeadersPatch) > 0 {
 		res.HeadersPatch = dec.HeadersPatch
+		if _, err := ApplyHeaderPatch(headers.Clone(), dec.HeadersPatch); err != nil {
+			res.PatchError = err.Error()
+		}
 	}
 
 	if in.RecordAudit && m.audit != nil {

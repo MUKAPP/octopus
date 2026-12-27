@@ -287,11 +287,7 @@ func (m *Manager) getOrCompileLocked(rec model.Extension, manifest *Manifest) (*
 	if scanned.ContentDigest != rec.ContentDigest {
 		return nil, fmt.Errorf("package digest mismatch for %s/%s", rec.ID, rec.Version)
 	}
-	src, err := ReadPackageEntrypoint(m.dir, rec.ID, rec.Version, manifest.Runtime.Entrypoint)
-	if err != nil {
-		return nil, fmt.Errorf("read entrypoint: %w", err)
-	}
-	compiled, err := CompileJavaScript(manifest, src, scanned.ContentDigest)
+	compiled, err := CompileJavaScript(manifest, scanned.entrypointSource(), scanned.ContentDigest)
 	if err != nil {
 		return nil, err
 	}
@@ -303,18 +299,27 @@ func (m *Manager) getOrCompileLocked(rec model.Extension, manifest *Manifest) (*
 func (m *Manager) Reload(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	next, err := m.buildSnapshot(ctx, m.db.WithContext(ctx), "")
+	if err != nil {
+		return err
+	}
+	m.publishSnapshotLocked(next)
+	return nil
+}
 
+// buildSnapshot 先完整构造不可变快照，发布目标的错误阻止提交。
+// 其它已不可用扩展保持可见和必要绑定保护，不阻塞无关管理操作。
+func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID string) (*Snapshot, error) {
 	var extRows []model.Extension
-	if err := m.db.WithContext(ctx).Find(&extRows).Error; err != nil {
-		return fmt.Errorf("load extensions: %w", err)
+	if err := db.WithContext(ctx).Find(&extRows).Error; err != nil {
+		return nil, fmt.Errorf("load extensions: %w", err)
 	}
 	var bindRows []model.ExtensionBinding
-	if err := m.db.WithContext(ctx).Find(&bindRows).Error; err != nil {
-		return fmt.Errorf("load extension bindings: %w", err)
+	if err := db.WithContext(ctx).Find(&bindRows).Error; err != nil {
+		return nil, fmt.Errorf("load extension bindings: %w", err)
 	}
 
 	next := &Snapshot{
-		Revision:            m.revision.Add(1),
 		DisableExtensions:   m.disableExtensions,
 		DisableUIExtensions: m.disableUIExtensions,
 		Extensions:          make(map[string]*ActiveExtension, len(extRows)),
@@ -322,11 +327,13 @@ func (m *Manager) Reload(ctx context.Context) error {
 	}
 
 	for _, rec := range extRows {
-		ae := &ActiveExtension{
-			Record: rec,
-		}
+		strict := rec.ID == strictID && rec.Enabled && !m.disableExtensions
+		ae := &ActiveExtension{Record: rec}
 		var manifest Manifest
 		if err := json.Unmarshal([]byte(rec.ManifestJSON), &manifest); err != nil {
+			if strict {
+				return nil, fmt.Errorf("extension %s has invalid manifest: %w", rec.ID, err)
+			}
 			ae.UnavailableReason = "invalid_manifest_json"
 			next.Extensions[rec.ID] = ae
 			continue
@@ -335,7 +342,9 @@ func (m *Manager) Reload(ctx context.Context) error {
 
 		var perms []Permission
 		if rec.GrantedPermissionsJSON != "" {
-			_ = json.Unmarshal([]byte(rec.GrantedPermissionsJSON), &perms)
+			if err := json.Unmarshal([]byte(rec.GrantedPermissionsJSON), &perms); err != nil && strict {
+				return nil, fmt.Errorf("extension %s has invalid granted permissions: %w", rec.ID, err)
+			}
 		}
 		ae.GrantedPermissions = NewPermissionSet(perms)
 
@@ -344,6 +353,9 @@ func (m *Manager) Reload(ctx context.Context) error {
 			ae.InstanceConfig, err = manifest.effectiveConfig(instance, nil)
 		}
 		if err != nil {
+			if strict {
+				return nil, fmt.Errorf("extension %s has invalid instance config: %w", rec.ID, err)
+			}
 			ae.UnavailableReason = "invalid_instance_config"
 			next.Extensions[rec.ID] = ae
 			continue
@@ -351,9 +363,12 @@ func (m *Manager) Reload(ctx context.Context) error {
 
 		if rec.Enabled && !m.disableExtensions {
 			if manifest.EffectiveRuntimeType() == "javascript" && manifest.Runtime.Entrypoint != "" {
-				compiled, err := m.getOrCompileLocked(rec, &manifest)
-				if err != nil {
-					log.Warnf("extension %s@%s unavailable: %v", rec.ID, rec.Version, err)
+				compiled, compileErr := m.getOrCompileLocked(rec, &manifest)
+				if compileErr != nil {
+					if strict {
+						return nil, fmt.Errorf("extension %s@%s is not compatible: %w", rec.ID, rec.Version, compileErr)
+					}
+					log.Warnf("extension %s@%s unavailable: %v", rec.ID, rec.Version, compileErr)
 					ae.UnavailableReason = "package_unavailable"
 				} else {
 					ae.Compiled = compiled
@@ -376,19 +391,19 @@ func (m *Manager) Reload(ctx context.Context) error {
 
 	bindings := make([]*CompiledBinding, 0, len(bindRows))
 	for _, b := range bindRows {
+		strict := b.ExtensionID == strictID
 		if !b.Enabled {
 			continue
 		}
-		cb := &CompiledBinding{
-			Record:    b,
-			Extension: next.Extensions[b.ExtensionID],
-			Priority:  DefaultPriority,
-		}
+		cb := &CompiledBinding{Record: b, Extension: next.Extensions[b.ExtensionID], Priority: DefaultPriority}
 		if cb.Extension != nil {
 			cb.Priority = cb.Extension.Record.Priority
 		}
 		match, err := parseBindingMatch(b)
 		if err != nil {
+			if strict {
+				return nil, fmt.Errorf("extension binding %d invalid match: %w", b.ID, err)
+			}
 			log.Warnf("extension binding %d invalid match: %v", b.ID, err)
 			continue
 		}
@@ -396,7 +411,9 @@ func (m *Manager) Reload(ctx context.Context) error {
 		if ae := cb.Extension; ae != nil && ae.Available {
 			cb.EffectiveConfig, err = ae.Manifest.bindingConfig(ae.InstanceConfig, b.ConfigOverrideJSON)
 			if err != nil {
-				// 仅此绑定不可用；保留必要保护与宿主配额，不影响同一实例的其他绑定。
+				if strict {
+					return nil, fmt.Errorf("extension binding %d invalid config: %w", b.ID, err)
+				}
 				log.Warnf("extension binding %d invalid config", b.ID)
 				unavailable := *ae
 				unavailable.Available = false
@@ -412,6 +429,8 @@ func (m *Manager) Reload(ctx context.Context) error {
 				if b.Mode == "enforce" {
 					next.HasAnyActiveOrRequired = true
 				}
+			} else if strict {
+				return nil, fmt.Errorf("extension binding %d invalid quota config", b.ID)
 			} else {
 				log.Warnf("extension binding %d invalid quota config", b.ID)
 			}
@@ -438,9 +457,32 @@ func (m *Manager) Reload(ctx context.Context) error {
 		return 0
 	})
 	next.Bindings = bindings
+	return next, nil
+}
+
+func (m *Manager) publishSnapshotLocked(next *Snapshot) {
+	next.Revision = m.revision.Add(1)
 	m.snapshot.Store(next)
+	m.pruneCompileCacheLocked(next)
 	m.syncDynamicTasksLocked(next)
-	return nil
+}
+
+// pruneCompileCacheLocked 释放当前快照之外的缓存引用；在途快照继续持有旧编译结果。
+func (m *Manager) pruneCompileCacheLocked(snap *Snapshot) {
+	keep := make(map[string]struct{})
+	if snap != nil {
+		for _, ae := range snap.Extensions {
+			if ae == nil || ae.Compiled == nil {
+				continue
+			}
+			keep[ae.Record.ID+"@"+ae.Record.Version+"#"+ae.Record.ContentDigest] = struct{}{}
+		}
+	}
+	for key := range m.compileCache {
+		if _, ok := keep[key]; !ok {
+			delete(m.compileCache, key)
+		}
+	}
 }
 
 func parseBindingMatch(b model.ExtensionBinding) (BindingMatch, error) {
@@ -507,6 +549,7 @@ type InstallInput struct {
 	GrantedPermissions []Permission   `json:"granted_permissions"`
 	Config             map[string]any `json:"config,omitempty"`
 	Enable             bool           `json:"enable"`
+	TrialRuns          []DryRunInput  `json:"trial_runs,omitempty"`
 }
 
 // Install 校验扩展包、摘要、权限并原子写入活动指针与发布历史。
@@ -543,17 +586,6 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		return nil, err
 	}
 
-	// 安装前先行试编译校验脚本语法与 export 契约（不执行任何 Hook）。
-	if pkg.HasServerCode {
-		src, err := ReadPackageEntrypoint(m.dir, pkg.ID, pkg.Version, pkg.Manifest.Runtime.Entrypoint)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := CompileJavaScript(pkg.Manifest, src, pkg.ContentDigest); err != nil {
-			return nil, err
-		}
-	}
-
 	// 进程内省略修订只允许首次安装，不能覆盖已有实例。
 	var expected int64
 	if in.ExpectedRevision != nil {
@@ -561,13 +593,24 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 	}
 	now := time.Now().Unix()
 	var saved model.Extension
-	err = m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = m.writeAndPublish(ctx, pkg.ID, func(tx *gorm.DB) error {
 		existing, findErr := lockInstance(tx, pkg.ID)
 		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
 			return findErr
 		}
 		if existing.Revision != expected {
 			return ErrRevisionConflict
+		}
+		if findErr == nil && existing.Version != pkg.Version {
+			if err := preserveReleaseState(tx, existing); err != nil {
+				return err
+			}
+		}
+		if err := validateStateCompatibility(tx, existing, pkg.Manifest); err != nil {
+			return err
+		}
+		if err := m.prepareRelease(ctx, pkg, grantedSet, mergedCfg, in.TrialRuns); err != nil {
+			return err
 		}
 		rev := existing.Revision + 1
 		installedAt := existing.InstalledAt
@@ -631,7 +674,7 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		}
 		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "extension_id"}, {Name: "version"}},
-			DoUpdates: clause.AssignmentColumns([]string{"config_json", "granted_permissions_json", "revision"}),
+			DoNothing: true,
 		}).Create(&release).Error; err != nil {
 			return err
 		}
@@ -650,9 +693,6 @@ func (m *Manager) Install(ctx context.Context, in InstallInput) (*model.Extensio
 		return nil
 	})
 	if err != nil {
-		return nil, err
-	}
-	if err := m.Reload(ctx); err != nil {
 		return nil, err
 	}
 	return &saved, nil
@@ -711,9 +751,13 @@ func saveInstance(tx *gorm.DB, rec *model.Extension, expected int64) error {
 		Select("*").Omit("id").Updates(rec))
 }
 
-func (m *Manager) updateInstance(ctx context.Context, id string, expected int64, apply func(*gorm.DB, *model.Extension) error) (*model.Extension, error) {
+func (m *Manager) updateInstance(ctx context.Context, id string, expected int64, apply func(*gorm.DB, *model.Extension) error, skipRuntimeCheck ...bool) (*model.Extension, error) {
 	var saved *model.Extension
-	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	strictID := id
+	if len(skipRuntimeCheck) > 0 && skipRuntimeCheck[0] {
+		strictID = ""
+	}
+	err := m.writeAndPublish(ctx, strictID, func(tx *gorm.DB) error {
 		rec, err := lockInstance(tx, id)
 		if err != nil {
 			return err
@@ -730,9 +774,6 @@ func (m *Manager) updateInstance(ctx context.Context, id string, expected int64,
 		return saveInstance(tx, rec, expected)
 	})
 	if err != nil {
-		return nil, err
-	}
-	if err := m.Reload(ctx); err != nil {
 		return nil, err
 	}
 	return saved, nil
@@ -828,6 +869,47 @@ func (m *Manager) Rollback(ctx context.Context, id, targetVersion string, expect
 		if pkg.ContentDigest != release.ContentDigest {
 			return fmt.Errorf("rollback package digest mismatch for %s@%s", id, targetVersion)
 		}
+		// 回滚当前版本只核对摘要，不恢复安装时配置或授权。
+		if rec.Version == targetVersion {
+			return nil
+		}
+		if err := preserveReleaseState(tx, rec); err != nil {
+			return err
+		}
+		if err := validateStateCompatibility(tx, rec, pkg.Manifest); err != nil {
+			return err
+		}
+		cfgJSON := release.EffectiveConfigJSON
+		if cfgJSON == "" {
+			cfgJSON = release.ConfigJSON
+		}
+		cfg, err := configObject(cfgJSON)
+		if err != nil {
+			return err
+		}
+		cfg, err = pkg.Manifest.effectiveConfig(cfg, nil)
+		if err != nil {
+			return err
+		}
+		// 版本回滚不能扩权，撤销过的权限必须另行显式授权。
+		var current []Permission
+		if err := json.Unmarshal([]byte(rec.GrantedPermissionsJSON), &current); err != nil {
+			return err
+		}
+		requested := NewPermissionSet(pkg.Manifest.Permissions)
+		granted := NewPermissionSet(nil)
+		for _, p := range current {
+			if requested.Has(p) {
+				granted[p] = struct{}{}
+			}
+		}
+		if err := m.prepareRelease(ctx, pkg, granted, cfg, nil); err != nil {
+			return err
+		}
+		permsJSON, err := json.Marshal(granted.Slice())
+		if err != nil {
+			return err
+		}
 		rec.Version = release.Version
 		rec.Name = pkg.Manifest.Metadata.Name
 		rec.Runtime = pkg.Manifest.EffectiveRuntimeType()
@@ -836,8 +918,8 @@ func (m *Manager) Rollback(ctx context.Context, id, targetVersion string, expect
 		rec.PackagePath = release.PackagePath
 		rec.APIVersion = pkg.Manifest.APIVersion
 		rec.ManifestJSON = release.ManifestJSON
-		rec.ConfigJSON = release.ConfigJSON
-		rec.GrantedPermissionsJSON = release.GrantedPermissionsJSON
+		rec.ConfigJSON = cfgJSON
+		rec.GrantedPermissionsJSON = string(permsJSON)
 		rec.ConfigSchemaVersion = pkg.Manifest.ConfigSchemaVersion
 		return validateInstance(tx, rec)
 	})
@@ -845,15 +927,22 @@ func (m *Manager) Rollback(ctx context.Context, id, targetVersion string, expect
 
 // Uninstall 删除扩展记录并撤销所有界面的授权，保留发布历史、审计、配额和绑定。
 func (m *Manager) Uninstall(ctx context.Context, id string, expected int64) error {
-	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return m.writeAndPublish(ctx, "", func(tx *gorm.DB) error {
+		rec, err := lockInstance(tx, id)
+		if err != nil {
+			return err
+		}
+		if rec.Revision != expected {
+			return ErrRevisionConflict
+		}
+		if err := preserveReleaseState(tx, rec); err != nil {
+			return err
+		}
 		if err := checkedWrite(tx.Where("id = ? AND revision = ?", id, expected).Delete(&model.Extension{})); err != nil {
 			return err
 		}
 		return revokeAllUIGrants(tx, id)
-	}); err != nil {
-		return err
-	}
-	return m.Reload(ctx)
+	})
 }
 
 // ListExtensions 返回已安装扩展列表与当前运行时可用状态。
@@ -950,15 +1039,12 @@ func (m *Manager) CreateBinding(ctx context.Context, b *model.ExtensionBinding, 
 	b.Revision = 1
 	b.CreatedAt = now
 	b.UpdatedAt = now
-	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := m.writeAndPublish(ctx, b.ExtensionID, func(tx *gorm.DB) error {
 		if err := validateBindingConfig(tx, b, &rev); err != nil {
 			return err
 		}
 		return tx.Create(b).Error
 	}); err != nil {
-		return nil, err
-	}
-	if err := m.Reload(ctx); err != nil {
 		return nil, err
 	}
 	return b, nil
@@ -998,7 +1084,7 @@ func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *model.Exte
 	}
 	existing.Revision++
 	existing.UpdatedAt = time.Now().Unix()
-	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := m.writeAndPublish(ctx, existing.ExtensionID, func(tx *gorm.DB) error {
 		if err := validateBindingConfig(tx, &existing, nil); err != nil {
 			return err
 		}
@@ -1007,18 +1093,14 @@ func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *model.Exte
 	}); err != nil {
 		return nil, err
 	}
-	if err := m.Reload(ctx); err != nil {
-		return nil, err
-	}
 	return &existing, nil
 }
 
 // DeleteBinding 删除绑定并原子重载。
 func (m *Manager) DeleteBinding(ctx context.Context, id, expected int64) error {
-	if err := checkedWrite(m.db.WithContext(ctx).Where("id = ? AND revision = ?", id, expected).Delete(&model.ExtensionBinding{})); err != nil {
-		return err
-	}
-	return m.Reload(ctx)
+	return m.writeAndPublish(ctx, "", func(tx *gorm.DB) error {
+		return checkedWrite(tx.Where("id = ? AND revision = ?", id, expected).Delete(&model.ExtensionBinding{}))
+	})
 }
 
 // ListBindings 查询绑定列表。
