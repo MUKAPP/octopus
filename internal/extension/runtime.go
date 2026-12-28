@@ -522,9 +522,13 @@ func ExecuteNamedFunction(
 	injectHostCallbacks(ctx, vm, jsCtxObj, granted, callbacks)
 
 	var result goja.Value
+	var exported any
 	err = runWithInterrupt(ctx, vm, timeout, func() error {
 		var callErr error
 		result, callErr = fn(goja.Undefined(), jsCtxObj)
+		if callErr == nil && result != nil && !goja.IsUndefined(result) && !goja.IsNull(result) {
+			exported = result.Export()
+		}
 		return callErr
 	})
 	elapsed := time.Since(start)
@@ -534,7 +538,6 @@ func ExecuteNamedFunction(
 	if result == nil || goja.IsUndefined(result) || goja.IsNull(result) {
 		return nil, elapsed, nil
 	}
-	exported := result.Export()
 	raw, err := json.Marshal(exported)
 	if err != nil {
 		return nil, elapsed, fmt.Errorf("marshal function result: %w", err)
