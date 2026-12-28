@@ -3,6 +3,7 @@ package balancer
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
@@ -63,5 +64,77 @@ func TestCircuitBreakerDisabledBypassesAndClearsState(t *testing.T) {
 	}
 	if tripped, _ := IsTripped(channelID, keyID, modelName); tripped {
 		t.Fatal("关闭熔断器应清除已有熔断状态")
+	}
+}
+
+func TestAcquireProbeAndReleaseProbe(t *testing.T) {
+	initCircuitTestDB(t)
+	const channelID, keyID = 7, 11
+	const modelName = "probe-model"
+
+	// Closed state does not take a probe.
+	if tripped, _, probeTaken := AcquireProbe(channelID, keyID, modelName); tripped || probeTaken {
+		t.Fatalf("expected (false, false) on closed state, got tripped=%v probeTaken=%v", tripped, probeTaken)
+	}
+
+	// Trip the circuit to Open.
+	for range 5 {
+		RecordFailure(channelID, keyID, modelName)
+	}
+	v, ok := globalBreaker.Load(circuitKey(channelID, keyID, modelName))
+	if !ok {
+		t.Fatal("expected circuit entry to exist")
+	}
+	entry := v.(*circuitEntry)
+
+	// Still in cooldown: tripped=true, probeTaken=false.
+	if tripped, remaining, probeTaken := AcquireProbe(channelID, keyID, modelName); !tripped || remaining <= 0 || probeTaken {
+		t.Fatalf("expected tripped during cooldown without probe, got tripped=%v remaining=%v probeTaken=%v", tripped, remaining, probeTaken)
+	}
+
+	// Expire cooldown cleanly without sleeping.
+	pastFailure := time.Now().Add(-2 * time.Minute)
+	entry.mu.Lock()
+	entry.LastFailureTime = pastFailure
+	tripCountBefore := entry.TripCount
+	entry.mu.Unlock()
+
+	// AcquireProbe transitions Open -> HalfOpen and reports probeTaken=true.
+	if tripped, _, probeTaken := AcquireProbe(channelID, keyID, modelName); tripped || !probeTaken {
+		t.Fatalf("expected probe acquired after cooldown, got tripped=%v probeTaken=%v", tripped, probeTaken)
+	}
+	if state, _ := GetCircuitState(channelID, keyID, modelName); state != StateHalfOpen {
+		t.Fatalf("expected StateHalfOpen, got %v", state)
+	}
+
+	// Second caller sees HalfOpen and is blocked without taking a probe.
+	if tripped, _, probeTaken := AcquireProbe(channelID, keyID, modelName); !tripped || probeTaken {
+		t.Fatalf("expected second caller blocked on HalfOpen, got tripped=%v probeTaken=%v", tripped, probeTaken)
+	}
+
+	// ReleaseProbe restores Open without bumping TripCount or LastFailureTime.
+	ReleaseProbe(channelID, keyID, modelName)
+	if state, _ := GetCircuitState(channelID, keyID, modelName); state != StateOpen {
+		t.Fatalf("expected StateOpen after ReleaseProbe, got %v", state)
+	}
+	entry.mu.Lock()
+	if entry.TripCount != tripCountBefore || !entry.LastFailureTime.Equal(pastFailure) {
+		entry.mu.Unlock()
+		t.Fatalf("ReleaseProbe modified TripCount/LastFailureTime: got tripCount=%d (want %d), lastFailure=%v (want %v)",
+			entry.TripCount, tripCountBefore, entry.LastFailureTime, pastFailure)
+	}
+	entry.mu.Unlock()
+
+	// Releasing on StateOpen is a safe no-op; subsequent AcquireProbe can take the probe again.
+	ReleaseProbe(channelID, keyID, modelName)
+	if tripped, _, probeTaken := AcquireProbe(channelID, keyID, modelName); tripped || !probeTaken {
+		t.Fatalf("expected probe available again after ReleaseProbe, got tripped=%v probeTaken=%v", tripped, probeTaken)
+	}
+
+	// RecordSuccess closes the circuit; ReleaseProbe on Closed is a no-op.
+	RecordSuccess(channelID, keyID, modelName)
+	ReleaseProbe(channelID, keyID, modelName)
+	if state, _ := GetCircuitState(channelID, keyID, modelName); state != StateClosed {
+		t.Fatalf("expected StateClosed, got %v", state)
 	}
 }

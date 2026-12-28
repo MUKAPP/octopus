@@ -50,7 +50,7 @@ func (m *RelayMetrics) buildRequestMetadata(success bool, relayErr error, durati
 	row := model.RequestMetadata{
 		ID: rand.Text(), RequestID: m.ID, StartedAtMS: m.StartTime.UnixMilli(), EndedAtMS: m.StartTime.Add(duration).UnixMilli(),
 		Date: start.Format("20060102"), Hour: start.Format("2006-01-02T15:00:00Z07:00"), Minute: start.Format("2006-01-02T15:04:00Z07:00"),
-		RequestModelName: m.RequestModel, ActualModelName: m.ActualModel, UpstreamModelName: m.UpstreamModel, ResponseModelName: m.ResponseModel,
+		RequestModelName: m.RequestModel, OriginalModelName: m.OriginalModel, ActualModelName: m.ActualModel, UpstreamModelName: m.UpstreamModel, ResponseModelName: m.ResponseModel,
 		APIKeyID: m.APIKeyID, APIKeyName: apiKeyName, ChannelID: channelID, ChannelName: channelName, RateMultiplier: rate,
 		ClientProtocol: m.ClientProtocol, Success: success, StatusCode: m.UpstreamStatusCode,
 		UsagePresent: m.usageMetadata.Present && m.usageRecorded, InputToken: m.Stats.InputToken, OutputToken: m.Stats.OutputToken,

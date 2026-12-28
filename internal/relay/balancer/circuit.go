@@ -118,15 +118,21 @@ func GetCircuitState(channelID, keyID int, modelName string) (state CircuitState
 // IsTripped 检查通道是否处于熔断状态
 // 返回 tripped=true 表示该通道应被跳过，remaining 为剩余冷却时间
 func IsTripped(channelID, keyID int, modelName string) (tripped bool, remaining time.Duration) {
+	tripped, remaining, _ = AcquireProbe(channelID, keyID, modelName)
+	return tripped, remaining
+}
+
+// AcquireProbe 检查通道是否处于熔断状态；当冷却时间已过且从 Open 原子转为 HalfOpen 时返回 probeTaken=true。
+func AcquireProbe(channelID, keyID int, modelName string) (tripped bool, remaining time.Duration, probeTaken bool) {
 	if !isCircuitBreakerEnabled() {
 		globalBreaker.Clear()
-		return false, 0
+		return false, 0, false
 	}
 
 	key := circuitKey(channelID, keyID, modelName)
 	v, ok := globalBreaker.Load(key)
 	if !ok {
-		return false, 0 // 无记录，视为 Closed
+		return false, 0, false // 无记录，视为 Closed
 	}
 	entry := v.(*circuitEntry)
 
@@ -135,7 +141,7 @@ func IsTripped(channelID, keyID int, modelName string) (tripped bool, remaining 
 
 	switch entry.State {
 	case StateClosed:
-		return false, 0
+		return false, 0, false
 
 	case StateOpen:
 		cooldown := GetCooldown(entry.TripCount)
@@ -143,17 +149,32 @@ func IsTripped(channelID, keyID int, modelName string) (tripped bool, remaining 
 		if elapsed >= cooldown {
 			entry.State = StateHalfOpen
 			log.Infof("circuit breaker [%s] Open -> HalfOpen (cooldown %v elapsed)", key, cooldown)
-			return false, 0
+			return false, 0, true
 		}
 		// 仍在冷却中
-		return true, cooldown - elapsed
+		return true, cooldown - elapsed, false
 
 	case StateHalfOpen:
 		// 已有试探请求在进行中，拒绝其他请求
-		return true, 0
+		return true, 0, false
 
 	default:
-		return false, 0
+		return false, 0, false
+	}
+}
+
+// ReleaseProbe 在取得 HalfOpen 探针但未实际发包即退出时，原子将其恢复为 Open，
+// 不递增 TripCount 也不修改 LastFailureTime。
+func ReleaseProbe(channelID, keyID int, modelName string) {
+	v, ok := globalBreaker.Load(circuitKey(channelID, keyID, modelName))
+	if !ok {
+		return
+	}
+	entry := v.(*circuitEntry)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.State == StateHalfOpen {
+		entry.State = StateOpen
 	}
 }
 

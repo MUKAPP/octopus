@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/extension/conversation"
 	dbmodel "github.com/bestruirui/octopus/internal/model"
@@ -113,7 +114,7 @@ func (r *relayRun) effectiveInboundHeaders() http.Header {
 }
 
 func (ra *relayAttempt) recordResponseID(rawBody []byte, isStreamEvent bool) {
-	if ra.extManager == nil {
+	if ra == nil || !ra.hasExtensionWork() {
 		return
 	}
 	ra.modelNamesMu.Lock()
@@ -132,7 +133,7 @@ func (ra *relayAttempt) recordResponseID(rawBody []byte, isStreamEvent bool) {
 }
 
 func (ra *relayAttempt) commitResponseChain() {
-	if ra.extManager == nil || ra.extManager.ResponseChain() == nil {
+	if ra == nil || !ra.hasExtensionWork() || ra.extManager.ResponseChain() == nil {
 		return
 	}
 	ra.modelNamesMu.Lock()
@@ -154,8 +155,51 @@ func (ra *relayAttempt) commitResponseChain() {
 	ra.extManager.ResponseChain().RecordResponse(apiKeyID, rid, root)
 }
 
+const relayInboundExtStateContextKey = "relay_inbound_ext_state"
+
+type inboundExtState struct {
+	originalModel string
+	patchTracker  *extension.HookPatchTracker
+	patchVersion  int64
+}
+
+func getOrInitInboundExtState(c *gin.Context, extMgr *extension.Manager, snap *extension.Snapshot) *inboundExtState {
+	if c != nil {
+		if v, ok := c.Get(relayInboundExtStateContextKey); ok {
+			if st, ok := v.(*inboundExtState); ok && st != nil {
+				return st
+			}
+		}
+	}
+	var tracker *extension.HookPatchTracker
+	if extMgr != nil && snap != nil && (snap.HasAnyActiveOrRequired || snap.HasAnyQuotaBinding) {
+		tracker = extension.NewHookPatchTracker()
+	}
+	st := &inboundExtState{
+		patchTracker: tracker,
+		patchVersion: 1,
+	}
+	if c != nil {
+		c.Set(relayInboundExtStateContextKey, st)
+	}
+	return st
+}
+
 func (r *relayRun) hasExtensionWork() bool {
-	return r.extManager != nil && r.extSnapshot != nil && r.extSnapshot.HasAnyActiveOrRequired
+	return r != nil && r.extManager != nil && r.extSnapshot != nil &&
+		(r.extSnapshot.HasAnyActiveOrRequired || r.extSnapshot.HasAnyQuotaBinding)
+}
+
+func (r *relayRun) hasObserveQuotaWork(scope extension.BindingScope) bool {
+	if r == nil || r.extSnapshot == nil || !r.extSnapshot.HasAnyQuotaBinding {
+		return false
+	}
+	for _, b := range r.extSnapshot.MatchBindings(scope) {
+		if b.Quota != nil && b.Record.Mode == "observe" {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *relayRun) requestIDString() string {
@@ -174,13 +218,19 @@ func (r *relayRun) baseExtensionInput() *extension.HookContextInput {
 	}
 	reqModel := ""
 	apiKeyID := 0
+	var patchTracker *extension.HookPatchTracker
+	var patchVersion int64
 	if r.metrics != nil {
 		// internalRequest.Model 会随尝试改变；逻辑模型与绑定匹配保持一致。
 		reqModel = r.metrics.RequestModel
 		apiKeyID = r.metrics.APIKeyID
+		patchTracker = r.metrics.patchTracker
+		patchVersion = r.metrics.patchVersion
 	}
 	in := &extension.HookContextInput{
 		RequestID:              r.requestIDString(),
+		PatchVersion:           patchVersion,
+		PatchTracker:           patchTracker,
 		APIKeyID:               apiKeyID,
 		ClientProtocol:         string(r.inboundType),
 		RequestModel:           reqModel,
@@ -317,9 +367,8 @@ func wrapPreparedOutbound(base transformer.Outbound, prepared *httpclient.Reques
 	return &wrapped
 }
 
-// finalizeOutboundRawRequest 统一执行 UA 回填、渠道参数覆盖/追加与 DeepSeek reasoning_content 修复。
-// 快速路径（无匹配扩展）和预准备路径（有匹配扩展）共享同一份逻辑，确保检查正文与实际发送正文一致。
-func (ra *relayAttempt) finalizeOutboundRawRequest(request *httpclient.Request) {
+// applyOutboundClientAndChannelOptions 应用客户端 UA 回填与渠道参数覆盖/追加及自定义请求头。
+func (ra *relayAttempt) applyOutboundClientAndChannelOptions(request *httpclient.Request) {
 	if request.Headers == nil {
 		request.Headers = make(http.Header)
 	}
@@ -331,6 +380,12 @@ func (ra *relayAttempt) finalizeOutboundRawRequest(request *httpclient.Request) 
 		request.Headers.Set("User-Agent", userAgent)
 	}
 	ra.applyChannelRequestOptions(request)
+}
+
+// finalizeOutboundRawRequest 统一执行 UA 回填、渠道参数覆盖/追加与 DeepSeek reasoning_content 修复。
+// 快速路径（无匹配扩展）直接调用，确保检查正文与实际发送正文一致。
+func (ra *relayAttempt) finalizeOutboundRawRequest(request *httpclient.Request) {
+	ra.applyOutboundClientAndChannelOptions(request)
 	outboundFormat := ra.outboundFormat()
 	req := ra.effectiveRequest()
 	if ra.channel != nil && req != nil {
@@ -347,6 +402,7 @@ func (ra *relayAttempt) finalizeOutboundRawRequest(request *httpclient.Request) 
 
 func (r *relayRun) buildCandidateExtensionInput(item dbmodel.GroupItem, channel *dbmodel.Channel, usedKey dbmodel.ChannelKey, attemptNumber int) *extension.HookContextInput {
 	in := r.baseExtensionInput()
+	in.AttemptID = attemptNumber
 	in.Route = &extension.RouteInfo{
 		GroupID:        r.group.ID,
 		GroupName:      r.group.Name,
@@ -409,21 +465,84 @@ func mergeCandidateQuotas(bindings []*extension.CompiledBinding, rawSessionID st
 
 func quotaFailure(b *extension.CompiledBinding, policy, reason, message string, status int) *extension.Verdict {
 	v := &extension.Verdict{
-		Action:      extension.ActionSkipCandidate,
-		Reason:      reason,
-		Message:     message,
-		StatusCode:  status,
-		BindingID:   b.Record.ID,
-		ExtensionID: b.Record.ExtensionID,
-		Mode:        b.Record.Mode,
+		Action:     extension.ActionSkipCandidate,
+		Reason:     reason,
+		Message:    message,
+		StatusCode: status,
 	}
-	if policy == "reject_request" {
-		v.Action = extension.ActionRejectRequest
-	}
-	if b.Extension != nil {
-		v.ExtensionVersion = b.Extension.Record.Version
+	if b != nil {
+		v.BindingID = b.Record.ID
+		v.ExtensionID = b.Record.ExtensionID
+		v.Mode = b.Record.Mode
+		// 已安装扩展绑定若配置 reject_request，必须具备 route.reject 权限；纯宿主 quota-only 绑定（b.Extension == nil）保持兼容。
+		if policy == "reject_request" && (b.Extension == nil || b.Extension.GrantedPermissions.Has(extension.PermRouteReject)) {
+			v.Action = extension.ActionRejectRequest
+		}
+		if b.Extension != nil {
+			v.ExtensionVersion = b.Extension.Record.Version
+		}
 	}
 	return v
+}
+
+func outboundQuotaUnavailable(b *extension.CompiledBinding, in *extension.HookContextInput) bool {
+	if in == nil || in.OutboundConv == nil {
+		return false
+	}
+	analysis := in.OutboundConv.Analysis()
+	if analysis.Available {
+		return false
+	}
+	if b != nil && b.Extension != nil && b.Extension.GrantedPermissions.Has(extension.PermConversationReadOutbound) {
+		return true
+	}
+	return analysis.UnavailableReason != "unsupported_protocol"
+}
+
+func (r *relayRun) isObservedQuotaReached(ctx context.Context, extensionID, quotaScopeID, sessionRef string, maxCalls int64) (bool, error) {
+	states, err := r.extManager.State().ListQuotaStates(ctx, extensionID, quotaScopeID, 200)
+	if err != nil {
+		return false, err
+	}
+	for _, st := range states {
+		if st.SessionRef == sessionRef {
+			return st.ChargedCalls+st.ReservedCalls >= maxCalls, nil
+		}
+	}
+	if len(states) == 200 && db.GetDB() != nil {
+		var row dbmodel.ExtensionSessionState
+		err := db.GetDB().WithContext(ctx).
+			Where("extension_id = ? AND quota_scope_id = ? AND session_ref = ?", extensionID, quotaScopeID, sessionRef).
+			First(&row).Error
+		if err == nil {
+			return row.ChargedCalls+row.ReservedCalls >= maxCalls, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *relayRun) observeCandidateQuotas(ctx context.Context, bindings []*extension.CompiledBinding, in *extension.HookContextInput) {
+	if len(bindings) == 0 || r.extManager == nil || r.extManager.State() == nil {
+		return
+	}
+	rawSessionID := ""
+	if r.sessionIdentity.Available && r.sessionIdentity.Trusted {
+		rawSessionID = r.sessionIdentity.RawKey
+	}
+	for _, q := range mergeCandidateQuotas(bindings, rawSessionID) {
+		if rawSessionID == "" {
+			r.extManager.RecordQuotaDecision(ctx, in, q.unknown, extension.ActionSkipCandidate, "session_identity_unknown")
+			continue
+		}
+		if outboundQuotaUnavailable(q.unknown, in) {
+			r.extManager.RecordQuotaDecision(ctx, in, q.unknown, extension.ActionSkipCandidate, "context_unavailable")
+			continue
+		}
+		reached, err := r.isObservedQuotaReached(ctx, q.extensionID, q.scopeID, q.sessionRef, q.limit.Quota.MaxCalls)
+		if err == nil && reached {
+			r.extManager.RecordQuotaDecision(ctx, in, q.limit, extension.ActionSkipCandidate, "session_limit_reached")
+		}
+	}
 }
 
 func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*extension.CompiledBinding, channel *dbmodel.Channel, usedKey dbmodel.ChannelKey, in *extension.HookContextInput) ([]*extension.QuotaLease, *extension.Verdict) {
@@ -448,6 +567,10 @@ func (r *relayRun) reserveCandidateQuotas(ctx context.Context, bindings []*exten
 		return nil, verdict
 	}
 	for _, q := range mergeCandidateQuotas(bindings, rawSessionID) {
+		if outboundQuotaUnavailable(q.unknown, in) {
+			return failure(q.unknown, q.unknown.Quota.OnUnknown, "context_unavailable",
+				"outbound conversation context unavailable", http.StatusBadRequest)
+		}
 		if rawSessionID == "" {
 			return failure(q.unknown, q.unknown.Quota.OnUnknown, "session_identity_unknown",
 				"session identity is required for quota-protected channel", http.StatusBadRequest)
@@ -522,6 +645,10 @@ func (r *relayRun) prepareCandidateWithExtensions(
 					preserveImageRequestBinaryFields(&patched, candReq)
 					candReq = &patched
 				}
+				if v.BodyModified && r.metrics != nil {
+					r.metrics.patchVersion++
+					in.PatchVersion = r.metrics.patchVersion
+				}
 			}
 		}
 	}
@@ -541,7 +668,7 @@ func (r *relayRun) prepareCandidateWithExtensions(
 		return nil, nil, "", "", nil, nil, err
 	}
 
-	// 预处理只借用入站头，独立记录渠道参数，避免复制请求锁或污染其他候选。
+	// Step A: 渠道参数覆盖/追加与自定义头；仅借用入站头，独立记录渠道参数，避免污染其他候选。
 	scratchMetrics := &RelayMetrics{}
 	scratch := &relayAttempt{
 		relayRun:       &relayRun{c: r.c, clientHeaders: r.clientHeaders, metrics: scratchMetrics},
@@ -549,12 +676,15 @@ func (r *relayRun) prepareCandidateWithExtensions(
 		channel:        channel,
 		attemptRequest: candReq,
 	}
-	scratch.finalizeOutboundRawRequest(httpReq)
+	scratch.applyOutboundClientAndChannelOptions(httpReq)
 
 	isJSON := isJSONContentType(httpReq.Headers.Get("Content-Type") + " " + httpReq.ContentType)
 	// 同一适配器可发送聊天、嵌入或图片请求，优先使用转换后的实际协议。
 	in.OutboundProtocol = cmp.Or(httpReq.APIFormat, string(outAdapter.APIFormat()))
 	in.OutboundConv = conversation.NewSnapshot(in.OutboundProtocol, httpReq.Body, conversation.SourceOutbound, conversation.AnalyzeOptions{NonJSON: !isJSON})
+
+	// Step B: 执行 onOutboundRequest（可改写 JSON 正文与许可头）。
+	bodyModified := false
 	if r.extSnapshot.HasHook(extension.HookOnOutboundRequest) {
 		v := r.extManager.RunOnOutboundRequest(ctx, r.extSnapshot, scope, in, httpReq.Body, httpReq.Headers, isJSON)
 		if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop || v.Action == extension.ActionSkipCandidate || v.Action == extension.ActionDeferCandidate {
@@ -563,18 +693,48 @@ func (r *relayRun) prepareCandidateWithExtensions(
 		if v.BodyModified {
 			httpReq.Body = v.Body
 			httpReq.Headers.Del("Content-Length")
+			bodyModified = true
+		}
+		if (v.BodyModified || v.HeadersModified) && r.metrics != nil {
+			r.metrics.patchVersion++
+			in.PatchVersion = r.metrics.patchVersion
 		}
 	}
 
+	// Step C: 协议修补与冻结（DeepSeek reasoning_content 修补、Content-Length 清理）；
+	// 凡 Step B 或协议修补发生改写，必须重算 OutboundConv 并刷新 OutboundBody / OutboundHeaders。
+	deepSeekModified := false
+	if channel != nil && candReq != nil {
+		thinkingEnabled := candReq.ReasoningEffort != "none"
+		var patchErr error
+		deepSeekModified, patchErr = ensureDeepSeekChatReasoningContent(
+			httpReq,
+			scratch.outboundFormat(),
+			thinkingEnabled,
+		)
+		if patchErr != nil {
+			log.Warnf("failed to preserve DeepSeek reasoning_content: %v", patchErr)
+		}
+		if deepSeekModified {
+			httpReq.Headers.Del("Content-Length")
+		}
+	}
+
+	isJSON = isJSONContentType(httpReq.Headers.Get("Content-Type") + " " + httpReq.ContentType)
+	if bodyModified || deepSeekModified {
+		in.OutboundConv = conversation.NewSnapshot(in.OutboundProtocol, httpReq.Body, conversation.SourceOutbound, conversation.AnalyzeOptions{NonJSON: !isJSON})
+	}
 	in.OutboundHeaders = httpReq.Headers.Clone()
 	in.OutboundBody = httpReq.Body
 	in.OutboundIsJSON = isJSON
 
+	// Step D: 执行只读 beforeDispatch 与配额预留 / observe 假设审计。
 	dispatchVerdict := r.extManager.RunBeforeDispatch(ctx, r.extSnapshot, scope, in)
 	if dispatchVerdict.Action == extension.ActionRejectRequest || dispatchVerdict.Action == extension.ActionStop || dispatchVerdict.Action == extension.ActionSkipCandidate || dispatchVerdict.Action == extension.ActionDeferCandidate {
 		return nil, nil, "", "", nil, dispatchVerdict, nil
 	}
 
+	r.observeCandidateQuotas(ctx, dispatchVerdict.ObserveQuotaBindings, in)
 	leases, quotaVerdict := r.reserveCandidateQuotas(ctx, dispatchVerdict.QuotaBindings, channel, usedKey, in)
 	if quotaVerdict != nil {
 		return nil, nil, "", "", nil, quotaVerdict, nil
@@ -675,6 +835,37 @@ func (r *relayRun) resolveSessionAndInboundConversation(ctx context.Context, gro
 	return nil
 }
 
+func applyGroupRankProvider(ctx context.Context, extMgr *extension.Manager, extSnap *extension.Snapshot, group dbmodel.Group, requestModel string, iter *balancer.Iterator) {
+	if extMgr == nil || extSnap == nil || extSnap.DisableExtensions || iter == nil || iter.Len() == 0 {
+		return
+	}
+	if len(extSnap.Providers[extension.ProviderGroupRank]) == 0 {
+		return
+	}
+	rawCandidates := iter.Candidates()
+	summaries := make([]extension.CandidateSummary, len(rawCandidates))
+	for i, c := range rawCandidates {
+		summaries[i] = extension.CandidateSummary{
+			ChannelID:      c.ChannelID,
+			ModelName:      c.ModelName,
+			Priority:       c.Priority,
+			Weight:         c.Weight,
+			RateMultiplier: c.RateMultiplier,
+		}
+	}
+	res, err := extMgr.InvokeGroupRank(ctx, extension.GroupRankInput{
+		GroupID:      group.ID,
+		GroupName:    group.Name,
+		Mode:         int(group.Mode),
+		RequestModel: requestModel,
+		Candidates:   summaries,
+	})
+	if err != nil || res == nil || len(res.Order) == 0 {
+		return
+	}
+	iter.FilterAndReorder(nil, res.Order)
+}
+
 func (r *relayRun) runBeforeRouteExtensions(ctx context.Context, groupID int, iter *balancer.Iterator) error {
 	if !r.hasExtensionWork() || !r.extSnapshot.HasHook(extension.HookBeforeRoute) {
 		return nil
@@ -746,9 +937,15 @@ func (r *relayRun) notifyRequestFinished(ctx context.Context, success bool) {
 
 // runInboundRawExtension 在入站解析前运行 onRequestReceived。
 func (s *inboundStages) runInboundRawExtension(c *gin.Context, inboundType llm.APIFormat, httpRequest *httpclient.Request, extMgr *extension.Manager, snap *extension.Snapshot) (*relayExtensionRejectError, error) {
+	st := getOrInitInboundExtState(c, extMgr, snap)
 	isJSON := isJSONContentType(httpRequest.Headers.Get("Content-Type") + " " + httpRequest.ContentType)
 	if isJSON {
 		s.rawJSON = httpRequest.Body
+		var peek struct {
+			Model string `json:"model"`
+		}
+		_ = json.Unmarshal(httpRequest.Body, &peek)
+		st.originalModel = strings.TrimSpace(peek.Model)
 	}
 	if snap.NeedsInboundConversation() {
 		s.raw = conversation.NewSnapshot(string(inboundType), s.rawJSON, conversation.SourceInbound, conversation.AnalyzeOptions{NonJSON: !isJSON})
@@ -756,15 +953,14 @@ func (s *inboundStages) runInboundRawExtension(c *gin.Context, inboundType llm.A
 	if !isJSON || extMgr == nil || !snap.HasHook(extension.HookOnRequestReceived) {
 		return nil, nil
 	}
-	var peek struct {
-		Model string `json:"model"`
-	}
-	_ = json.Unmarshal(httpRequest.Body, &peek)
 	in := &extension.HookContextInput{
 		RequestID:           strconv.FormatInt(relayRequestID(c), 10),
+		PatchVersion:        st.patchVersion,
+		PatchTracker:        st.patchTracker,
 		APIKeyID:            c.GetInt("api_key_id"),
 		ClientProtocol:      string(inboundType),
-		RequestModel:        peek.Model,
+		RequestModel:        st.originalModel,
+		OriginalModel:       st.originalModel,
 		InboundHeaders:      httpRequest.Headers,
 		RawInboundBody:      httpRequest.Body,
 		InboundConversation: s.raw,
@@ -786,6 +982,7 @@ func (s *inboundStages) runInboundRawExtension(c *gin.Context, inboundType llm.A
 		}, nil
 	}
 	if v.BodyModified {
+		st.patchVersion++
 		httpRequest.Body = v.Body
 		httpRequest.Headers.Del("Content-Length")
 		if c.Request != nil {
@@ -804,13 +1001,20 @@ func (s *inboundStages) runInboundParsedExtension(c *gin.Context, inboundType ll
 	if err != nil {
 		return internalRequest, nil, nil
 	}
+	st := getOrInitInboundExtState(c, extMgr, snap)
+	origModel := internalRequest.Model
+	if st.originalModel != "" {
+		origModel = st.originalModel
+	}
 	s.normalized = conversation.NewSnapshot(string(inboundType), body, conversation.SourceNormalized, conversation.AnalyzeOptions{})
 	in := &extension.HookContextInput{
 		RequestID:              strconv.FormatInt(relayRequestID(c), 10),
+		PatchVersion:           st.patchVersion,
+		PatchTracker:           st.patchTracker,
 		APIKeyID:               c.GetInt("api_key_id"),
 		ClientProtocol:         string(inboundType),
 		RequestModel:           internalRequest.Model,
-		OriginalModel:          internalRequest.Model,
+		OriginalModel:          origModel,
 		RequestType:            string(internalRequest.RequestType),
 		Stream:                 internalRequest.Stream != nil && *internalRequest.Stream,
 		InboundHeaders:         rawHeaders,
@@ -839,6 +1043,7 @@ func (s *inboundStages) runInboundParsedExtension(c *gin.Context, inboundType ll
 		if err := json.Unmarshal(v.Body, &patched); err != nil {
 			return internalRequest, nil, err
 		}
+		st.patchVersion++
 		patched.RawRequest = internalRequest.RawRequest
 		preserveImageRequestBinaryFields(&patched, internalRequest)
 		s.beforeParsedPatch = body

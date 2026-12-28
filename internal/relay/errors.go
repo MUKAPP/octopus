@@ -21,6 +21,25 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+// quotaChargeGateError 表示发送门在 HTTP 发包前扣额失败，不计入渠道或熔断失败。
+type quotaChargeGateError struct {
+	cause error
+}
+
+func (e *quotaChargeGateError) Error() string {
+	if e == nil || e.cause == nil {
+		return "quota charge failed before dispatch"
+	}
+	return e.cause.Error()
+}
+
+func (e *quotaChargeGateError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
+}
+
 // relayStatusTransport 记录真实 HTTP 状态，并在流解码器丢弃普通 JSON 正文前捕获上游错误。
 type relayStatusTransport struct {
 	base               http.RoundTripper
@@ -34,7 +53,7 @@ func (t *relayStatusTransport) RoundTrip(request *http.Request) (*http.Response,
 	if attempt := t.debugAttempt; attempt != nil && len(attempt.quotaLeases) > 0 {
 		if err := attempt.chargeQuotaLeases(request.Context()); err != nil {
 			t.statusCode.Store(0)
-			return nil, err
+			return nil, &quotaChargeGateError{cause: err}
 		}
 	}
 	if attempt := t.debugAttempt; attempt != nil && attempt.auditCorrelation != nil {
@@ -48,6 +67,9 @@ func (t *relayStatusTransport) RoundTrip(request *http.Request) (*http.Response,
 			op.RelayLogStoreDebugRequestHeaders(attempt.metrics.ID, attempt.attemptIndex, request.Header)
 		}
 		debugVersion = op.RelayLogStoreDebugResponseStart(attempt.metrics.ID, attempt.attemptIndex)
+	}
+	if attempt := t.debugAttempt; attempt != nil && attempt.metrics != nil {
+		attempt.metrics.attemptDispatched.Store(true)
 	}
 	response, err := t.base.RoundTrip(request)
 	if response != nil {

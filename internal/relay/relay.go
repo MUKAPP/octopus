@@ -36,6 +36,8 @@ const relaySSEHeartbeatInterval = 15 * time.Second
 
 const relayRequestIDContextKey = "relay_request_id"
 
+const maxExtensionErrorRetries = 2
+
 var relaySSEHeartbeatComment = []byte(": ping\n\n")
 
 // clientHeaderPlaceholderPattern 匹配自定义头中的 {client_header:NAME} 占位符。
@@ -66,10 +68,6 @@ func (t *relaySSEHeartbeatTimeTicker) Stop() {
 func Handler(inboundType llm.APIFormat) gin.HandlerFunc {
 	inAdapter := newInbound(inboundType)
 	return func(c *gin.Context) {
-		run, err := newRelayRun(c, inboundType, inAdapter)
-		if err != nil {
-			return
-		}
 		id := c.GetInt("api_key_id")
 		key, err := op.APIKeyAcquire(id, c.Request.Context())
 		if err != nil {
@@ -81,6 +79,11 @@ func Handler(inboundType llm.APIFormat) gin.HandlerFunc {
 		}
 		defer op.APIKeyRelease(id)
 		c.Set("supported_models", key.SupportedModels)
+
+		run, err := newRelayRun(c, inboundType, inAdapter)
+		if err != nil {
+			return
+		}
 		if err := validateSupportedModel(c, run.internalRequest.Model); err != nil {
 			return
 		}
@@ -121,7 +124,6 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 	if err != nil {
 		return nil, err
 	}
-	originalModel := internalRequest.Model
 
 	var rawHeaders http.Header
 	if clientHeaders != nil {
@@ -140,6 +142,12 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		return nil, rejErr
 	}
 
+	extState := getOrInitInboundExtState(c, extMgr, extSnap)
+	originalModel := internalRequest.Model
+	if extState.originalModel != "" {
+		originalModel = extState.originalModel
+	}
+
 	if err := validateSupportedModel(c, internalRequest.Model); err != nil {
 		return nil, err
 	}
@@ -152,6 +160,7 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 
 	apiKeyID := c.GetInt("api_key_id")
 	iter := balancer.NewIterator(group, apiKeyID, internalRequest.Model)
+	applyGroupRankProvider(c.Request.Context(), extMgr, extSnap, group, internalRequest.Model, iter)
 	debugEnabled, _ := op.SettingGetBool(dbmodel.SettingKeyDebugMode)
 	if !debugEnabled {
 		stages.rawJSON, stages.beforeParsedPatch = nil, nil
@@ -174,8 +183,11 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 			ClientProtocol:  string(inboundType),
 			APIKeyID:        apiKeyID,
 			RequestModel:    internalRequest.Model,
+			OriginalModel:   originalModel,
 			StartTime:       time.Now(),
 			InternalRequest: internalRequest,
+			patchTracker:    extState.patchTracker,
+			patchVersion:    extState.patchVersion,
 		},
 		iter:  iter,
 		group: group,
@@ -198,6 +210,9 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 		return nil, err
 	}
 	if iter.Len() == 0 {
+		if extMgr != nil {
+			extMgr.RecordRouteEvaluation(true)
+		}
 		err := errors.New("no available channel")
 		resp.Error(c, http.StatusServiceUnavailable, err.Error())
 		return nil, err
@@ -207,6 +222,9 @@ func newRelayRun(c *gin.Context, inboundType llm.APIFormat, inAdapter transforme
 
 func (r *relayRun) run() {
 	ctx := r.c.Request.Context()
+	if r.metrics != nil && r.metrics.patchTracker != nil {
+		defer r.metrics.patchTracker.ClearRequest(r.requestIDString())
+	}
 	r.registerActive()
 	var lastErr error
 	for pass := range 2 {
@@ -224,6 +242,9 @@ func (r *relayRun) run() {
 				select {
 				case <-ctx.Done():
 					log.Infof("request context canceled, stopping retry")
+					if r.extManager != nil {
+						r.extManager.RecordRouteEvaluation(false)
+					}
 					r.removeActive()
 					r.metrics.Save(ctx, false, ctx.Err(), r.iter.Attempts())
 					r.notifyRequestFinished(ctx, false)
@@ -233,6 +254,9 @@ func (r *relayRun) run() {
 
 				attempt, err := r.prepareAttempt()
 				if r.extRejectedErr != nil {
+					if r.extManager != nil {
+						r.extManager.RecordRouteEvaluation(false)
+					}
 					r.removeActive()
 					r.writeExtensionRejectError(r.extRejectedErr.statusCode, r.extRejectedErr.errType, r.extRejectedErr.message)
 					r.metrics.Save(ctx, false, r.extRejectedErr, r.iter.Attempts())
@@ -248,12 +272,18 @@ func (r *relayRun) run() {
 
 				responseFinalized, err := attempt.run()
 				if err == nil {
+					if r.extManager != nil {
+						r.extManager.RecordRouteEvaluation(false)
+					}
 					r.removeActive()
 					r.metrics.Save(ctx, true, nil, r.iter.Attempts())
 					r.notifyRequestFinished(ctx, true)
 					return
 				}
 				if !responseFinalized && r.extRejectedErr != nil {
+					if r.extManager != nil {
+						r.extManager.RecordRouteEvaluation(false)
+					}
 					r.removeActive()
 					r.writeExtensionRejectError(r.extRejectedErr.statusCode, r.extRejectedErr.errType, r.extRejectedErr.message)
 					r.metrics.Save(ctx, false, r.extRejectedErr, r.iter.Attempts())
@@ -261,6 +291,9 @@ func (r *relayRun) run() {
 					return
 				}
 				if responseFinalized {
+					if r.extManager != nil {
+						r.extManager.RecordRouteEvaluation(false)
+					}
 					if attempt.canWriteCommittedSSEError(ctx, err) {
 						if r.writeCommittedSSEError(ctx, err) == nil {
 							attempt.streamErrorWritten = true
@@ -279,6 +312,9 @@ func (r *relayRun) run() {
 		}
 	}
 	r.probe = false
+	if r.extManager != nil {
+		r.extManager.RecordRouteEvaluation(true)
+	}
 	if lastErr == nil {
 		lastErr = errors.New("all channels failed")
 	}
@@ -550,6 +586,8 @@ func (r *relayRun) preparedAttempt(item dbmodel.GroupItem, channel *dbmodel.Chan
 	r.metrics.ParamAppend = ""
 	r.metrics.UpstreamModel = ""
 	r.metrics.ResponseModel = ""
+	r.metrics.attemptProbeTaken = false
+	r.metrics.attemptDispatched.Store(false)
 	log.Infof("request model %s, mode: %d, forwarding to channel: %s model: %s (attempt %d/%d, sticky=%t)",
 		r.metrics.RequestModel, r.group.Mode, channel.Name, item.ModelName,
 		r.iter.Index()+1, r.iter.Len(), r.iter.IsSticky())
@@ -677,10 +715,10 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 				ModelName: r.metrics.RequestModel,
 				APIKeyID:  r.metrics.APIKeyID,
 			}
-			if len(r.extSnapshot.MatchBindings(scope)) > 0 {
+			if len(r.extSnapshot.MatchBindings(scope)) > 0 || r.extSnapshot.HasPolicyFor(scope) {
 				auditCorrelation = extension.NewAuditCorrelation()
 			}
-			if r.extSnapshot.HasCandidateWork(scope) {
+			if r.extSnapshot.HasCandidateWork(scope) || r.hasObserveQuotaWork(scope) {
 				candIn := r.buildCandidateExtensionInput(item, channel, usedKey, len(r.iter.Attempts())+1)
 				candIn.Route.Audit = auditCorrelation
 				if v := r.extManager.RunBeforeCandidate(r.c.Request.Context(), r.extSnapshot, scope, candIn); v.Action != extension.ActionPass {
@@ -696,6 +734,9 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 						r.deferSelection(selection, relayDeferExtension)
 						continue
 					}
+					if v.SkipScope == "key" {
+						continue
+					}
 					r.markExtSkippedChannel(channel.ID)
 					r.candidateDone = true
 					return nil, errors.New(extension.DescribeDecision(v))
@@ -705,7 +746,8 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 					r.extSnapshot.HasHook(extension.HookOnOutboundRequest) ||
 					r.extSnapshot.HasHook(extension.HookBeforeDispatch) ||
 					r.extSnapshot.HasRequiredBindingFor(scope) ||
-					r.extSnapshot.HasAnyQuotaBinding {
+					r.extSnapshot.HasAnyQuotaBinding ||
+					r.extSnapshot.HasPolicyFor(scope) {
 					var verdict *extension.Verdict
 					var prepErr error
 					preparedOutbound, preparedReq, preparedOverride, preparedAppend, quotaLeases, verdict, prepErr = r.prepareCandidateWithExtensions(r.c.Request.Context(), item, channel, usedKey, outAdapter, scope, candIn, &debugStages)
@@ -732,6 +774,9 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 							r.deferSelection(selection, relayDeferExtension)
 							continue
 						}
+						if verdict.SkipScope == "key" {
+							continue
+						}
 						if verdict.Reason == "session_limit_reached" || verdict.Reason == "session_identity_unknown" || verdict.Action == extension.ActionSkipCandidate {
 							r.markExtSkippedChannel(channel.ID)
 							r.candidateDone = true
@@ -742,16 +787,23 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 			}
 		}
 
-		if !r.reopenCircuits && (!r.probe || !balancer.Probe(channel.ID, usedKey.ID, item.ModelName)) {
-			if tripped, _ := balancer.IsTripped(channel.ID, usedKey.ID, item.ModelName); tripped {
-				for _, lease := range quotaLeases {
-					_, _ = r.extManager.State().RollbackQuota(context.WithoutCancel(r.c.Request.Context()), lease.DispatchID)
+		probeTaken := false
+		if !r.reopenCircuits {
+			if r.probe && balancer.Probe(channel.ID, usedKey.ID, item.ModelName) {
+				probeTaken = true
+			} else {
+				var tripped bool
+				tripped, _, probeTaken = balancer.AcquireProbe(channel.ID, usedKey.ID, item.ModelName)
+				if tripped {
+					for _, lease := range quotaLeases {
+						_, _ = r.extManager.State().RollbackQuota(context.WithoutCancel(r.c.Request.Context()), lease.DispatchID)
+					}
+					r.deferSelection(selection, relayDeferCircuit)
+					start := len(r.iter.Attempts())
+					r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name)
+					r.emitAttemptsSince(start)
+					continue
 				}
-				r.deferSelection(selection, relayDeferCircuit)
-				start := len(r.iter.Attempts())
-				r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name)
-				r.emitAttemptsSince(start)
-				continue
 			}
 		}
 		attempt := r.preparedAttempt(item, channel, usedKey, outAdapter)
@@ -759,6 +811,9 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		attempt.debugStages = debugStages
 		attempt.auditCorrelation = auditCorrelation
 		attempt.quotaLeases = quotaLeases
+		if attempt.metrics != nil {
+			attempt.metrics.attemptProbeTaken = probeTaken
+		}
 		if preparedReq != nil {
 			attempt.attemptRequest = preparedReq
 		}
@@ -780,6 +835,10 @@ func (ra *relayAttempt) run() (bool, error) {
 	ra.attemptIndex = attemptIndex
 	_, cancel := ra.beginAttemptContext()
 	defer func() {
+		if ra.metrics != nil && ra.metrics.attemptProbeTaken && !ra.metrics.attemptDispatched.Load() {
+			balancer.ReleaseProbe(ra.channel.ID, ra.usedKey.ID, ra.effectiveRequest().Model)
+			ra.metrics.attemptProbeTaken = false
+		}
 		ra.finalizeQuotaLeases(ra.c.Request.Context(), context.Canceled)
 		op.RelayLogStoreClearAttemptCancel(ra.metrics.ID, attemptIndex)
 		ra.endAttemptContext()
@@ -790,6 +849,17 @@ func (ra *relayAttempt) run() (bool, error) {
 
 	upstreamStatusCode, fwdErr := ra.forward()
 	ra.finalizeQuotaLeases(ra.c.Request.Context(), fwdErr)
+	var gateErr *quotaChargeGateError
+	if errors.As(fwdErr, &gateErr) {
+		// 发送门扣额失败未实际发出 HTTP 请求：隔离渠道/Key/熔断失败统计并归还 HalfOpen 探针。
+		if ra.metrics != nil && ra.metrics.attemptProbeTaken {
+			balancer.ReleaseProbe(ra.channel.ID, ra.usedKey.ID, ra.effectiveRequest().Model)
+			ra.metrics.attemptProbeTaken = false
+		}
+		span.End(dbmodel.AttemptSkipped, "quota_charge_failed", 0)
+		op.RelayLogStoreAttemptFinished(ra.metrics.ID, attemptIndex, span.Attempt())
+		return false, fmt.Errorf("channel %s skipped: %w", ra.channel.Name, fwdErr)
+	}
 	fwdErr = ra.normalizeUpstreamError(fwdErr)
 	observedStatusCode := int(ra.upstreamStatusCode.Load())
 	ra.metrics.UpstreamStatusCode = observedStatusCode
@@ -806,9 +876,14 @@ func (ra *relayAttempt) run() (bool, error) {
 	attemptModel := ra.effectiveRequest().Model
 
 	if fwdErr == nil {
+		if ra.extManager != nil && ra.quotaCharged && observedStatusCode == http.StatusTooManyRequests {
+			ra.extManager.RecordQuotaDiscrepancy()
+		}
 		// 流式与非流式统一结算，仅读取本次尝试在扩展改写前采集的上游用量。
 		ra.metrics.RecordUsage(ra.metrics.usageMetadata.billingUsage(ra.outboundFormat()))
-		ra.commitResponseChain()
+		if ra.hasExtensionWork() {
+			ra.commitResponseChain()
+		}
 		op.ChannelKeyUpdate(ra.usedKey, ra.metrics.Stats.InputCost+ra.metrics.Stats.OutputCost)
 
 		span.End(dbmodel.AttemptSuccess, "", observedStatusCode)
@@ -823,6 +898,9 @@ func (ra *relayAttempt) run() (bool, error) {
 		return false, nil
 	}
 
+	if ra.extManager != nil && ra.quotaCharged && (fwdErr != nil || observedStatusCode == http.StatusTooManyRequests) {
+		ra.extManager.RecordQuotaDiscrepancy()
+	}
 	op.ChannelKeyUpdate(ra.usedKey, 0)
 	span.End(dbmodel.AttemptFailed, compactRelayMessage(fwdErr.Error()), observedStatusCode)
 	op.RelayLogStoreAttemptFinished(ra.metrics.ID, attemptIndex, span.Attempt())
@@ -837,9 +915,33 @@ func (ra *relayAttempt) run() (bool, error) {
 		finalized = true
 	}
 	if errVerdict := ra.runOnErrorExtension(ra.c.Request.Context(), observedStatusCode, fwdErr, finalized || ra.responseCommitted, !finalized); errVerdict != nil {
-		if !finalized && !ra.responseCommitted && (errVerdict.Action == extension.ActionRejectRequest || errVerdict.Action == extension.ActionStop) {
-			ra.relayRun.setExtensionReject(errVerdict)
-			return false, ra.extRejectedErr
+		if !finalized && !ra.responseCommitted {
+			if errVerdict.Action == extension.ActionRejectRequest || errVerdict.Action == extension.ActionStop {
+				ra.relayRun.setExtensionReject(errVerdict)
+				return false, ra.extRejectedErr
+			}
+			if errVerdict.Action == extension.ActionRetry && ra.c.Request.Context().Err() == nil && ra.metrics != nil && ra.metrics.extRetryCount < maxExtensionErrorRetries {
+				selection := relaySelectionKey{
+					channelID: ra.channel.ID,
+					keyID:     ra.usedKey.ID,
+					modelName: attemptModel,
+				}
+				if ra.metrics.extSelectionRetries[selection] < 1 {
+					ra.metrics.extRetryCount++
+					if ra.metrics.extSelectionRetries == nil {
+						ra.metrics.extSelectionRetries = make(map[relaySelectionKey]int)
+					}
+					ra.metrics.extSelectionRetries[selection]++
+					state, _ := balancer.GetCircuitState(ra.channel.ID, ra.usedKey.ID, attemptModel)
+					if state == balancer.StateClosed && !ra.usedKey.IsCoolingDown(time.Now().Unix()) {
+						delete(ra.relayRun.tried, selection)
+						if ra.relayRun.candidateKeyIndex > 0 {
+							ra.relayRun.candidateKeyIndex--
+						}
+					}
+					ra.relayRun.candidateDone = false
+				}
+			}
 		}
 	}
 	return finalized, fmt.Errorf("channel %s failed: %w", ra.channel.Name, fwdErr)
@@ -1386,7 +1488,9 @@ func (m *relayPipelineMiddleware) OnOutboundRawRequest(ctx context.Context, requ
 func (m *relayPipelineMiddleware) OnOutboundRawResponse(ctx context.Context, response *httpclient.Response) (*httpclient.Response, error) {
 	if response != nil {
 		m.attempt.recordResponseModelName(response.Body, false)
-		m.attempt.recordResponseID(response.Body, false)
+		if m.attempt.hasExtensionWork() {
+			m.attempt.recordResponseID(response.Body, false)
+		}
 		m.attempt.recordUsageMetadata(response.Body)
 		// 普通成功响应只查找字节标记；明确错误候选才进行 JSON 解码。
 		if bytes.Contains(response.Body, []byte(`"error"`)) || bytes.Contains(response.Body, []byte(`"errors"`)) || bytes.Contains(response.Body, []byte(`"response.failed"`)) {
@@ -1431,7 +1535,9 @@ func (m *relayPipelineMiddleware) OnOutboundRawStream(ctx context.Context, strea
 		currentIdx := eventIndex
 		eventIndex++
 		m.attempt.recordResponseModelName(event.Data, true)
-		m.attempt.recordResponseID(event.Data, true)
+		if m.attempt.hasExtensionWork() {
+			m.attempt.recordResponseID(event.Data, true)
+		}
 		m.attempt.recordUsageMetadata(event.Data)
 		explicit := event.Type == "error" || event.Type == "response.failed"
 		var detail llm.ErrorDetail

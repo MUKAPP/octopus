@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -26,7 +27,15 @@ type RelayMetrics struct {
 	APIKeyID         int
 	APIKeyName       string
 	RequestModel     string
+	OriginalModel    string
 	StartTime        time.Time
+
+	patchTracker        *extension.HookPatchTracker
+	patchVersion        int64
+	extRetryCount       int
+	extSelectionRetries map[relaySelectionKey]int
+	attemptProbeTaken   bool
+	attemptDispatched   atomic.Bool
 
 	// 首 Token 时间
 	FirstTokenTime time.Time
@@ -179,6 +188,7 @@ func (m *RelayMetrics) buildRelayLog(err error, duration time.Duration, attempts
 		ID:                 m.ID,
 		Time:               m.StartTime.Unix(),
 		RequestModelName:   m.RequestModel,
+		OriginalModelName:  m.OriginalModel,
 		ChannelName:        channelName,
 		ChannelId:          channelID,
 		RateMultiplier:     rateMultiplier,

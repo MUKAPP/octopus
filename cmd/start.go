@@ -48,6 +48,7 @@ var startCmd = &cobra.Command{
 			log.Errorf("cache init error: %v", err)
 			return
 		}
+		op.SyncExtensionClientProfile()
 		shutdown.Register(op.SaveCache)
 
 		if err := op.UserInit(); err != nil {
