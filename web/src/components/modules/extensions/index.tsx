@@ -64,6 +64,8 @@ import {
     useUpdateExtensionBinding,
     useUpdateExtensionPermissions,
 } from '@/api/extensions';
+import { ListRequestError } from '@/components/common/ListRequestError';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { PageContent } from '@/components/common/PageContent';
 import { toast } from '@/components/common/Toast';
 import {
@@ -207,6 +209,13 @@ function formatTimestamp(ts: number): string {
     return new Date(ms).toLocaleString();
 }
 
+function PermissionLabel({ permission }: { permission: string }) {
+    const t = useTranslations('extensions.permissionNames');
+    const key = permission.replaceAll('.', '_');
+    return t.has(key) ? <span className="min-w-0 break-words" title={permission}>{t(key)}</span>
+        : <code className="break-all">{permission}</code>;
+}
+
 function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const t = useTranslations('extensions');
     const tCommon = useTranslations('common');
@@ -217,6 +226,9 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const uiBlock = parseJSONObject(JSON.stringify(manifest.ui ?? {}));
     const uiClient = parseJSONObject(JSON.stringify(uiBlock.client ?? {}));
     const hasUIClient = Object.keys(uiBlock).length > 0;
+    const supportedSurfaces = Array.isArray(uiClient.surfaces) ? uiClient.surfaces : [];
+    const surfaces = (['admin', 'apikey'] as const).filter((key) => !supportedSurfaces.length || supportedSurfaces.includes(key));
+    const description = (manifest.metadata as { description?: string } | undefined)?.description;
     const uiTrust = typeof uiClient.trust === 'string' ? uiClient.trust : 'declarative';
     const uiCapabilities = Array.isArray(uiClient.capabilities)
         ? uiClient.capabilities.filter((x): x is string => typeof x === 'string')
@@ -237,7 +249,7 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const approveUIGrant = useApproveUIGrant();
     const revokeUIGrant = useRevokeUIGrant();
 
-    const [surface, setSurface] = useState<'admin' | 'apikey'>('admin');
+    const [surface, setSurface] = useState<'admin' | 'apikey'>(surfaces[0] ?? 'admin');
     const [configObj, setConfigObj] = useState<Record<string, unknown>>(() => parseJSONObject(ext.config_json));
     const [configText, setConfigText] = useState(() => ext.config_json || '{}');
     const [rollbackVersion, setRollbackVersion] = useState('');
@@ -249,11 +261,15 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
 
     const grants = grantsQuery.data ?? [];
     const activeGrant = grants.find((g) => g.surface === surface && g.enabled);
+    const availableSurfaces = (['admin', 'apikey'] as const).filter((key) =>
+        surfaces.includes(key) || grants.some((g) => g.enabled && g.surface === key));
     const uiAssetDigest = item.ui_asset_digest || detailQuery.data?.ui_asset_digest || activeGrant?.asset_digest || '';
     const resolvedTrustMode: 'declarative' | 'isolated' | 'trusted-page' =
         uiTrust === 'trusted-page' || uiTrust === 'isolated' || uiTrust === 'declarative'
             ? uiTrust
             : 'declarative';
+    const trustHint = resolvedTrustMode === 'trusted-page' ? 'installed.uiGrantWarning'
+        : resolvedTrustMode === 'isolated' ? 'installed.uiGrantIsolatedHint' : 'installed.uiDeclarativeHint';
     const releases = detailQuery.data?.releases ?? [];
     const pluginRuntime = useSyncExternalStore(extensionRegistry.subscribeUI, () => extensionRegistry.getPluginInfo(ext.id));
 
@@ -364,10 +380,6 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     };
 
     const handleUninstall = () => {
-        if (!confirmUninstall) {
-            setConfirmUninstall(true);
-            return;
-        }
         uninstallMutation.mutate({ id: ext.id, expected_revision: ext.revision }, {
             onSuccess: () => toast.success(t('installed.toast.uninstalled')),
             onError: reportError,
@@ -383,34 +395,26 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                         <Badge variant="outline" className="font-mono text-[11px]">
                             {ext.id}@{ext.version}
                         </Badge>
-                        <Badge variant={item.available ? 'secondary' : 'destructive'} className="text-[11px]">
-                            {item.available ? t('status.available') : t('status.unavailable')}
-                        </Badge>
+                        {ext.enabled && !item.available && <Badge variant="destructive">{t('status.unavailable')}</Badge>}
                         {pluginRuntime && (
                             <Badge variant={pluginRuntime.status === 'active' ? 'secondary' : 'destructive'} className="text-[11px]">
                                 {t('installed.uiStatusLabel')}: {pluginRuntime.status === 'active' ? t('status.active') : t('status.failed')}
                             </Badge>
                         )}
                     </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        <span>
-                            {t('installed.runtime')}: <code className="font-mono">{ext.runtime || t('installed.runtimeNone')}</code>
-                        </span>
-                        <span className="truncate max-w-full">
-                            {t('installed.digest')}: <code className="font-mono">{ext.content_digest.slice(0, 16)}</code>
-                        </span>
-                    </div>
-                    {!item.available && item.unavailable_reason && (
-                        <p className="text-xs text-destructive">{item.unavailable_reason}</p>
+                    {description && <p className="text-sm text-muted-foreground">{description}</p>}
+                    {ext.enabled && !item.available && item.unavailable_reason && (
+                        <p className="text-xs text-destructive">{t.has(`reasons.${item.unavailable_reason}`)
+                            ? t(`reasons.${item.unavailable_reason}`) : item.unavailable_reason}</p>
                     )}
                     {pluginRuntime?.error && (
                         <p className="text-xs text-destructive">{pluginRuntime.error}</p>
                     )}
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     <div className="flex items-center gap-2">
                         <Label htmlFor={`ext-en-${ext.id}`} className="text-xs text-muted-foreground">
-                            {ext.enabled ? t('status.enabled') : t('status.disabled')}
+                        {t(ext.enabled ? 'installed.serverOn' : 'installed.serverOff')}
                         </Label>
                         <Switch
                             id={`ext-en-${ext.id}`}
@@ -432,352 +436,363 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                             }}
                         />
                     </div>
-                    <Button
-                        type="button"
-                        variant={confirmUninstall ? 'destructive' : 'outline'}
-                        size="sm"
-                        className="h-8 gap-1 rounded-xl text-xs"
-                        disabled={uninstallMutation.isPending}
-                        onClick={handleUninstall}
-                    >
-                        <Trash2 className="size-3.5" />
-                        {confirmUninstall ? t('installed.uninstallConfirm') : t('installed.uninstall')}
-                    </Button>
                 </div>
             </div>
+            <details className="group space-y-3">
+                <summary className="cursor-pointer text-sm font-medium text-primary">{t('installed.manage')}</summary>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>{t('installed.runtime')}: {ext.runtime || t('installed.runtimeNone')}</span>
+                    <span className="break-all">{t('installed.digest')}: <code>{ext.content_digest}</code></span>
+                </div>
+                {(allEditablePerms.length > 0 || editingPerms) && (
+                    <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-muted-foreground">{t('installed.permissions')}</span>
+                            <div className="flex items-center gap-2">
+                                {editingPerms ? (
+                                    <>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 rounded-lg text-xs"
+                                            onClick={() => {
+                                                setDraftPerms(grantedPerms);
+                                                setEditingPerms(false);
+                                            }}
+                                        >
+                                            {tCommon('cancel')}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            className="h-7 rounded-lg text-xs"
+                                            disabled={updatePermissionsMutation.isPending}
+                                            onClick={handleSavePermissions}
+                                        >
+                                            {t('installed.savePermissions')}
+                                        </Button>
+                                    </>
+                                ) : (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        className="h-7 gap-1 rounded-lg text-xs"
+                                        onClick={() => {
+                                            setDraftPerms(grantedPerms);
+                                            setEditingPerms(true);
+                                        }}
+                                    >
+                                        <Pencil className="size-3" />
+                                        {t('installed.editPermissions')}
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+                        {editingPerms ? (
+                            <div className="flex flex-wrap gap-2">
+                                {allEditablePerms.map((perm) => {
+                                    const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                                    const checked = draftPerms.includes(perm);
+                                    return (
+                                        <label
+                                            key={perm}
+                                            className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs"
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                checked={checked}
+                                                onChange={(e) => {
+                                                    setDraftPerms((prev) =>
+                                                        e.target.checked
+                                                            ? Array.from(new Set([...prev, perm]))
+                                                            : prev.filter((p) => p !== perm),
+                                                    );
+                                                }}
+                                            />
+                                        <PermissionLabel permission={perm} />
+                                            {dangerous && (
+                                                <Badge variant="destructive" className="px-1 py-0 text-[10px]">
+                                                    {t('installed.dangerousBadge')}
+                                                </Badge>
+                                            )}
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        ) : grantedPerms.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                                {grantedPerms.map((perm) => {
+                                    const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                                    return (
+                                        <Badge
+                                            key={perm}
+                                            variant={dangerous ? 'destructive' : 'outline'}
+                                            className="gap-1 font-mono text-[10px]"
+                                        >
+                                            {dangerous && <AlertTriangle className="size-3" />}
+                                    <PermissionLabel permission={perm} />
+                                            {dangerous && <span>({t('installed.dangerousBadge')})</span>}
+                                        </Badge>
+                                    );
+                                })}
+                            </div>
+                        ) : (
+                            <p className="text-xs text-muted-foreground">{t('installed.noPermissions')}</p>
+                        )}
+                    </div>
+                )}
 
-            {(allEditablePerms.length > 0 || editingPerms) && (
-                <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-muted-foreground">{t('installed.permissions')}</span>
-                        <div className="flex items-center gap-2">
-                            {editingPerms ? (
-                                <>
+                <AlertDialog open={confirmDangerousPermsOpen} onOpenChange={setConfirmDangerousPermsOpen}>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>{t('installed.dangerousPermsConfirmTitle')}</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                {t('installed.dangerousPermsConfirmDesc')}
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <div className="flex flex-wrap gap-1.5">
+                            {draftPerms
+                                .filter((p) => DANGEROUS_PERMISSIONS.has(p) && !grantedPerms.includes(p))
+                                .map((p) => (
+                                    <Badge key={p} variant="destructive" className="font-mono text-[10px]">
+                                    <PermissionLabel permission={p} />
+                                    </Badge>
+                                ))}
+                        </div>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
+                            <AlertDialogAction variant="destructive" onClick={submitPermissionsUpdate}>
+                                {t('installed.savePermissions')}
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+
+                {(hasUIClient || grants.some((g) => g.enabled)) && (
+                    <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs font-semibold">
+                                {uiTrust === 'trusted-page' ? (
+                                    <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
+                                ) : (
+                                    <ShieldCheck className="size-4 text-primary" />
+                                )}
+                                <span>{t('installed.uiGrantTitle')}</span>
+                                <Badge variant="outline" className="text-[10px]">
+                                    {hasUIClient ? uiTrust : activeGrant?.trust_mode}
+                                </Badge>
+                                <Badge variant={activeGrant ? 'secondary' : 'outline'} className="text-[10px]">
+                                    {activeGrant ? t('installed.uiGranted') : t('installed.uiNotGranted')}
+                                </Badge>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <Select value={surface} onValueChange={(v) => setSurface(v as 'admin' | 'apikey')}>
+                                    <SelectTrigger className="h-8 w-28 rounded-xl text-xs" aria-label={t('installed.uiSurface')}>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                            {availableSurfaces.map((key) => <SelectItem key={key} value={key}>{t(`installed.surfaces.${key}`)}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
+                                {hasUIClient && surfaces.includes(surface) && (!activeGrant || activeGrant.version !== ext.version || activeGrant.asset_digest !== uiAssetDigest) && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        className="h-8 rounded-xl text-xs"
+                                        disabled={approveUIGrant.isPending}
+                                        onClick={handleApproveUI}
+                                    >
+                                        {t('installed.uiApprove')}
+                                    </Button>
+                                )}
+                                {activeGrant && (
                                     <Button
                                         type="button"
                                         size="sm"
                                         variant="outline"
-                                        className="h-7 rounded-lg text-xs"
-                                        onClick={() => {
-                                            setDraftPerms(grantedPerms);
-                                            setEditingPerms(false);
-                                        }}
+                                        className="h-8 rounded-xl text-xs"
+                                        disabled={revokeUIGrant.isPending}
+                                        onClick={handleRevokeUI}
                                     >
-                                        {tCommon('cancel')}
+                                        {t('installed.uiRevoke')}
                                     </Button>
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        className="h-7 rounded-lg text-xs"
-                                        disabled={updatePermissionsMutation.isPending}
-                                        onClick={handleSavePermissions}
-                                    >
-                                        {t('installed.savePermissions')}
-                                    </Button>
-                                </>
-                            ) : (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-7 gap-1 rounded-lg text-xs"
-                                    onClick={() => {
-                                        setDraftPerms(grantedPerms);
-                                        setEditingPerms(true);
-                                    }}
-                                >
-                                    <Pencil className="size-3" />
-                                    {t('installed.editPermissions')}
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-                    {editingPerms ? (
-                        <div className="flex flex-wrap gap-2">
-                            {allEditablePerms.map((perm) => {
-                                const dangerous = DANGEROUS_PERMISSIONS.has(perm);
-                                const checked = draftPerms.includes(perm);
-                                return (
-                                    <label
-                                        key={perm}
-                                        className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs"
-                                    >
-                                        <input
-                                            type="checkbox"
-                                            checked={checked}
-                                            onChange={(e) => {
-                                                setDraftPerms((prev) =>
-                                                    e.target.checked
-                                                        ? Array.from(new Set([...prev, perm]))
-                                                        : prev.filter((p) => p !== perm),
-                                                );
-                                            }}
-                                        />
-                                        <span className="font-mono">{perm}</span>
-                                        {dangerous && (
-                                            <Badge variant="destructive" className="px-1 py-0 text-[10px]">
-                                                {t('installed.dangerousBadge')}
-                                            </Badge>
-                                        )}
-                                    </label>
-                                );
-                            })}
-                        </div>
-                    ) : grantedPerms.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5">
-                            {grantedPerms.map((perm) => {
-                                const dangerous = DANGEROUS_PERMISSIONS.has(perm);
-                                return (
-                                    <Badge
-                                        key={perm}
-                                        variant={dangerous ? 'destructive' : 'outline'}
-                                        className="gap-1 font-mono text-[10px]"
-                                    >
-                                        {dangerous && <AlertTriangle className="size-3" />}
-                                        {perm}
-                                        {dangerous && <span>({t('installed.dangerousBadge')})</span>}
-                                    </Badge>
-                                );
-                            })}
-                        </div>
-                    ) : (
-                        <p className="text-xs text-muted-foreground">{t('installed.noPermissions')}</p>
-                    )}
-                </div>
-            )}
-
-            <AlertDialog open={confirmDangerousPermsOpen} onOpenChange={setConfirmDangerousPermsOpen}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>{t('installed.dangerousPermsConfirmTitle')}</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            {t('installed.dangerousPermsConfirmDesc')}
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <div className="flex flex-wrap gap-1.5">
-                        {draftPerms
-                            .filter((p) => DANGEROUS_PERMISSIONS.has(p) && !grantedPerms.includes(p))
-                            .map((p) => (
-                                <Badge key={p} variant="destructive" className="font-mono text-[10px]">
-                                    {p}
-                                </Badge>
-                            ))}
-                    </div>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
-                        <AlertDialogAction variant="destructive" onClick={submitPermissionsUpdate}>
-                            {t('installed.savePermissions')}
-                        </AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-
-            {(hasUIClient || grants.some((g) => g.enabled)) && (
-                <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-semibold">
-                            {uiTrust === 'trusted-page' ? (
-                                <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
-                            ) : (
-                                <ShieldCheck className="size-4 text-primary" />
-                            )}
-                            <span>{t('installed.uiGrantTitle')}</span>
-                            <Badge variant="outline" className="text-[10px]">
-                                {hasUIClient ? uiTrust : activeGrant?.trust_mode}
-                            </Badge>
-                            <Badge variant={activeGrant ? 'secondary' : 'outline'} className="text-[10px]">
-                                {activeGrant ? t('installed.uiGranted') : t('installed.uiNotGranted')}
-                            </Badge>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <Select value={surface} onValueChange={(v) => setSurface(v as 'admin' | 'apikey')}>
-                                <SelectTrigger className="h-8 w-28 rounded-xl text-xs" aria-label={t('installed.uiSurface')}>
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="admin">{t('installed.surfaces.admin')}</SelectItem>
-                                    <SelectItem value="apikey">{t('installed.surfaces.apikey')}</SelectItem>
-                                </SelectContent>
-                            </Select>
-                            {hasUIClient && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    className="h-8 rounded-xl text-xs"
-                                    disabled={approveUIGrant.isPending}
-                                    onClick={handleApproveUI}
-                                >
-                                    {t('installed.uiApprove')}
-                                </Button>
-                            )}
-                            {activeGrant && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-8 rounded-xl text-xs"
-                                    disabled={revokeUIGrant.isPending}
-                                    onClick={handleRevokeUI}
-                                >
-                                    {t('installed.uiRevoke')}
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-                    {uiAssetDigest && (
-                        <div className="text-[11px] text-muted-foreground">
-                            {t('installed.uiDigest')}: <code className="font-mono break-all">{uiAssetDigest}</code>
-                        </div>
-                    )}
-                    {uiTrust === 'trusted-page' && (
-                        <p className="text-xs text-amber-700 dark:text-amber-300">
-                            {t('installed.uiGrantWarning')}
-                        </p>
-                    )}
-                    {uiTrust === 'isolated' && (
-                        <p className="text-xs text-muted-foreground">
-                            {t('installed.uiGrantIsolatedHint')}
-                        </p>
-                    )}
-                </div>
-            )}
-
-            <AlertDialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>{t('installed.uiApproveDialogTitle')}</AlertDialogTitle>
-                        <AlertDialogDescription>
-                            {resolvedTrustMode === 'trusted-page'
-                                ? t('installed.uiGrantWarning')
-                                : t('installed.uiGrantIsolatedHint')}
-                        </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <dl className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3 text-xs">
-                        <div className="flex flex-wrap justify-between gap-2">
-                            <dt className="text-muted-foreground">{t('audits.extension')}</dt>
-                            <dd className="font-mono font-semibold">{ext.id}@{ext.version}</dd>
-                        </div>
-                        <div className="flex flex-wrap justify-between gap-2">
-                            <dt className="text-muted-foreground">{t('installed.uiSurface')}</dt>
-                            <dd className="font-mono">{surface}</dd>
-                        </div>
-                        <div className="flex flex-wrap justify-between gap-2">
-                            <dt className="text-muted-foreground">{t('installed.uiTrustMode')}</dt>
-                            <dd className="font-mono">{resolvedTrustMode}</dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <dt className="text-muted-foreground">{t('installed.uiDigest')}</dt>
-                            <dd className="break-all font-mono text-[11px]">
-                                {uiAssetDigest || t('installed.uiDigestUnknown')}
-                            </dd>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <dt className="text-muted-foreground">{t('installed.uiCapabilities')}</dt>
-                            <dd className="flex flex-wrap gap-1">
-                                {uiCapabilities.length > 0 ? (
-                                    uiCapabilities.map((cap) => (
-                                        <Badge key={cap} variant="outline" className="font-mono text-[10px]">
-                                            {cap}
-                                        </Badge>
-                                    ))
-                                ) : (
-                                    <span className="text-muted-foreground">{t('installed.uiNoCapabilities')}</span>
                                 )}
-                            </dd>
+                            </div>
                         </div>
-                    </dl>
+                        {uiAssetDigest && (
+                            <div className="text-[11px] text-muted-foreground">
+                                {t('installed.uiDigest')}: <code className="font-mono break-all">{uiAssetDigest}</code>
+                            </div>
+                        )}
+                        <p className={uiTrust === 'trusted-page' ? 'text-xs text-amber-700 dark:text-amber-300' : 'text-xs text-muted-foreground'}>
+                            {t(trustHint)}
+                        </p>
+                    </div>
+                )}
+
+                <AlertDialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>{t('installed.uiApproveDialogTitle')}</AlertDialogTitle>
+                            <AlertDialogDescription>
+                            {t(trustHint)}
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <dl className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3 text-xs">
+                            <div className="flex flex-wrap justify-between gap-2">
+                                <dt className="text-muted-foreground">{t('audits.extension')}</dt>
+                                <dd className="font-mono font-semibold">{ext.id}@{ext.version}</dd>
+                            </div>
+                            <div className="flex flex-wrap justify-between gap-2">
+                                <dt className="text-muted-foreground">{t('installed.uiSurface')}</dt>
+                            <dd>{t(`installed.surfaces.${surface}`)}</dd>
+                            </div>
+                            <div className="flex flex-wrap justify-between gap-2">
+                                <dt className="text-muted-foreground">{t('installed.uiTrustMode')}</dt>
+                                <dd className="font-mono">{resolvedTrustMode}</dd>
+                            </div>
+                            <div className="flex flex-col gap-1">
+                                <dt className="text-muted-foreground">{t('installed.uiDigest')}</dt>
+                                <dd className="break-all font-mono text-[11px]">
+                                    {uiAssetDigest || t('installed.uiDigestUnknown')}
+                                </dd>
+                            </div>
+                            <div className="flex flex-col gap-1">
+                                <dt className="text-muted-foreground">{t('installed.uiCapabilities')}</dt>
+                                <dd className="flex flex-wrap gap-1">
+                                    {uiCapabilities.length > 0 ? (
+                                        uiCapabilities.map((cap) => (
+                                            <Badge key={cap} variant="outline" className="font-mono text-[10px]">
+                                                {cap}
+                                            </Badge>
+                                        ))
+                                    ) : (
+                                        <span className="text-muted-foreground">{t('installed.uiNoCapabilities')}</span>
+                                    )}
+                                </dd>
+                            </div>
+                        </dl>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
+                            <AlertDialogAction disabled={approveUIGrant.isPending} onClick={confirmApproveUI}>
+                            {t(resolvedTrustMode === 'trusted-page' ? 'installed.uiApproveConfirmAction' : 'installed.uiApprove')}
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+
+                <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold">{t('installed.configTitle')}</span>
+                        <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 rounded-lg text-xs"
+                            disabled={updateConfigMutation.isPending}
+                            onClick={handleSaveConfig}
+                        >
+                            {t('installed.saveConfig')}
+                        </Button>
+                    </div>
+                    <DeclarativeConfigForm
+                        schema={configSchema}
+                        value={configObj}
+                        onChange={handleFormConfigChange}
+                    />
+                    <details open={!configSchema?.properties} className="space-y-2">
+                        <summary className="cursor-pointer text-xs text-muted-foreground">{t('installed.configJson')}</summary>
+                        <textarea
+                            id={`ext-cfg-json-${ext.id}`}
+                            aria-label={t('installed.configJson')} rows={5}
+                            value={configText}
+                            onChange={(e) => {
+                                setConfigText(e.target.value);
+                                try {
+                                    const parsed = JSON.parse(e.target.value) as unknown;
+                                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                                        setConfigObj(parsed as Record<string, unknown>);
+                                    }
+                                } catch {
+                                    // 保留草稿文本，点击保存时校验。
+                                }
+                            }}
+                            className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                        />
+                    </details>
+                </div>
+
+                {releases.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <History className="size-3.5 text-muted-foreground" />
+                        <span className="text-muted-foreground">{t('installed.rollbackTitle')}</span>
+                        <Select value={rollbackVersion} onValueChange={setRollbackVersion}>
+                            <SelectTrigger className="h-8 w-36 rounded-xl text-xs">
+                                <SelectValue placeholder={ext.version} />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {releases
+                                    .filter((r) => r.version !== ext.version)
+                                    .map((r) => (
+                                        <SelectItem key={r.id} value={r.version}>
+                                            {r.version}
+                                        </SelectItem>
+                                    ))}
+                            </SelectContent>
+                        </Select>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 rounded-xl text-xs"
+                            disabled={!rollbackVersion || rollbackMutation.isPending}
+                            onClick={handleRollback}
+                        >
+                            {t('installed.rollback')}
+                        </Button>
+                    </div>
+                )}
+                <Button variant="ghost" className="text-destructive" size="sm" onClick={() => setConfirmUninstall(true)}>
+                    <Trash2 className="size-4" />{t('installed.uninstall')}
+                </Button>
+            </details>
+            <AlertDialog open={confirmUninstall} onOpenChange={setConfirmUninstall}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('installed.removeTitle', { name: ext.name || ext.id })}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('installed.removeHint')}</AlertDialogDescription>
+                    </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
-                        <AlertDialogAction disabled={approveUIGrant.isPending} onClick={confirmApproveUI}>
-                            {t('installed.uiApproveConfirmAction')}
+                        <AlertDialogAction variant="destructive" disabled={uninstallMutation.isPending} onClick={handleUninstall}>
+                            {t('installed.uninstall')}
                         </AlertDialogAction>
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
-
-            <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
-                <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold">{t('installed.configTitle')}</span>
-                    <Button
-                        type="button"
-                        size="sm"
-                        className="h-7 rounded-lg text-xs"
-                        disabled={updateConfigMutation.isPending}
-                        onClick={handleSaveConfig}
-                    >
-                        {t('installed.saveConfig')}
-                    </Button>
-                </div>
-                <DeclarativeConfigForm
-                    schema={configSchema}
-                    value={configObj}
-                    onChange={handleFormConfigChange}
-                />
-                <div className="space-y-1">
-                    <Label htmlFor={`ext-cfg-json-${ext.id}`} className="text-[11px] text-muted-foreground">
-                        {t('installed.configJson')}
-                    </Label>
-                    <textarea
-                        id={`ext-cfg-json-${ext.id}`}
-                        rows={3}
-                        value={configText}
-                        onChange={(e) => {
-                            setConfigText(e.target.value);
-                            try {
-                                const parsed = JSON.parse(e.target.value) as unknown;
-                                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                                    setConfigObj(parsed as Record<string, unknown>);
-                                }
-                            } catch {
-                                // 保留草稿文本，点击保存时校验。
-                            }
-                        }}
-                        className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
-                    />
-                </div>
-            </div>
-
-            {releases.length > 1 && (
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <History className="size-3.5 text-muted-foreground" />
-                    <span className="text-muted-foreground">{t('installed.rollbackTitle')}</span>
-                    <Select value={rollbackVersion} onValueChange={setRollbackVersion}>
-                        <SelectTrigger className="h-8 w-36 rounded-xl text-xs">
-                            <SelectValue placeholder={ext.version} />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {releases
-                                .filter((r) => r.version !== ext.version)
-                                .map((r) => (
-                                    <SelectItem key={r.id} value={r.version}>
-                                        {r.version}
-                                    </SelectItem>
-                                ))}
-                        </SelectContent>
-                    </Select>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 rounded-xl text-xs"
-                        disabled={!rollbackVersion || rollbackMutation.isPending}
-                        onClick={handleRollback}
-                    >
-                        {t('installed.rollback')}
-                    </Button>
-                </div>
-            )}
         </section>
     );
 }
 
-function DiscoveredPackageCard({ pkg, revision }: { pkg: ScannedPackage; revision: number }) {
+function DiscoveredPackageCard({ pkg, installed, onInstalled }: {
+    pkg: ScannedPackage;
+    installed?: ExtensionListItem['extension'];
+    onInstalled: () => void;
+}) {
+    const tCommon = useTranslations('common');
     const t = useTranslations('extensions');
     const reportError = useManagementError();
     const installMutation = useInstallExtension();
     const manifestPerms = pkg.manifest.permissions ?? [];
-    const [selectedPerms, setSelectedPerms] = useState<string[]>(manifestPerms);
-    const [enableOnInstall, setEnableOnInstall] = useState(true);
+    const currentPermissions = parseJSONStringArray(installed?.granted_permissions_json);
+    const [selectedPerms, setSelectedPerms] = useState(() => manifestPerms.filter((p) =>
+        installed ? currentPermissions.includes(p) : !DANGEROUS_PERMISSIONS.has(p)));
+    const [enableOnInstall, setEnableOnInstall] = useState(installed?.enabled ?? true);
+    const [review, setReview] = useState(false);
+    const dangerous = selectedPerms.filter((p) => DANGEROUS_PERMISSIONS.has(p) && !currentPermissions.includes(p));
+    const sameVersion = installed?.version === pkg.version;
+    const action = installed ? t('discover.changeVersion', { version: pkg.version }) : t('discover.install');
 
     const togglePerm = (perm: string, checked: boolean) => {
         setSelectedPerms((prev) =>
@@ -791,13 +806,16 @@ function DiscoveredPackageCard({ pkg, revision }: { pkg: ScannedPackage; revisio
                 id: pkg.id,
                 version: pkg.version,
                 expected_digest: pkg.content_digest,
-                expected_revision: revision,
+                expected_revision: installed?.revision ?? 0,
                 granted_permissions: selectedPerms,
-                config: pkg.manifest.config ?? {},
+                config: installed ? parseJSONObject(installed.config_json) : (pkg.manifest.config ?? {}),
                 enable: enableOnInstall,
             },
             {
-                onSuccess: () => toast.success(t('discover.toast.installed')),
+                onSuccess: () => {
+                    toast.success(t(installed ? 'discover.updated' : 'discover.toast.installed'));
+                    onInstalled();
+                },
                 onError: reportError,
             },
         );
@@ -826,7 +844,42 @@ function DiscoveredPackageCard({ pkg, revision }: { pkg: ScannedPackage; revisio
                         {t('installed.digest')}: {pkg.content_digest.slice(0, 20)}
                     </div>
                 </div>
-                <div className="flex items-center gap-3">
+            </div>
+            {sameVersion ? (
+                <p className="text-sm font-medium">{t(installed.content_digest === pkg.content_digest
+                    ? 'discover.current' : 'discover.digestConflict')}</p>
+            ) : <>
+                {installed && <p className="text-sm text-muted-foreground">{t('discover.keep', { version: installed.version })}</p>}
+                {manifestPerms.length > 0 && (
+                    <div className="space-y-1.5">
+                        <div className="text-xs font-medium text-muted-foreground">{t('discover.permissions')}</div>
+                        <div className="flex flex-wrap gap-2">
+                            {manifestPerms.map((perm) => {
+                                const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                                const checked = selectedPerms.includes(perm);
+                                return (
+                                    <label
+                                        key={perm}
+                                        className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={(e) => togglePerm(perm, e.target.checked)}
+                                        />
+                                        <PermissionLabel permission={perm} />
+                                        {dangerous && (
+                                            <Badge variant="destructive" className="px-1 py-0 text-[10px]">
+                                                {t('installed.dangerousBadge')}
+                                            </Badge>
+                                        )}
+                                    </label>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-1.5">
                         <Label htmlFor={`disc-en-${pkg.id}-${pkg.version}`} className="text-xs text-muted-foreground">
                             {t('discover.enableOnInstall')}
@@ -842,43 +895,29 @@ function DiscoveredPackageCard({ pkg, revision }: { pkg: ScannedPackage; revisio
                         size="sm"
                         className="h-8 gap-1 rounded-xl text-xs"
                         disabled={installMutation.isPending}
-                        onClick={handleInstall}
+                        onClick={() => installed || dangerous.length ? setReview(true) : handleInstall()}
                     >
                         <Download className="size-3.5" />
-                        {t('discover.install')}
+                        {action}
                     </Button>
                 </div>
-            </div>
-
-            {manifestPerms.length > 0 && (
-                <div className="space-y-1.5">
-                    <div className="text-xs font-medium text-muted-foreground">{t('discover.permissions')}</div>
-                    <div className="flex flex-wrap gap-2">
-                        {manifestPerms.map((perm) => {
-                            const dangerous = DANGEROUS_PERMISSIONS.has(perm);
-                            const checked = selectedPerms.includes(perm);
-                            return (
-                                <label
-                                    key={perm}
-                                    className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs"
-                                >
-                                    <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        onChange={(e) => togglePerm(perm, e.target.checked)}
-                                    />
-                                    <span className="font-mono">{perm}</span>
-                                    {dangerous && (
-                                        <Badge variant="destructive" className="px-1 py-0 text-[10px]">
-                                            {t('installed.dangerousBadge')}
-                                        </Badge>
-                                    )}
-                                </label>
-                            );
-                        })}
-                    </div>
-                </div>
-            )}
+                <AlertDialog open={review} onOpenChange={setReview}>
+                    <AlertDialogContent className="max-h-[85dvh] overflow-y-auto">
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>{action} · {pkg.manifest.metadata.name || pkg.id}</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                {installed && t('discover.keep', { version: installed.version })}
+                                {dangerous.length > 0 && t('installed.dangerousPermsConfirmDesc')}
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        {dangerous.map((p) => <div key={p} className="text-sm text-destructive"><PermissionLabel permission={p} /> <code>{p}</code></div>)}
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
+                            <AlertDialogAction disabled={installMutation.isPending} onClick={handleInstall}>{action}</AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            </>}
         </section>
     );
 }
@@ -1949,21 +1988,22 @@ export function Extensions() {
     const scanned = scanMutation.data;
     const inspectorActive = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.isInspectorActive);
     const targetWarnings = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.getTargetWarnings);
+    const scan = () => {
+        setActiveTab('discover');
+        scanMutation.mutate(undefined, { onError: reportError });
+    };
+    const hasConflict = providers.some((p) => p.conflict);
 
     return (
         <PageContent
             isLoading={listQuery.isLoading}
             className="flex flex-1 flex-col gap-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]"
         >
-            <header className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
-                <div className="space-y-1">
-                    <h2 className="flex items-center gap-2 text-lg font-bold">
-                        <Puzzle className="size-5 text-primary" />
-                        {t('title')}
-                    </h2>
-                    <p className="text-xs text-muted-foreground">{t('subtitle')}</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button size="sm" className="h-9 rounded-xl" disabled={scanMutation.isPending} onClick={scan}>
+                    <Puzzle className="size-4" />{t(scanMutation.isPending ? 'discover.scanning' : 'discover.scan')}
+                </Button>
+                <div className="flex items-center gap-2">
                     <Button
                         type="button"
                         variant="outline"
@@ -1974,28 +2014,35 @@ export function Extensions() {
                         <RefreshCw className="size-3.5" />
                         {t('refresh')}
                     </Button>
-                    <Button
-                        type="button"
-                        variant={inspectorActive ? 'default' : 'outline'}
-                        size="sm"
-                        className="h-9 gap-1.5 rounded-xl text-xs"
-                        onClick={() => extensionRegistry.setInspectorActive(!inspectorActive)}
-                    >
-                        <Crosshair className="size-3.5" />
-                        {inspectorActive ? t('inspectorActive') : t('inspectorToggle')}
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-9 gap-1.5 rounded-xl text-xs"
-                        onClick={enterSafeUIMode}
-                    >
-                        <RotateCcw className="size-3.5" />
-                        {t('safeModeButton')}
-                    </Button>
+                    <Popover>
+                        <PopoverTrigger asChild>
+                            <Button variant="outline" size="sm" className="h-9 rounded-xl">{t('tools')}</Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="flex w-56 flex-col gap-2 p-2">
+                            <Button
+                                type="button"
+                                variant={inspectorActive ? 'default' : 'outline'}
+                                size="sm"
+                                className="h-9 gap-1.5 rounded-xl text-xs"
+                                onClick={() => extensionRegistry.setInspectorActive(!inspectorActive)}
+                            >
+                                <Crosshair className="size-3.5" />
+                                {inspectorActive ? t('inspectorActive') : t('inspectorToggle')}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-9 gap-1.5 rounded-xl text-xs"
+                                onClick={enterSafeUIMode}
+                            >
+                                <RotateCcw className="size-3.5" />
+                                {t('safeModeButton')}
+                            </Button>
+                        </PopoverContent>
+                    </Popover>
                 </div>
-            </header>
+            </div>
 
             <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1">
                 {/* 触屏上避开文档右侧的拖动热区，页签本身保留原生横滑。 */}
@@ -2039,12 +2086,24 @@ export function Extensions() {
                                 ))}
                             </div>
                         )}
+                        {hasConflict && <p role="alert" className="text-sm text-destructive">{t('providers.conflict')}</p>}
+                        {listQuery.isError ? (
+                            <ListRequestError description={t('loadError')} retryLabel={t('refresh')} onRetry={listQuery.refetch} />
+                        ) : items.length === 0 ? (
+                            <div className="space-y-3 rounded-3xl border border-dashed border-border bg-card/50 px-5 py-10 text-center">
+                                <Puzzle className="mx-auto size-8 text-muted-foreground" />
+                                <h3 className="font-semibold">{t('installed.empty')}</h3>
+                                <p className="text-sm text-muted-foreground">{t('discover.hint')}</p>
+                            </div>
+                        ) : (
+                            items.map((item) => (
+                                <InstalledExtensionCard key={`${item.extension.id}-${item.extension.revision}`} item={item} />
+                            ))
+                        )}
                         {providers.length > 0 && (
-                            <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
-                                <div className="space-y-0.5">
-                                    <h3 className="text-sm font-semibold">{t('providers.title')}</h3>
-                                    <p className="text-xs text-muted-foreground">{t('providers.subtitle')}</p>
-                                </div>
+                            <details open={hasConflict} className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                                <summary className="cursor-pointer text-sm font-medium">{t('providers.title')}</summary>
+                                <p className="text-xs text-muted-foreground">{t('providers.subtitle')}</p>
                                 <Table>
                                     <TableHeader>
                                         <TableRow>
@@ -2058,37 +2117,12 @@ export function Extensions() {
                                         {providers.map((p) => <ProviderRow key={p.point} provider={p} />)}
                                     </TableBody>
                                 </Table>
-                            </section>
-                        )}
-                        {items.length === 0 ? (
-                            <div className="rounded-3xl border border-dashed border-border bg-card/50 p-10 text-center text-sm text-muted-foreground">
-                                {t('installed.empty')}
-                            </div>
-                        ) : (
-                            items.map((item) => (
-                                <InstalledExtensionCard key={`${item.extension.id}-${item.extension.revision}`} item={item} />
-                            ))
+                            </details>
                         )}
                     </TabsContent>
 
                     <TabsContent value="discover" className="space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl border border-border bg-card p-4">
-                            <p className="text-xs text-muted-foreground">{t('discover.hint')}</p>
-                            <Button
-                                type="button"
-                                size="sm"
-                                className="h-9 gap-1.5 rounded-xl text-xs"
-                                disabled={scanMutation.isPending}
-                                onClick={() =>
-                                    scanMutation.mutate(undefined, {
-                                        onError: reportError,
-                                    })
-                                }
-                            >
-                                <RefreshCw className={scanMutation.isPending ? 'size-3.5 animate-spin' : 'size-3.5'} />
-                                {scanMutation.isPending ? t('discover.scanning') : t('discover.scan')}
-                            </Button>
-                        </div>
+                        <p className="text-sm text-muted-foreground">{t('discover.hint')}</p>
                         {scanned?.warnings && scanned.warnings.length > 0 && (
                             <div className="space-y-1 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
                                 <div className="font-semibold">{t('discover.warnings')}</div>
@@ -2098,17 +2132,18 @@ export function Extensions() {
                             </div>
                         )}
                         {!scanned?.packages?.length ? (
-                            <div className="rounded-3xl border border-dashed border-border bg-card/50 p-10 text-center text-sm text-muted-foreground">
-                                {t('discover.empty')}
+                            <div role="status" className="rounded-3xl border border-dashed border-border bg-card/50 p-8 text-center text-sm text-muted-foreground">
+                                {t(scanMutation.isPending ? 'discover.scanning' : scanMutation.isError ? 'discover.failed'
+                                    : scanned ? 'discover.none' : 'discover.empty')}
                             </div>
                         ) : (
-                            scanned.packages.map((pkg) => (
-                                <DiscoveredPackageCard
-                                    key={`${pkg.id}-${pkg.version}-${pkg.content_digest}`}
-                                    pkg={pkg}
-                                    revision={items.find(({ extension }) => extension.id === pkg.id)?.extension.revision ?? 0}
-                                />
-                            ))
+                            scanned.packages.map((pkg) => {
+                                const installed = items.find(({ extension }) => extension.id === pkg.id)?.extension;
+                                return <DiscoveredPackageCard
+                                    key={`${pkg.id}-${pkg.version}-${pkg.content_digest}-${installed?.revision ?? 0}`}
+                                    pkg={pkg} installed={installed} onInstalled={() => setActiveTab('installed')}
+                                />;
+                            })
                         )}
                     </TabsContent>
 
