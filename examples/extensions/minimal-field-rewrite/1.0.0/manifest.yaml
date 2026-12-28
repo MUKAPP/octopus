@@ -10,6 +10,7 @@ runtime:
 permissions:
   - request.read.outbound
   - request.write.outbound
+  - config.read
 hooks:
   - onOutboundRequest
 config:

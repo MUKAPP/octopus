@@ -1,12 +1,12 @@
 # 最小字段改写扩展
 
-本例仅把最终出站 JSON 的 `temperature` 设置为配置值（默认 `0.2`）。不使用会话分析、KV、配额或外部网络，适用于允许该字段的聊天模型。`add` 同时支持字段不存在与已存在的请求；每个候选从自己的出站正文执行补丁。
+本例把最终出站 JSON 的 `temperature` 设置为配置值（默认 `0.2`），并在存在 `unsupported_option` 字段时演示通过 JSON Patch `remove` 操作将其移除。不使用会话分析、KV、配额或外部网络，适用于允许该字段的聊天模型。`add` 同时支持字段不存在与已存在的请求；每个候选从自己的出站正文执行补丁。
 
 ## 加载
 
 将 `minimal-field-rewrite/` 整个目录复制到服务启动参数 `--extensions-dir` 指定的扩展根目录，保持 `<root>/minimal-field-rewrite/1.0.0/{manifest.yaml,main.js}` 布局。只复制文件不会授权或运行脚本。
 
-在扩展中心扫描并安装 `minimal-field-rewrite@1.0.0`，显式授予 `request.read.outbound`、`request.write.outbound`，启用扩展后添加一条渠道绑定（`enabled: true`、`mode: enforce`），再对该渠道发起正常聊天请求。无需安装会话保护扩展。不要对不支持 `temperature` 的模型绑定本例。
+在扩展中心扫描并安装 `minimal-field-rewrite@1.0.0`，显式授予 `request.read.outbound`、`request.write.outbound`、`config.read`，启用扩展后添加一条渠道绑定（`enabled: true`、`mode: enforce`），再对该渠道发起正常聊天请求。无需安装会话保护扩展。不要对不支持 `temperature` 的模型绑定本例。
 
 ## 离线检查
 
