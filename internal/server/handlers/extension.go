@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -21,26 +24,31 @@ func init() {
 	router.NewGroupRouter("/api/v1/extensions").
 		Use(middleware.Auth()).
 		AddRoute(router.NewRoute("", http.MethodGet).Handle(listExtensions)).
-		AddRoute(router.NewRoute("/scan", http.MethodPost).Handle(scanExtensions)).
 		AddRoute(router.NewRoute("/bindings", http.MethodGet).Handle(listExtensionBindings)).
 		AddRoute(router.NewRoute("/configuration/export", http.MethodGet).Handle(exportExtensionConfiguration)).
 		AddRoute(router.NewRoute("/audits", http.MethodGet).Handle(listExtensionAudits)).
 		AddRoute(router.NewRoute("/quota", http.MethodGet).Handle(listExtensionQuotas)).
 		AddRoute(router.NewRoute("/providers", http.MethodGet).Handle(listExtensionProviders)).
+		AddRoute(router.NewRoute("/metrics", http.MethodGet).Handle(getExtensionMetrics)).
+		AddRoute(router.NewRoute("/policies", http.MethodGet).Handle(listRoutingPolicies)).
+		AddRoute(router.NewRoute("/policies/export", http.MethodGet).Handle(exportRoutingPolicies)).
 		AddRoute(router.NewRoute("/ui/manifest", http.MethodGet).Handle(getExtensionUIManifest)).
 		AddRoute(router.NewRoute("/ui/grants", http.MethodGet).Handle(listExtensionUIGrants)).
 		AddRoute(router.NewRoute("/ui/assets/:id/:digest/*filepath", http.MethodGet).Handle(getExtensionUIAsset)).
-		AddRoute(router.NewRoute("/:id", http.MethodGet).Handle(getExtension)).
-		AddRoute(router.NewRoute("/:id", http.MethodDelete).Handle(uninstallExtension)).
-		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodDelete).Handle(deleteExtensionBinding))
+		AddRoute(router.NewRoute("/:id", http.MethodGet).Handle(getExtension))
 
 	router.NewGroupRouter("/api/v1/extensions").
 		Use(middleware.Auth()).
-		Use(middleware.RequireJSON()).
+		Use(middleware.SameOrigin()).
+		Use(middleware.RequireExtensionJSON()).
+		AddRoute(router.NewRoute("/scan", http.MethodPost).Handle(scanExtensions)).
 		AddRoute(router.NewRoute("/install", http.MethodPost).Handle(installExtension)).
 		AddRoute(router.NewRoute("/dry-run", http.MethodPost).Handle(dryRunExtension)).
 		AddRoute(router.NewRoute("/configuration/import", http.MethodPost).Handle(importExtensionConfiguration)).
 		AddRoute(router.NewRoute("/providers/:point", http.MethodPut).Handle(selectExtensionProvider)).
+		AddRoute(router.NewRoute("/policies", http.MethodPost).Handle(upsertRoutingPolicy)).
+		AddRoute(router.NewRoute("/policies/import", http.MethodPost).Handle(importRoutingPolicies)).
+		AddRoute(router.NewRoute("/policies/:id", http.MethodDelete).Handle(deleteRoutingPolicy)).
 		AddRoute(router.NewRoute("/:id/enable", http.MethodPost).Handle(enableExtension)).
 		AddRoute(router.NewRoute("/:id/config", http.MethodPut).Handle(updateExtensionConfig)).
 		AddRoute(router.NewRoute("/:id/permissions", http.MethodPost).Handle(updateExtensionPermissions)).
@@ -48,8 +56,10 @@ func init() {
 		AddRoute(router.NewRoute("/:id/ui/grant", http.MethodPost).Handle(approveExtensionUIGrant)).
 		AddRoute(router.NewRoute("/:id/ui/revoke", http.MethodPost).Handle(revokeExtensionUIGrant)).
 		AddRoute(router.NewRoute("/:id/actions/:action", http.MethodPost).Handle(invokeExtensionAction)).
+		AddRoute(router.NewRoute("/:id", http.MethodDelete).Handle(uninstallExtension)).
 		AddRoute(router.NewRoute("/bindings", http.MethodPost).Handle(createExtensionBinding)).
-		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodPut).Handle(updateExtensionBinding))
+		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodPut).Handle(updateExtensionBinding)).
+		AddRoute(router.NewRoute("/bindings/:binding_id", http.MethodDelete).Handle(deleteExtensionBinding))
 }
 
 func requireExtensionManager(c *gin.Context) *extension.Manager {
@@ -609,4 +619,182 @@ func getExtensionUIAsset(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "public, max-age=31536000, immutable")
 	c.Data(http.StatusOK, contentType, data)
+}
+
+func getExtensionMetrics(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	resp.Success(c, mgr.MetricsSnapshot())
+}
+
+func listRoutingPolicies(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	items, err := mgr.ListRoutingPolicies(c.Request.Context())
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, items)
+}
+
+func upsertRoutingPolicy(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		ExpectedRevision *int64                       `json:"expected_revision"`
+		PolicyYAML       string                       `json:"policy_yaml,omitempty"`
+		PolicyJSON       string                       `json:"policy_json,omitempty"`
+		Policy           *extension.RoutingPolicySpec `json:"policy,omitempty"`
+		Enabled          *bool                        `json:"enabled,omitempty"`
+		Priority         *int                         `json:"priority,omitempty"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	in := extension.RoutingPolicyUpsertInput{
+		ExpectedRevision: req.ExpectedRevision,
+		PolicyYAML:       req.PolicyYAML,
+		Policy:           req.Policy,
+		Enabled:          req.Enabled,
+		Priority:         req.Priority,
+	}
+	if in.Policy == nil && strings.TrimSpace(in.PolicyYAML) == "" && strings.TrimSpace(req.PolicyJSON) != "" {
+		spec, err := extension.ParseRoutingPolicyBytes([]byte(req.PolicyJSON))
+		if err != nil {
+			resp.Error(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		in.Policy = spec
+	}
+	saved, err := mgr.UpsertRoutingPolicy(c.Request.Context(), in)
+	if err != nil {
+		extensionWriteError(c, err)
+		return
+	}
+	resp.Success(c, saved)
+}
+
+func deleteRoutingPolicy(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	var expected int64
+	if raw := strings.TrimSpace(c.Query("expected_revision")); raw != "" {
+		rev, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || rev <= 0 {
+			resp.Error(c, http.StatusBadRequest, "expected_revision must be a positive integer")
+			return
+		}
+		expected = rev
+	} else if c.Request.Body != nil {
+		body, err := io.ReadAll(io.LimitReader(c.Request.Body, 4096))
+		if err != nil {
+			resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+			return
+		}
+		if len(bytes.TrimSpace(body)) > 0 {
+			var req struct {
+				ExpectedRevision int64 `json:"expected_revision"`
+			}
+			if err := json.Unmarshal(body, &req); err != nil {
+				resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+				return
+			}
+			expected = req.ExpectedRevision
+		}
+	}
+	if expected <= 0 {
+		resp.Error(c, http.StatusBadRequest, "expected_revision must be a positive integer")
+		return
+	}
+	if err := mgr.DeleteRoutingPolicy(c.Request.Context(), c.Param("id"), expected); err != nil {
+		extensionWriteError(c, err)
+		return
+	}
+	resp.Success(c, nil)
+}
+
+func exportRoutingPolicies(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	out, err := mgr.ExportRoutingPolicies(c.Request.Context())
+	if err != nil {
+		resp.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+	resp.Success(c, out)
+}
+
+func importRoutingPolicies(c *gin.Context) {
+	mgr := requireExtensionManager(c)
+	if mgr == nil {
+		return
+	}
+	const maxImportBytes = 4 << 20
+	rawBody, err := io.ReadAll(io.LimitReader(c.Request.Body, maxImportBytes+1))
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+		return
+	}
+	if len(rawBody) > maxImportBytes {
+		resp.Error(c, http.StatusBadRequest, "routing policy import payload too large")
+		return
+	}
+	payload := bytes.TrimSpace(rawBody)
+	if len(payload) == 0 {
+		resp.Error(c, http.StatusBadRequest, "empty routing policy import payload")
+		return
+	}
+	if payload[0] == '{' {
+		var doc map[string]any
+		if err := json.Unmarshal(payload, &doc); err == nil {
+			if rawPolicies, ok := doc["policies"].([]any); ok {
+				changed := false
+				for _, elem := range rawPolicies {
+					item, ok := elem.(map[string]any)
+					if !ok {
+						continue
+					}
+					yamlStr, _ := item["policy_yaml"].(string)
+					pj, hasPJ := item["policy_json"].(string)
+					if item["policy"] == nil && strings.TrimSpace(yamlStr) == "" && hasPJ && strings.TrimSpace(pj) != "" {
+						var specObj map[string]any
+						if err := json.Unmarshal([]byte(pj), &specObj); err != nil {
+							resp.Error(c, http.StatusBadRequest, "invalid policy_json in import item")
+							return
+						}
+						item["policy"] = specObj
+						delete(item, "policy_json")
+						changed = true
+					}
+				}
+				if changed {
+					normalized, err := json.Marshal(doc)
+					if err != nil {
+						resp.Error(c, http.StatusBadRequest, resp.ErrInvalidJSON)
+						return
+					}
+					payload = normalized
+				}
+			}
+		}
+	}
+	res, err := mgr.ImportRoutingPoliciesRaw(c.Request.Context(), payload)
+	if err != nil {
+		extensionWriteError(c, err)
+		return
+	}
+	resp.Success(c, res)
 }

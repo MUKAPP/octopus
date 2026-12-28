@@ -169,6 +169,7 @@ func fetchModel(c *gin.Context) {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
+	models = helper.ApplyModelDiscover(c.Request.Context(), request, models)
 	globalFilter, _ := op.SettingGetString(model.SettingKeyModelFilter)
 	if globalFilter != "" {
 		re, err := regexp2.Compile(globalFilter, regexp2.ECMAScript)
