@@ -57,7 +57,7 @@ func migrateResourceGenerations(db *gorm.DB) error {
 				Generation *int64 `gorm:"column:generation"`
 			}
 			var rows []idGenRow
-			if err := tx.Raw(fmt.Sprintf("SELECT id, generation FROM %s ORDER BY id ASC", table)).Scan(&rows).Error; err != nil {
+			if err := tx.Table(table).Select("id", "generation").Order("id ASC").Find(&rows).Error; err != nil {
 				return fmt.Errorf("failed to query %s generations: %w", table, err)
 			}
 
@@ -76,7 +76,7 @@ func migrateResourceGenerations(db *gorm.DB) error {
 						}
 						nextGen = snowflake.GenerateID()
 					}
-					if err := tx.Exec(fmt.Sprintf("UPDATE %s SET generation = ? WHERE id = ?", table), nextGen, r.ID).Error; err != nil {
+					if err := tx.Table(table).Where("id = ?", r.ID).UpdateColumn("generation", nextGen).Error; err != nil {
 						return fmt.Errorf("failed to backfill %s.generation for id=%d: %w", table, r.ID, err)
 					}
 					seen[nextGen] = struct{}{}
