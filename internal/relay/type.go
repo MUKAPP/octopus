@@ -62,6 +62,7 @@ type relayRun struct {
 	sessionIdentity      conversation.SessionIdentity
 	stages               inboundStages
 	extSkippedChannels   map[int]struct{}
+	extDeferredChannels  map[int]bool
 	extRejectedErr       *relayExtensionRejectError
 
 	tried    map[relaySelectionKey]struct{}

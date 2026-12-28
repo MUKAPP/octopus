@@ -333,6 +333,11 @@ func mergeVerdictPriority(current *Verdict, nextAction DecisionAction, reason, m
 	if current.Action == ActionSkipCandidate && nextAction == ActionDeferCandidate {
 		return
 	}
+	// 硬跳过默认作用于渠道，软延后只有显式指定 channel 才覆盖整个渠道。
+	if current.Action == nextAction && ((nextAction == ActionSkipCandidate && current.SkipScope != "key" && scope == "key") ||
+		(nextAction == ActionDeferCandidate && current.SkipScope == "channel" && scope != "channel")) {
+		return
+	}
 	current.Action = nextAction
 	current.Reason = reason
 	if nextAction == ActionSkipCandidate || nextAction == ActionDeferCandidate {
@@ -644,6 +649,10 @@ func (m *Manager) RunBeforeCandidate(ctx context.Context, snap *Snapshot, scope 
 	return verdict
 }
 
+func outboundPatchOptions() PatchOptions {
+	return PatchOptions{ProtectedPaths: []string{"/model", "/stream"}, RejectRootOp: true}
+}
+
 // RunBeforeOutboundTransform 修改本次候选尝试的标准化请求副本。
 func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput, body []byte) *Verdict {
 	verdict := &Verdict{Action: ActionPass, Body: body}
@@ -701,7 +710,7 @@ func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot
 				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "extension patch conflict", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 				return verdict
 			}
-			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, PatchOptions{RejectRootOp: true})
+			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, outboundPatchOptions())
 			if err != nil {
 				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur, in.OriginalModel)
 				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "extension patch failed", 0, b, algoVer, dec.Audit, "", dec.Metrics)
@@ -731,10 +740,7 @@ func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scop
 	algoVer := in.OutboundConv.AlgorithmVersion()
 	var mutatedPaths []string
 	var mutatedHeaders []string
-	opts := PatchOptions{
-		ProtectedPaths: []string{"/model", "/stream"},
-		RejectRootOp:   true,
-	}
+	opts := outboundPatchOptions()
 
 	for _, b := range bindings {
 		ae := b.Extension

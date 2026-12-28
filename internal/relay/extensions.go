@@ -642,6 +642,7 @@ func (r *relayRun) prepareCandidateWithExtensions(
 					}
 					patched.RawRequest = candReq.RawRequest
 					patched.Model = item.ModelName
+					patched.Stream = candReq.Stream
 					preserveImageRequestBinaryFields(&patched, candReq)
 					candReq = &patched
 				}
@@ -730,7 +731,7 @@ func (r *relayRun) prepareCandidateWithExtensions(
 
 	// Step D: 执行只读 beforeDispatch 与配额预留 / observe 假设审计。
 	dispatchVerdict := r.extManager.RunBeforeDispatch(ctx, r.extSnapshot, scope, in)
-	if dispatchVerdict.Action == extension.ActionRejectRequest || dispatchVerdict.Action == extension.ActionStop || dispatchVerdict.Action == extension.ActionSkipCandidate || dispatchVerdict.Action == extension.ActionDeferCandidate {
+	if r.blocksCandidate(dispatchVerdict) {
 		return nil, nil, "", "", nil, dispatchVerdict, nil
 	}
 
@@ -853,7 +854,7 @@ func applyGroupRankProvider(ctx context.Context, extMgr *extension.Manager, extS
 			RateMultiplier: c.RateMultiplier,
 		}
 	}
-	res, err := extMgr.InvokeGroupRank(ctx, extension.GroupRankInput{
+	res, err := extMgr.InvokeGroupRankWithSnapshot(ctx, extSnap, extension.GroupRankInput{
 		GroupID:      group.ID,
 		GroupName:    group.Name,
 		Mode:         int(group.Mode),

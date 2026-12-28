@@ -592,7 +592,7 @@ func (m *Manager) EvaluateRoutingPolicies(ctx context.Context, snap *Snapshot, s
 }
 
 func (m *Manager) evaluateRoutingPoliciesIntoVerdict(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput, verdict *Verdict) {
-	if m == nil || snap == nil || len(snap.Policies) == 0 {
+	if m == nil || snap == nil || snap.DisableExtensions || len(snap.Policies) == 0 {
 		return
 	}
 	reqID := parseRequestID(in.RequestID)

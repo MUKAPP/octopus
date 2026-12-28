@@ -346,10 +346,15 @@ type GroupRankResult struct {
 
 // InvokeGroupRank 调用当前生效的 group.rank 业务提供者。
 func (m *Manager) InvokeGroupRank(ctx context.Context, in GroupRankInput) (*GroupRankResult, error) {
+	return m.InvokeGroupRankWithSnapshot(ctx, m.Snapshot(), in)
+}
+
+// InvokeGroupRankWithSnapshot 只从请求固定的快照选择排序提供者。
+func (m *Manager) InvokeGroupRankWithSnapshot(ctx context.Context, snap *Snapshot, in GroupRankInput) (*GroupRankResult, error) {
 	if m == nil {
 		return nil, nil
 	}
-	ae, fnName := m.findActiveProvider(m.Snapshot(), ProviderGroupRank, BindingScope{GroupID: in.GroupID})
+	ae, fnName := m.findActiveProvider(snap, ProviderGroupRank, BindingScope{GroupID: in.GroupID})
 	if ae == nil {
 		return nil, nil
 	}

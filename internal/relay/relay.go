@@ -507,6 +507,21 @@ func (r *relayRun) deferSelection(key relaySelectionKey, reason relayDeferReason
 	r.deferred[key] = reason
 }
 
+// 探测轮仍执行所有裁决和配额检查，只忽略软延后，避免确定性策略无限推迟发送。
+func (r *relayRun) blocksCandidate(v *extension.Verdict) bool {
+	return v.Action != extension.ActionPass && !(r.probe && v.Action == extension.ActionDeferCandidate)
+}
+
+func (r *relayRun) deferByExtension(key relaySelectionKey, scope string) {
+	r.deferSelection(key, relayDeferExtension)
+	if scope == "channel" {
+		if r.extDeferredChannels == nil {
+			r.extDeferredChannels = make(map[int]bool)
+		}
+		r.extDeferredChannels[key.channelID] = true
+	}
+}
+
 // reopenAllTrippedCircuits 仅在首轮没有真实尝试且全部延后候选都因熔断被拒绝时恢复。
 // 放行资格归属本请求，避免其他请求再次占用探针后将本次兜底也拦住。
 func (r *relayRun) reopenAllTrippedCircuits(ctx context.Context) bool {
@@ -676,6 +691,10 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 				continue
 			}
 		} else {
+			if r.extDeferredChannels[channel.ID] {
+				r.deferSelection(selection, relayDeferExtension)
+				continue
+			}
 			state, remaining := balancer.GetCircuitState(channel.ID, usedKey.ID, item.ModelName)
 			if state == balancer.StateHalfOpen || (state == balancer.StateOpen && remaining > 0) {
 				r.deferSelection(selection, relayDeferCircuit)
@@ -721,7 +740,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 			if r.extSnapshot.HasCandidateWork(scope) || r.hasObserveQuotaWork(scope) {
 				candIn := r.buildCandidateExtensionInput(item, channel, usedKey, len(r.iter.Attempts())+1)
 				candIn.Route.Audit = auditCorrelation
-				if v := r.extManager.RunBeforeCandidate(r.c.Request.Context(), r.extSnapshot, scope, candIn); v.Action != extension.ActionPass {
+				if v := r.extManager.RunBeforeCandidate(r.c.Request.Context(), r.extSnapshot, scope, candIn); r.blocksCandidate(v) {
 					if v.Action == extension.ActionRejectRequest || v.Action == extension.ActionStop {
 						r.setExtensionReject(v)
 						r.candidateDone = true
@@ -731,7 +750,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 					r.iter.SkipWithExtension(channel.ID, usedKey.ID, channel.Name, extension.DescribeDecision(v), v.AttemptDecision(extension.HookBeforeCandidate))
 					r.emitAttemptsSince(start)
 					if v.Action == extension.ActionDeferCandidate {
-						r.deferSelection(selection, relayDeferExtension)
+						r.deferByExtension(selection, v.SkipScope)
 						continue
 					}
 					if v.SkipScope == "key" {
@@ -771,7 +790,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 						r.iter.SkipWithExtension(channel.ID, usedKey.ID, channel.Name, extension.DescribeDecision(verdict), verdict.AttemptDecision(hookName))
 						r.emitAttemptsSince(start)
 						if verdict.Action == extension.ActionDeferCandidate {
-							r.deferSelection(selection, relayDeferExtension)
+							r.deferByExtension(selection, verdict.SkipScope)
 							continue
 						}
 						if verdict.SkipScope == "key" {
