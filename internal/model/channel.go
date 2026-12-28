@@ -3,7 +3,9 @@ package model
 import (
 	"time"
 
+	"github.com/bestruirui/octopus/internal/utils/snowflake"
 	"github.com/looplj/axonhub/llm"
+	"gorm.io/gorm"
 )
 
 type AutoGroupType int
@@ -41,11 +43,22 @@ type Channel struct {
 	ChannelProxy             *string                        `json:"channel_proxy"`
 	Stats                    *StatsChannel                  `json:"stats,omitempty" gorm:"foreignKey:ChannelID"`
 	MatchRegex               *string                        `json:"match_regex"`
+	Generation               int64                          `json:"generation" gorm:"not null;default:1"`
 	ExtensionBindings        []ChannelExtensionBindingInput `json:"extension_bindings,omitempty" gorm:"-"`
 }
 
-// ChannelExtensionBindingInput 是随渠道原子创建的新保护绑定，作用域由宿主填入。
+func (c *Channel) BeforeCreate(tx *gorm.DB) error {
+	if c.Generation <= 0 {
+		c.Generation = snowflake.GenerateID()
+	}
+	return nil
+}
+
+// ChannelExtensionBindingInput 是随渠道原子创建或更新的保护绑定，作用域由宿主填入。
 type ChannelExtensionBindingInput struct {
+	ID                 int64  `json:"id,omitempty"`
+	BindingRevision    int64  `json:"binding_revision,omitempty"`
+	Action             string `json:"action,omitempty"`
 	ExtensionID        string `json:"extension_id"`
 	ExpectedRevision   *int64 `json:"expected_revision"`
 	Enabled            bool   `json:"enabled"`

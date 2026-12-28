@@ -91,20 +91,22 @@ func (ExtensionUIGrant) TableName() string { return "extension_ui_grants" }
 
 // ExtensionBinding 是宿主管理的扩展作用域绑定，与扩展自身清单分离。
 type ExtensionBinding struct {
-	ID                 int64  `json:"id" gorm:"primaryKey;autoIncrement"`
-	ExtensionID        string `json:"extension_id" gorm:"size:128;not null;index:idx_ext_bind_ext"`
-	ScopeType          string `json:"scope_type" gorm:"size:32;not null;index:idx_ext_bind_scope"`
-	ScopeID            string `json:"scope_id" gorm:"size:128;not null;index:idx_ext_bind_scope"`
-	MatchJSON          string `json:"match_json" gorm:"type:text"`
-	Enabled            bool   `json:"enabled" gorm:"index"`
-	Required           bool   `json:"required" gorm:"default:false"`
-	Mode               string `json:"mode" gorm:"size:16;not null;default:'enforce'"`
-	OnMismatch         string `json:"on_mismatch" gorm:"size:32;not null;default:'skip_candidate'"`
-	ConfigOverrideJSON string `json:"config_override_json" gorm:"type:text"`
-	QuotaJSON          string `json:"quota_json" gorm:"type:text"`
-	Revision           int64  `json:"revision" gorm:"default:1;not null"`
-	CreatedAt          int64  `json:"created_at"`
-	UpdatedAt          int64  `json:"updated_at"`
+	ID                   int64  `json:"id" gorm:"primaryKey;autoIncrement"`
+	ExtensionID          string `json:"extension_id" gorm:"size:128;not null;index:idx_ext_bind_ext"`
+	ScopeType            string `json:"scope_type" gorm:"size:32;not null;index:idx_ext_bind_scope"`
+	ScopeID              string `json:"scope_id" gorm:"size:128;not null;index:idx_ext_bind_scope"`
+	ScopeGeneration      int64  `json:"scope_generation" gorm:"not null;default:0"`
+	ScopeGenerationsJSON string `json:"scope_generations_json,omitempty" gorm:"type:text"`
+	MatchJSON            string `json:"match_json" gorm:"type:text"`
+	Enabled              bool   `json:"enabled" gorm:"index"`
+	Required             bool   `json:"required" gorm:"default:false"`
+	Mode                 string `json:"mode" gorm:"size:16;not null;default:'enforce'"`
+	OnMismatch           string `json:"on_mismatch" gorm:"size:32;not null;default:'skip_candidate'"`
+	ConfigOverrideJSON   string `json:"config_override_json" gorm:"type:text"`
+	QuotaJSON            string `json:"quota_json" gorm:"type:text"`
+	Revision             int64  `json:"revision" gorm:"default:1;not null"`
+	CreatedAt            int64  `json:"created_at"`
+	UpdatedAt            int64  `json:"updated_at"`
 	// Status fields are computed by the management API and are never persisted.
 	Status       string `json:"status,omitempty" gorm:"-"`
 	StatusReason string `json:"status_reason,omitempty" gorm:"-"`
@@ -178,6 +180,7 @@ type ExtensionAudit struct {
 	Mode               string `json:"mode" gorm:"size:16;not null"`
 	Decision           string `json:"decision" gorm:"size:32;not null"`
 	Reason             string `json:"reason" gorm:"size:128"`
+	OriginalModel      string `json:"original_model,omitempty" gorm:"size:255"`
 	AlgorithmVersion   string `json:"algorithm_version" gorm:"size:64"`
 	FieldsJSON         string `json:"fields_json" gorm:"type:text"`
 	DurationMS         int64  `json:"duration_ms"`
@@ -186,3 +189,31 @@ type ExtensionAudit struct {
 }
 
 func (ExtensionAudit) TableName() string { return "extension_audit" }
+
+// ExtensionResponseChain 持久化 (api_key_id, response_id) 到会话根的映射，以在重启后保留 previous_response_id 链。
+type ExtensionResponseChain struct {
+	ID          int64  `json:"id" gorm:"primaryKey;autoIncrement"`
+	APIKeyID    int    `json:"api_key_id" gorm:"not null;uniqueIndex:idx_ext_resp_chain_key_resp"`
+	ResponseID  string `json:"response_id" gorm:"size:191;not null;uniqueIndex:idx_ext_resp_chain_key_resp"`
+	SessionRoot string `json:"session_root" gorm:"size:255;not null"`
+	ExpiresAt   int64  `json:"expires_at" gorm:"not null;index"`
+	CreatedAt   int64  `json:"created_at" gorm:"not null"`
+}
+
+func (ExtensionResponseChain) TableName() string { return "extension_response_chains" }
+
+// RoutingPolicy 保存提案 4.1 节声明式路由策略及其版本与启停状态。
+type RoutingPolicy struct {
+	ID         string `json:"id" gorm:"primaryKey;size:128"`
+	Version    int    `json:"version" gorm:"not null;default:1"`
+	Name       string `json:"name,omitempty" gorm:"size:255"`
+	Enabled    bool   `json:"enabled" gorm:"default:true;index"`
+	Priority   int    `json:"priority" gorm:"default:100;index"`
+	PolicyYAML string `json:"policy_yaml,omitempty" gorm:"type:text"`
+	PolicyJSON string `json:"policy_json" gorm:"type:text;not null"`
+	Revision   int64  `json:"revision" gorm:"default:1;not null"`
+	CreatedAt  int64  `json:"created_at"`
+	UpdatedAt  int64  `json:"updated_at"`
+}
+
+func (RoutingPolicy) TableName() string { return "routing_policies" }

@@ -11,29 +11,14 @@ func (m *Manager) annotateBindings(ctx context.Context, rows []model.ExtensionBi
 	if len(rows) == 0 {
 		return nil
 	}
-	// 仅取稳定 ID，不读取渠道或 API Key 的凭据字段。
-	var channels, groups, keys []int
-	db := m.db.WithContext(ctx)
-	if err := db.Model(&model.Channel{}).Pluck("id", &channels).Error; err != nil {
+	// 仅取稳定 ID 与创建代次，不读取渠道或 API Key 的凭据字段。
+	channelGens, groupGens, keyGens, err := loadResourceGenerations(ctx, m.db)
+	if err != nil {
 		return err
 	}
-	if err := db.Model(&model.Group{}).Pluck("id", &groups).Error; err != nil {
-		return err
-	}
-	if err := db.Model(&model.APIKey{}).Pluck("id", &keys).Error; err != nil {
-		return err
-	}
-	ids := func(values []int) map[int]bool {
-		out := make(map[int]bool, len(values))
+	missing := func(values []int, available map[int]int64) bool {
 		for _, id := range values {
-			out[id] = true
-		}
-		return out
-	}
-	channelIDs, groupIDs, keyIDs := ids(channels), ids(groups), ids(keys)
-	missing := func(values []int, available map[int]bool) bool {
-		for _, id := range values {
-			if !available[id] {
+			if _, ok := available[id]; !ok {
 				return true
 			}
 		}
@@ -53,7 +38,10 @@ func (m *Manager) annotateBindings(ctx context.Context, rows []model.ExtensionBi
 				b.StatusReason = "invalid_config"
 			}
 		}
-		if b.StatusReason == "" && (missing(match.ChannelIDs, channelIDs) || missing(match.GroupIDs, groupIDs) || missing(match.APIKeyIDs, keyIDs)) {
+		if b.StatusReason == "" && isStaleBindingGeneration(*b, channelGens, groupGens, keyGens) {
+			b.StatusReason = "stale_resource_generation"
+		}
+		if b.StatusReason == "" && (missing(match.ChannelIDs, channelGens) || missing(match.GroupIDs, groupGens) || missing(match.APIKeyIDs, keyGens)) {
 			b.StatusReason = "missing_resource"
 		}
 		var ae *ActiveExtension

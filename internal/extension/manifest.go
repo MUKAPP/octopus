@@ -87,26 +87,33 @@ type ManifestAction struct {
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 }
 
+// ManifestEventSubscription 描述扩展申报的领域事件异步订阅。
+type ManifestEventSubscription struct {
+	Event    string `yaml:"event" json:"event"`
+	Function string `yaml:"function" json:"function"`
+}
+
 // Manifest 表示扩展包清单文件（manifest.yaml / .yml / .json）的完整结构。
 type Manifest struct {
-	APIVersion              string             `yaml:"apiVersion" json:"apiVersion"`
-	Kind                    string             `yaml:"kind" json:"kind"`
-	Metadata                ManifestMetadata   `yaml:"metadata" json:"metadata"`
-	Runtime                 ManifestRuntime    `yaml:"runtime,omitempty" json:"runtime,omitempty"`
-	Permissions             []Permission       `yaml:"permissions,omitempty" json:"permissions,omitempty"`
-	Hooks                   []Hook             `yaml:"hooks,omitempty" json:"hooks,omitempty"`
-	Tasks                   []ManifestTask     `yaml:"tasks,omitempty" json:"tasks,omitempty"`
-	Providers               []ManifestProvider `yaml:"providers,omitempty" json:"providers,omitempty"`
-	Actions                 []ManifestAction   `yaml:"actions,omitempty" json:"actions,omitempty"`
-	Priority                *int               `yaml:"priority,omitempty" json:"priority,omitempty"`
-	ConfigSchemaVersion     string             `yaml:"configSchemaVersion,omitempty" json:"configSchemaVersion,omitempty"`
-	StateSchemaVersion      string             `yaml:"stateSchemaVersion,omitempty" json:"stateSchemaVersion,omitempty"`
-	CompatibleStateVersions []string           `yaml:"compatibleStateVersions,omitempty" json:"compatibleStateVersions,omitempty"`
-	ConfigSchema            map[string]any     `yaml:"configSchema,omitempty" json:"configSchema,omitempty"`
-	Config                  map[string]any     `yaml:"config,omitempty" json:"config,omitempty"`
-	FailurePolicy           map[Hook]string    `yaml:"failurePolicy,omitempty" json:"failurePolicy,omitempty"`
-	UI                      map[string]any     `yaml:"ui,omitempty" json:"ui,omitempty"`
-	Locales                 map[string]string  `yaml:"locales,omitempty" json:"locales,omitempty"`
+	APIVersion              string                      `yaml:"apiVersion" json:"apiVersion"`
+	Kind                    string                      `yaml:"kind" json:"kind"`
+	Metadata                ManifestMetadata            `yaml:"metadata" json:"metadata"`
+	Runtime                 ManifestRuntime             `yaml:"runtime,omitempty" json:"runtime,omitempty"`
+	Permissions             []Permission                `yaml:"permissions,omitempty" json:"permissions,omitempty"`
+	Hooks                   []Hook                      `yaml:"hooks,omitempty" json:"hooks,omitempty"`
+	Tasks                   []ManifestTask              `yaml:"tasks,omitempty" json:"tasks,omitempty"`
+	Providers               []ManifestProvider          `yaml:"providers,omitempty" json:"providers,omitempty"`
+	Actions                 []ManifestAction            `yaml:"actions,omitempty" json:"actions,omitempty"`
+	Subscriptions           []ManifestEventSubscription `yaml:"subscriptions,omitempty" json:"subscriptions,omitempty"`
+	Priority                *int                        `yaml:"priority,omitempty" json:"priority,omitempty"`
+	ConfigSchemaVersion     string                      `yaml:"configSchemaVersion,omitempty" json:"configSchemaVersion,omitempty"`
+	StateSchemaVersion      string                      `yaml:"stateSchemaVersion,omitempty" json:"stateSchemaVersion,omitempty"`
+	CompatibleStateVersions []string                    `yaml:"compatibleStateVersions,omitempty" json:"compatibleStateVersions,omitempty"`
+	ConfigSchema            map[string]any              `yaml:"configSchema,omitempty" json:"configSchema,omitempty"`
+	Config                  map[string]any              `yaml:"config,omitempty" json:"config,omitempty"`
+	FailurePolicy           map[Hook]string             `yaml:"failurePolicy,omitempty" json:"failurePolicy,omitempty"`
+	UI                      map[string]any              `yaml:"ui,omitempty" json:"ui,omitempty"`
+	Locales                 map[string]string           `yaml:"locales,omitempty" json:"locales,omitempty"`
 }
 
 // EffectivePriority 返回扩展优先级，未显式设置时默认为 100。
@@ -217,8 +224,8 @@ func (m *Manifest) Validate() error {
 	rt := m.EffectiveRuntimeType()
 	switch rt {
 	case "javascript":
-		if (len(m.Hooks) > 0 || len(m.Tasks) > 0 || len(m.Providers) > 0 || len(m.Actions) > 0) && strings.TrimSpace(m.Runtime.Entrypoint) == "" {
-			return errors.New("runtime.entrypoint is required when hooks, tasks, providers, or actions are declared")
+		if (len(m.Hooks) > 0 || len(m.Tasks) > 0 || len(m.Providers) > 0 || len(m.Actions) > 0 || len(m.Subscriptions) > 0) && strings.TrimSpace(m.Runtime.Entrypoint) == "" {
+			return errors.New("runtime.entrypoint is required when hooks, tasks, providers, actions, or subscriptions are declared")
 		}
 		if m.Runtime.Entrypoint != "" {
 			if err := validateRelativeAssetPath(m.Runtime.Entrypoint); err != nil {
@@ -226,8 +233,8 @@ func (m *Manifest) Validate() error {
 			}
 		}
 	case "ui-only":
-		if len(m.Hooks) > 0 || len(m.Tasks) > 0 || len(m.Providers) > 0 || len(m.Actions) > 0 {
-			return errors.New("ui-only extension cannot declare server hooks, tasks, providers, or actions")
+		if len(m.Hooks) > 0 || len(m.Tasks) > 0 || len(m.Providers) > 0 || len(m.Actions) > 0 || len(m.Subscriptions) > 0 {
+			return errors.New("ui-only extension cannot declare server hooks, tasks, providers, actions, or subscriptions")
 		}
 	default:
 		return fmt.Errorf("unsupported runtime.type: %q", m.Runtime.Type)
@@ -341,6 +348,25 @@ func (m *Manifest) Validate() error {
 		seenActions[a.Name] = struct{}{}
 		if strings.TrimSpace(a.Function) == "" {
 			return fmt.Errorf("action %q requires non-empty function name", a.Name)
+		}
+	}
+
+	if len(m.Subscriptions) > 0 {
+		if _, ok := seenPerms[PermEventsSubscribe]; !ok {
+			return fmt.Errorf("subscriptions require permission %q", PermEventsSubscribe)
+		}
+		seenEvents := make(map[string]struct{}, len(m.Subscriptions))
+		for _, sub := range m.Subscriptions {
+			if !isKnownDomainEvent(sub.Event) {
+				return fmt.Errorf("unknown event subscription: %q", sub.Event)
+			}
+			if _, dup := seenEvents[sub.Event]; dup {
+				return fmt.Errorf("duplicate event subscription: %q", sub.Event)
+			}
+			seenEvents[sub.Event] = struct{}{}
+			if strings.TrimSpace(sub.Function) == "" {
+				return fmt.Errorf("subscription %q requires non-empty function name", sub.Event)
+			}
 		}
 	}
 	return nil

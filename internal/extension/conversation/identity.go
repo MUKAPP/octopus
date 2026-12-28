@@ -9,6 +9,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bestruirui/octopus/internal/model"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
@@ -30,18 +34,24 @@ type chainEntry struct {
 	expiresAt time.Time
 }
 
-// ResponseChainStore 在进程内维护 (apiKeyID, responseID) -> sessionRoot 的有界映射，
+// ResponseChainStore 维护 (apiKeyID, responseID) -> sessionRoot 的有界映射（可选持久化），
 // 用于把 OpenAI Responses 的 previous_response_id 链还原到同一个对话根。
 type ResponseChainStore struct {
 	mu         sync.RWMutex
+	db         *gorm.DB
 	entries    map[string]chainEntry
 	maxEntries int
 	ttl        time.Duration
 	nowFunc    func() time.Time
 }
 
-// NewResponseChainStore 构造响应链映射存储。
+// NewResponseChainStore 构造纯内存响应链映射存储。
 func NewResponseChainStore(maxEntries int, ttl time.Duration) *ResponseChainStore {
+	return NewPersistentResponseChainStore(nil, maxEntries, ttl)
+}
+
+// NewPersistentResponseChainStore 构造支持数据库持久化的响应链映射存储。
+func NewPersistentResponseChainStore(db *gorm.DB, maxEntries int, ttl time.Duration) *ResponseChainStore {
 	if maxEntries <= 0 {
 		maxEntries = defaultChainMaxEntries
 	}
@@ -49,6 +59,7 @@ func NewResponseChainStore(maxEntries int, ttl time.Duration) *ResponseChainStor
 		ttl = defaultChainTTL
 	}
 	return &ResponseChainStore{
+		db:         db,
 		entries:    make(map[string]chainEntry),
 		maxEntries: maxEntries,
 		ttl:        ttl,
@@ -62,17 +73,44 @@ func chainKey(apiKeyID int, responseID string) string {
 
 // ResolveRoot 根据 previous_response_id 查询已有会话根。
 func (s *ResponseChainStore) ResolveRoot(apiKeyID int, previousResponseID string) (string, bool) {
-	if s == nil || strings.TrimSpace(previousResponseID) == "" {
+	if s == nil {
 		return "", false
 	}
-	key := chainKey(apiKeyID, strings.TrimSpace(previousResponseID))
+	rid := strings.TrimSpace(previousResponseID)
+	if rid == "" {
+		return "", false
+	}
+	now := s.nowFunc()
+	key := chainKey(apiKeyID, rid)
 	s.mu.RLock()
 	entry, ok := s.entries[key]
 	s.mu.RUnlock()
-	if !ok || !s.nowFunc().Before(entry.expiresAt) {
+	if ok {
+		if now.Before(entry.expiresAt) {
+			return entry.root, true
+		}
+		s.mu.Lock()
+		if cur, exists := s.entries[key]; exists && !now.Before(cur.expiresAt) {
+			delete(s.entries, key)
+		}
+		s.mu.Unlock()
+	}
+	if s.db == nil {
 		return "", false
 	}
-	return entry.root, true
+	var row model.ExtensionResponseChain
+	err := s.db.Where("api_key_id = ? AND response_id = ? AND expires_at > ?", apiKeyID, rid, now.Unix()).
+		First(&row).Error
+	if err != nil || strings.TrimSpace(row.SessionRoot) == "" {
+		return "", false
+	}
+	s.mu.Lock()
+	s.entries[key] = chainEntry{
+		root:      row.SessionRoot,
+		expiresAt: time.Unix(row.ExpiresAt, 0),
+	}
+	s.mu.Unlock()
+	return row.SessionRoot, true
 }
 
 // RecordResponse 记录本次响应 ID 到会话根的映射；root 为空时以当前响应 ID 作为新根。
@@ -89,10 +127,13 @@ func (s *ResponseChainStore) RecordResponse(apiKeyID int, responseID string, roo
 		effectiveRoot = "resp:" + rid
 	}
 	now := s.nowFunc()
+	expiresAt := now.Add(s.ttl)
 	key := chainKey(apiKeyID, rid)
 
+	evicted := false
 	s.mu.Lock()
 	if len(s.entries) >= s.maxEntries {
+		evicted = true
 		for k, v := range s.entries {
 			if !now.Before(v.expiresAt) {
 				delete(s.entries, k)
@@ -112,9 +153,29 @@ func (s *ResponseChainStore) RecordResponse(apiKeyID int, responseID string, roo
 	}
 	s.entries[key] = chainEntry{
 		root:      effectiveRoot,
-		expiresAt: now.Add(s.ttl),
+		expiresAt: expiresAt,
 	}
 	s.mu.Unlock()
+
+	if s.db != nil {
+		row := model.ExtensionResponseChain{
+			APIKeyID:    apiKeyID,
+			ResponseID:  rid,
+			SessionRoot: effectiveRoot,
+			ExpiresAt:   expiresAt.Unix(),
+			CreatedAt:   now.Unix(),
+		}
+		_ = s.db.Clauses(clause.OnConflict{
+			Columns: []clause.Column{
+				{Name: "api_key_id"},
+				{Name: "response_id"},
+			},
+			DoUpdates: clause.AssignmentColumns([]string{"session_root", "expires_at"}),
+		}).Create(&row).Error
+		if evicted {
+			_ = s.db.Where("expires_at <= ?", now.Unix()).Delete(&model.ExtensionResponseChain{}).Error
+		}
+	}
 	return effectiveRoot
 }
 

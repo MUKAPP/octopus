@@ -27,6 +27,7 @@ type CompiledExtension struct {
 	DeclaredHooks     map[Hook]bool
 	DeclaredProviders map[string]string
 	DeclaredActions   map[string]string
+	DeclaredEvents    map[string]string
 }
 
 // HostCallbacks 提供受权限和截止时间约束的宿主辅助回调。
@@ -99,6 +100,7 @@ type compiledJSDefinition struct {
 	hooks     map[Hook]goja.Callable
 	providers map[string]goja.Callable
 	actions   map[string]goja.Callable
+	events    map[string]goja.Callable
 }
 
 func extractCallablesMap(vm *goja.Runtime, obj *goja.Object, field string) map[string]goja.Callable {
@@ -125,6 +127,7 @@ func extractDefinitionFromVM(vm *goja.Runtime, program *goja.Program, ctx contex
 		hooks:     make(map[Hook]goja.Callable),
 		providers: make(map[string]goja.Callable),
 		actions:   make(map[string]goja.Callable),
+		events:    make(map[string]goja.Callable),
 	}
 
 	if err := vm.Set("defineExtension", func(call goja.FunctionCall) goja.Value {
@@ -140,6 +143,7 @@ func extractDefinitionFromVM(vm *goja.Runtime, program *goja.Program, ctx contex
 		}
 		def.providers = extractCallablesMap(vm, defObj, "providers")
 		def.actions = extractCallablesMap(vm, defObj, "actions")
+		def.events = extractCallablesMap(vm, defObj, "events")
 		defined = true
 		return goja.Undefined()
 	}); err != nil {
@@ -205,6 +209,14 @@ func CompileJavaScript(manifest *Manifest, source string, digest string) (*Compi
 		declaredActions[a.Name] = a.Function
 	}
 
+	declaredEvents := make(map[string]string, len(manifest.Subscriptions))
+	for _, sub := range manifest.Subscriptions {
+		if _, ok := def.events[sub.Function]; !ok {
+			return nil, fmt.Errorf("manifest declares event subscription %q -> %q but script does not export it", sub.Event, sub.Function)
+		}
+		declaredEvents[sub.Event] = sub.Function
+	}
+
 	return &CompiledExtension{
 		Manifest:          manifest,
 		ContentDigest:     digest,
@@ -213,6 +225,7 @@ func CompileJavaScript(manifest *Manifest, source string, digest string) (*Compi
 		DeclaredHooks:     declared,
 		DeclaredProviders: declaredProviders,
 		DeclaredActions:   declaredActions,
+		DeclaredEvents:    declaredEvents,
 	}, nil
 }
 
@@ -327,6 +340,24 @@ func injectDecisionHelpers(vm *goja.Runtime, ctxObj *goja.Object) {
 		if len(call.Arguments) > 1 && !goja.IsUndefined(call.Arguments[1]) && !goja.IsNull(call.Arguments[1]) {
 			out["audit"] = call.Arguments[1].Export()
 		}
+		if len(call.Arguments) > 2 && !goja.IsUndefined(call.Arguments[2]) && !goja.IsNull(call.Arguments[2]) {
+			if opts, ok := call.Arguments[2].Export().(map[string]any); ok {
+				if scope, ok := opts["scope"].(string); ok && scope != "" {
+					out["scope"] = scope
+				}
+			}
+		}
+		return vm.ToValue(out)
+	})
+	_ = ctxObj.Set("skipKey", func(call goja.FunctionCall) goja.Value {
+		reason := "skipped"
+		if len(call.Arguments) > 0 && !goja.IsUndefined(call.Arguments[0]) && !goja.IsNull(call.Arguments[0]) {
+			reason = call.Arguments[0].String()
+		}
+		out := map[string]any{"action": string(ActionSkipCandidate), "scope": "key", "reason": reason}
+		if len(call.Arguments) > 1 && !goja.IsUndefined(call.Arguments[1]) && !goja.IsNull(call.Arguments[1]) {
+			out["audit"] = call.Arguments[1].Export()
+		}
 		return vm.ToValue(out)
 	})
 	_ = ctxObj.Set("defer", func(call goja.FunctionCall) goja.Value {
@@ -438,7 +469,7 @@ func injectDecisionHelpers(vm *goja.Runtime, ctxObj *goja.Object) {
 	})
 }
 
-// ExecuteNamedFunction 在全新隔离的 goja.Runtime 中执行扩展导出的 provider 或 action 函数。
+// ExecuteNamedFunction 在全新隔离的 goja.Runtime 中执行扩展导出的 provider、action 或 event 函数。
 func ExecuteNamedFunction(
 	ctx context.Context,
 	compiled *CompiledExtension,
@@ -453,10 +484,17 @@ func ExecuteNamedFunction(
 		return nil, 0, errors.New("extension is not compiled")
 	}
 
+	timeout := compiled.Timeout
+	if timeout <= 0 || timeout > time.Duration(MaxTimeoutMS)*time.Millisecond {
+		timeout = time.Duration(DefaultTimeoutMS) * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
 	vm := goja.New()
 	vm.SetMaxCallStackSize(maxCallStackSize)
 
-	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx, compiled.Timeout)
+	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx, timeout)
 	if err != nil {
 		return nil, time.Since(start), err
 	}
@@ -468,6 +506,8 @@ func ExecuteNamedFunction(
 		fn, ok = def.providers[fnName]
 	case "actions":
 		fn, ok = def.actions[fnName]
+	case "events":
+		fn, ok = def.events[fnName]
 	default:
 		return nil, time.Since(start), fmt.Errorf("unknown function section %q", section)
 	}
@@ -482,7 +522,7 @@ func ExecuteNamedFunction(
 	injectHostCallbacks(ctx, vm, jsCtxObj, granted, callbacks)
 
 	var result goja.Value
-	err = runWithInterrupt(ctx, vm, compiled.Timeout, func() error {
+	err = runWithInterrupt(ctx, vm, timeout, func() error {
 		var callErr error
 		result, callErr = fn(goja.Undefined(), jsCtxObj)
 		return callErr

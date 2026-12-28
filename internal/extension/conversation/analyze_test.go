@@ -4,7 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/bestruirui/octopus/internal/db"
 )
 
 const dshStructure175 = "DUUUUUAUACOCOCCCCCOOOOOCCCCCOOOOOCCCCCOOOOOCCCCCOOOOOCOCCCCCCCCOOOOOOOOCCCCCCCCOOOOOOOOCCCCCCCOOOOOOOACCCCCCCOOOOOOOUCCCCCCOOOOOOUCOUUUUCOUCORURURURURURURURURURCORURURURURURCO"
@@ -218,5 +222,66 @@ func TestResolveIdentityPriorityAndIsolation(t *testing.T) {
 	// SSE response.completed 事件提取 response.id。
 	if rid := ExtractResponseID([]byte(`{"type":"response.completed","response":{"id":"resp_sse_99"}}`), true); rid != "resp_sse_99" {
 		t.Fatalf("ExtractResponseID = %q, want resp_sse_99", rid)
+	}
+}
+
+func TestPersistentResponseChainStoreAndClientProfileAndAnthropicUnknownBlock(t *testing.T) {
+	if err := db.InitDB("sqlite", filepath.Join(t.TempDir(), "conv_chain.db"), false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	now := time.Unix(1700000000, 0)
+	s1 := NewPersistentResponseChainStore(db.GetDB(), 100, time.Hour)
+	s1.nowFunc = func() time.Time { return now }
+	root := s1.RecordResponse(7, "resp_a", "")
+	s1.RecordResponse(7, "resp_b", root)
+
+	// Simulate restart with a fresh ResponseChainStore backed by the same DB.
+	s2 := NewPersistentResponseChainStore(db.GetDB(), 100, time.Hour)
+	s2.nowFunc = func() time.Time { return now.Add(10 * time.Minute) }
+	resolved, ok := s2.ResolveRoot(7, "resp_b")
+	if !ok || resolved != root {
+		t.Fatalf("expected persisted root %q after restart, got %q (ok=%v)", root, resolved, ok)
+	}
+	// Expired entry must not resolve.
+	s3 := NewPersistentResponseChainStore(db.GetDB(), 100, time.Hour)
+	s3.nowFunc = func() time.Time { return now.Add(2 * time.Hour) }
+	if _, ok := s3.ResolveRoot(7, "resp_b"); ok {
+		t.Fatal("expired persisted response chain should not resolve")
+	}
+
+	// SetDefaultClientProfile / GetDefaultClientProfile concurrency-safe override & reset.
+	t.Cleanup(func() { SetDefaultClientProfile(nil) })
+	SetDefaultClientProfile(&ClientProfile{
+		ExactAutoUserTexts:  []string{"[auto-marker]"},
+		AutoUserWrapperTags: []string{"custom_wrapper"},
+		TrustedSourceKeys:   []string{"source"},
+	})
+	gotProfile := GetDefaultClientProfile()
+	if len(gotProfile.ExactAutoUserTexts) != 1 || gotProfile.ExactAutoUserTexts[0] != "[auto-marker]" {
+		t.Fatalf("unexpected custom default profile: %+v", gotProfile)
+	}
+	chatRaw := `{"model":"gpt","messages":[{"role":"user","content":"[auto-marker]"},{"role":"user","content":"<custom_wrapper>x</custom_wrapper>"},{"role":"user","content":"human prompt"}]}`
+	ca := Analyze("openai/chat_completions", []byte(chatRaw), "outbound", AnalyzeOptions{})
+	if !ca.Available || ca.UserInputEstimate == nil || *ca.UserInputEstimate != 1 {
+		t.Fatalf("expected custom default profile to classify 1 human input, got %+v", ca)
+	}
+	SetDefaultClientProfile(nil)
+	if len(DefaultClientProfile().AutoUserWrapperTags) == 0 || DefaultClientProfile().AutoUserWrapperTags[0] != "user_rules" {
+		t.Fatalf("expected reset to built-in profile, got %+v", DefaultClientProfile())
+	}
+
+	// Anthropic unknown assistant block must mark analysis unavailable cleanly.
+	anthropicUnknown := `{
+		"model":"claude",
+		"messages":[
+			{"role":"user","content":"hello"},
+			{"role":"assistant","content":[{"type":"server_tool_use","id":"x"}]}
+		]
+	}`
+	ua := Analyze("anthropic/messages", []byte(anthropicUnknown), "outbound", AnalyzeOptions{})
+	if ua.Available || ua.UnavailableReason != "unknown_assistant_block" {
+		t.Fatalf("expected unknown_assistant_block, got %+v", ua)
 	}
 }

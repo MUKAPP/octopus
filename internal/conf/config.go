@@ -25,8 +25,15 @@ type Database struct {
 
 const DefaultExtensionAuditRetentionDays = 30
 
+type ExtensionClientProfile struct {
+	ExactAutoUserTexts  []string `mapstructure:"exact_auto_user_texts" json:"exactAutoUserTexts,omitempty"`
+	AutoUserWrapperTags []string `mapstructure:"auto_user_wrapper_tags" json:"autoUserWrapperTags,omitempty"`
+	TrustedSourceKeys   []string `mapstructure:"trusted_source_keys" json:"trustedSourceKeys,omitempty"`
+}
+
 type Extensions struct {
-	AuditRetentionDays int `mapstructure:"audit_retention_days"`
+	AuditRetentionDays int                    `mapstructure:"audit_retention_days"`
+	ClientProfile      ExtensionClientProfile `mapstructure:"client_profile"`
 }
 
 type Config struct {
@@ -85,4 +92,7 @@ func setDefaults() {
 	viper.SetDefault("database.path", "data/data.db")
 	viper.SetDefault("log.level", "info")
 	viper.SetDefault("extensions.audit_retention_days", DefaultExtensionAuditRetentionDays)
+	viper.SetDefault("extensions.client_profile.exact_auto_user_texts", []string{})
+	viper.SetDefault("extensions.client_profile.auto_user_wrapper_tags", []string{})
+	viper.SetDefault("extensions.client_profile.trusted_source_keys", []string{})
 }

@@ -48,6 +48,7 @@ type HeaderPatchOp struct {
 type Decision struct {
 	Action         DecisionAction     `json:"action"`
 	Reason         string             `json:"reason,omitempty"`
+	Scope          string             `json:"scope,omitempty"`
 	Message        string             `json:"message,omitempty"`
 	StatusCode     int                `json:"statusCode,omitempty"`
 	Patch          []JSONPatchOp      `json:"patch,omitempty"`
@@ -80,6 +81,15 @@ func ValidateDecision(hook Hook, d *Decision, granted PermissionSet) error {
 		d.Reason = reason
 	} else if d.Reason != "" {
 		d.Reason = sanitizeReasonCode(d.Reason)
+	}
+	d.Scope = strings.TrimSpace(d.Scope)
+	if d.Scope != "" {
+		if d.Scope != "key" && d.Scope != "channel" {
+			return fmt.Errorf("invalid decision scope %q", d.Scope)
+		}
+		if d.Action != ActionSkipCandidate && d.Action != ActionDeferCandidate {
+			return fmt.Errorf("scope %q is only allowed for skip_candidate or defer_candidate", d.Scope)
+		}
 	}
 
 	switch d.Action {

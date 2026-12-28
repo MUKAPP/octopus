@@ -1,9 +1,11 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/dlclark/regexp2"
 )
@@ -22,6 +24,7 @@ const (
 	SettingKeyCircuitBreakerThreshold   SettingKey = "circuit_breaker_threshold"    // 熔断触发阈值（连续失败次数）
 	SettingKeyCircuitBreakerCooldown    SettingKey = "circuit_breaker_cooldown"     // 熔断基础冷却时间（秒）
 	SettingKeyCircuitBreakerMaxCooldown SettingKey = "circuit_breaker_max_cooldown" // 熔断最大冷却时间（秒），指数退避上限
+	SettingKeyExtensionClientProfile    SettingKey = "extension_client_profile"     // 扩展会话分析客户端配置（JSON）
 )
 
 type Setting struct {
@@ -42,6 +45,7 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyCircuitBreakerCooldown, Value: "60"},     // 默认基础冷却60秒
 		{Key: SettingKeyCircuitBreakerMaxCooldown, Value: "600"}, // 默认最大冷却600秒（10分钟）
 		{Key: SettingKeyModelFilter, Value: ""},                  // 全局模型过滤正则, 默认留空不过滤(仅手动获取模型时生效)
+		{Key: SettingKeyExtensionClientProfile, Value: ""},       // 扩展会话分析客户端配置 JSON，留空使用内置默认值
 	}
 }
 
@@ -90,6 +94,23 @@ func (s *Setting) Validate() error {
 		}
 		if parsedURL.Host == "" {
 			return fmt.Errorf("proxy URL must have a host")
+		}
+		return nil
+	case SettingKeyExtensionClientProfile:
+		trimmed := strings.TrimSpace(s.Value)
+		if trimmed == "" {
+			return nil
+		}
+		if !strings.HasPrefix(trimmed, "{") {
+			return fmt.Errorf("extension client profile must be a JSON object")
+		}
+		var profile struct {
+			ExactAutoUserTexts  []string `json:"exactAutoUserTexts"`
+			AutoUserWrapperTags []string `json:"autoUserWrapperTags"`
+			TrustedSourceKeys   []string `json:"trustedSourceKeys"`
+		}
+		if err := json.Unmarshal([]byte(trimmed), &profile); err != nil {
+			return fmt.Errorf("extension client profile must be valid JSON: %w", err)
 		}
 		return nil
 	}

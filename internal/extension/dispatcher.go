@@ -7,30 +7,127 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bestruirui/octopus/internal/extension/conversation"
 	"github.com/bestruirui/octopus/internal/model"
 )
 
+const maxPatchTrackerEntries = 10000
+
+type patchTrackerKey struct {
+	RequestID   string
+	AttemptID   int
+	Hook        Hook
+	ExtensionID string
+	BindingID   int64
+}
+
+// HookPatchTracker 追踪 (request_id, attempt_id, hook, extension_id, binding_id, patch_version)，防止重复提交同版本补丁。
+type HookPatchTracker struct {
+	mu      sync.Mutex
+	entries map[patchTrackerKey]map[int64]struct{}
+}
+
+// NewHookPatchTracker 构造补丁防重放追踪器。
+func NewHookPatchTracker() *HookPatchTracker {
+	return &HookPatchTracker{
+		entries: make(map[patchTrackerKey]map[int64]struct{}),
+	}
+}
+
+// CheckAndRecord 检查并记录一次补丁应用；若同版本已提交或版本倒退则返回 false。
+func (t *HookPatchTracker) CheckAndRecord(requestID string, attemptID int, hook Hook, extensionID string, bindingID int64, patchVersion int64) bool {
+	if t == nil {
+		return true
+	}
+	key := patchTrackerKey{
+		RequestID:   requestID,
+		AttemptID:   attemptID,
+		Hook:        hook,
+		ExtensionID: extensionID,
+		BindingID:   bindingID,
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.entries) >= maxPatchTrackerEntries {
+		removed := 0
+		for k := range t.entries {
+			delete(t.entries, k)
+			removed++
+			if removed >= maxPatchTrackerEntries/10 {
+				break
+			}
+		}
+	}
+	versions := t.entries[key]
+	if versions == nil {
+		versions = make(map[int64]struct{})
+		t.entries[key] = versions
+	}
+	if _, dup := versions[patchVersion]; dup {
+		return false
+	}
+	for prev := range versions {
+		if patchVersion <= prev {
+			return false
+		}
+	}
+	versions[patchVersion] = struct{}{}
+	return true
+}
+
+// ClearRequest 清理指定请求关联的防重放条目。
+func (t *HookPatchTracker) ClearRequest(requestID string) {
+	if t == nil || requestID == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k := range t.entries {
+		if k.RequestID == requestID {
+			delete(t.entries, k)
+		}
+	}
+}
+
+func (m *Manager) checkPatchReplay(in *HookContextInput, hook Hook, b *CompiledBinding) bool {
+	if in == nil || b == nil {
+		return true
+	}
+	tracker := in.PatchTracker
+	if tracker == nil && m != nil && (in.RequestID != "" || in.PatchVersion > 0) {
+		tracker = m.patchTracker
+	}
+	if tracker == nil {
+		return true
+	}
+	return tracker.CheckAndRecord(in.RequestID, in.AttemptID, hook, b.Record.ExtensionID, b.Record.ID, in.PatchVersion)
+}
+
 // Verdict 表示宿主对一个扩展阶段执行结果的统一裁决。
 type Verdict struct {
-	Action           DecisionAction
-	Reason           string
-	Message          string
-	StatusCode       int
-	BindingID        int64
-	ExtensionID      string
-	ExtensionVersion string
-	Mode             string
-	AlgorithmVersion string
-	Fields           map[string]any
-	Body             []byte
-	BodyModified     bool
-	HeadersModified  bool
-	CandidateOrder   []int
-	SkipChannelIDs   []int
-	QuotaBindings    []*CompiledBinding
+	Action                DecisionAction
+	Reason                string
+	SkipScope             string
+	Message               string
+	StatusCode            int
+	BindingID             int64
+	ExtensionID           string
+	ExtensionVersion      string
+	Mode                  string
+	AlgorithmVersion      string
+	Fields                map[string]any
+	Metrics               map[string]float64
+	Body                  []byte
+	BodyModified          bool
+	HeadersModified       bool
+	CandidateOrder        []int
+	SkipChannelIDs        []int
+	QuotaBindings         []*CompiledBinding
+	ObserveQuotaBindings  []*CompiledBinding
+	ReserveQuotaRequested bool
 }
 
 // AttemptDecision 把裁决摘要转换为可挂在日志试图记录上的脱敏结构体。
@@ -104,15 +201,15 @@ func (m *Manager) buildCallbacks(ae *ActiveExtension, in *HookContextInput) Host
 	}
 }
 
-func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration) {
-	m.recordAuditWithContext(context.WithoutCancel(ctx), reqID, b, route, hook, action, reason, errCode, algoVer, fields, duration, false)
+func (m *Manager) recordAudit(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration, originalModel string) {
+	m.recordAuditWithContext(context.WithoutCancel(ctx), reqID, b, route, hook, action, reason, errCode, algoVer, fields, duration, originalModel, false)
 }
 
-func (m *Manager) recordAuditContext(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration) {
-	m.recordAuditWithContext(ctx, reqID, b, route, hook, action, reason, errCode, algoVer, fields, duration, true)
+func (m *Manager) recordAuditContext(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration, originalModel string) {
+	m.recordAuditWithContext(ctx, reqID, b, route, hook, action, reason, errCode, algoVer, fields, duration, originalModel, true)
 }
 
-func (m *Manager) recordAuditWithContext(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration, stream bool) {
+func (m *Manager) recordAuditWithContext(ctx context.Context, reqID int64, b *CompiledBinding, route *RouteInfo, hook Hook, action DecisionAction, reason, errCode, algoVer string, fields map[string]any, duration time.Duration, originalModel string, stream bool) {
 	if m == nil || m.audit == nil {
 		return
 	}
@@ -159,6 +256,7 @@ func (m *Manager) recordAuditWithContext(ctx context.Context, reqID int64, b *Co
 		Mode:               mode,
 		Decision:           string(action),
 		Reason:             reason,
+		OriginalModel:      originalModel,
 		AlgorithmVersion:   algoVer,
 		FieldsJSON:         EncodeAuditFields(fields),
 		DurationMS:         duration.Milliseconds(),
@@ -169,7 +267,10 @@ func (m *Manager) recordAuditWithContext(ctx context.Context, reqID int64, b *Co
 
 // RecordQuotaDecision 记录宿主账本裁决，与脚本的 beforeDispatch 决策使用同一候选关联。
 func (m *Manager) RecordQuotaDecision(ctx context.Context, in *HookContextInput, b *CompiledBinding, action DecisionAction, reason string) {
-	m.recordAudit(ctx, parseRequestID(in.RequestID), b, in.Route, HookBeforeDispatch, action, reason, "", in.OutboundConv.AlgorithmVersion(), nil, 0)
+	if in == nil {
+		in = &HookContextInput{}
+	}
+	m.recordAudit(ctx, parseRequestID(in.RequestID), b, in.Route, HookBeforeDispatch, action, reason, "", in.OutboundConv.AlgorithmVersion(), nil, 0, in.OriginalModel)
 }
 
 func reqIDStringOrEmpty(id int64) string {
@@ -209,7 +310,20 @@ func effectiveFailureAction(b *CompiledBinding, hook Hook) (DecisionAction, bool
 	return ActionSkipCandidate, true
 }
 
-func mergeVerdictPriority(current *Verdict, nextAction DecisionAction, reason, msg string, status int, b *CompiledBinding, algoVer string, fields map[string]any) {
+func mergeVerdictMetrics(current *Verdict, metrics map[string]float64) {
+	if current == nil || len(metrics) == 0 {
+		return
+	}
+	if current.Metrics == nil {
+		current.Metrics = make(map[string]float64, len(metrics))
+	}
+	for k, v := range metrics {
+		current.Metrics[k] = v
+	}
+}
+
+func mergeVerdictPriority(current *Verdict, nextAction DecisionAction, reason, msg string, status int, b *CompiledBinding, algoVer string, fields map[string]any, scope string, metrics map[string]float64) {
+	mergeVerdictMetrics(current, metrics)
 	if nextAction == ActionPass {
 		return
 	}
@@ -221,6 +335,11 @@ func mergeVerdictPriority(current *Verdict, nextAction DecisionAction, reason, m
 	}
 	current.Action = nextAction
 	current.Reason = reason
+	if nextAction == ActionSkipCandidate || nextAction == ActionDeferCandidate {
+		current.SkipScope = scope
+	} else {
+		current.SkipScope = ""
+	}
 	current.Message = msg
 	current.StatusCode = status
 	current.BindingID = b.Record.ID
@@ -233,7 +352,7 @@ func mergeVerdictPriority(current *Verdict, nextAction DecisionAction, reason, m
 	current.Fields = fields
 }
 
-func (m *Manager) checkRequiredAvailability(ctx context.Context, b *CompiledBinding, route *RouteInfo, hook Hook, reqID int64, verdict *Verdict, algoVer string) bool {
+func (m *Manager) checkRequiredAvailability(ctx context.Context, b *CompiledBinding, route *RouteInfo, hook Hook, reqID int64, verdict *Verdict, algoVer, originalModel string) bool {
 	if !b.Record.Required {
 		return true
 	}
@@ -248,9 +367,12 @@ func (m *Manager) checkRequiredAvailability(ctx context.Context, b *CompiledBind
 	if b.Record.OnMismatch == "reject_request" {
 		action = ActionRejectRequest
 	}
-	m.recordAudit(ctx, reqID, b, route, hook, action, reason, reason, algoVer, nil, 0)
+	m.recordAudit(ctx, reqID, b, route, hook, action, reason, reason, algoVer, nil, 0, originalModel)
+	if m.metrics != nil {
+		m.metrics.RecordHookExecution(b.Record.ExtensionID, hook, 0, action, reason, nil, nil)
+	}
 	if b.Record.Mode != "observe" {
-		mergeVerdictPriority(verdict, action, reason, "required extension unavailable", http.StatusServiceUnavailable, b, algoVer, nil)
+		mergeVerdictPriority(verdict, action, reason, "required extension unavailable", http.StatusServiceUnavailable, b, algoVer, nil, "", nil)
 	}
 	return false
 }
@@ -296,22 +418,30 @@ func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook,
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, hook, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, hook)
-			m.recordAudit(ctx, reqID, b, in.Route, hook, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, hook, dur, failAct, "hook_error", err, nil)
+			}
 			if block {
 				if failAct == ActionRejectRequest || failAct == ActionStop {
-					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, algoVer, nil)
+					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, algoVer, nil, "", nil)
 				} else {
-					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, algoVer, nil)
+					mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension hook failed", http.StatusBadGateway, b, algoVer, nil, "", nil)
 				}
 			}
 			continue
 		}
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, hook, dur, decAction(dec), decReason(dec), nil, decMetrics(dec))
+		}
 		if dec == nil || dec.Action == ActionPass {
-			m.recordAudit(ctx, reqID, b, in.Route, hook, ActionPass, decReason(dec), "", algoVer, decAudit(dec), dur)
+			mergeVerdictMetrics(verdict, decMetrics(dec))
+			m.recordAudit(ctx, reqID, b, in.Route, hook, ActionPass, decReason(dec), "", algoVer, decAudit(dec), dur, in.OriginalModel)
 			continue
 		}
 		if b.Record.Mode == "observe" {
-			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictMetrics(verdict, decMetrics(dec))
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
 			continue
 		}
 		switch dec.Action {
@@ -320,19 +450,24 @@ func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook,
 			if status == 0 {
 				status = http.StatusForbidden
 			}
-			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit, "", dec.Metrics)
 			return verdict, nil
 		case ActionRewriteRequest:
+			if !m.checkPatchReplay(&inCopy, hook, b) {
+				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_replay_blocked", "patch_replay_blocked", algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_replay_blocked", "extension patch replay blocked", http.StatusConflict, b, algoVer, dec.Audit, "", dec.Metrics)
+				return verdict, nil
+			}
 			if hasPathConflict(mutatedPaths, dec.Patch) {
-				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_conflict", "extension patch conflict", http.StatusInternalServerError, b, algoVer, dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_conflict", "extension patch conflict", http.StatusInternalServerError, b, algoVer, dec.Audit, "", dec.Metrics)
 				return verdict, nil
 			}
 			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, patchOpts)
 			if err != nil {
-				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_error", "extension patch failed", http.StatusBadRequest, b, algoVer, dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, hook, ActionRejectRequest, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "patch_error", "extension patch failed", http.StatusBadRequest, b, algoVer, dec.Audit, "", dec.Metrics)
 				return verdict, nil
 			}
 			currentBody = nextBody
@@ -340,7 +475,8 @@ func (m *Manager) RunInboundHook(ctx context.Context, snap *Snapshot, hook Hook,
 			mutatedPaths = append(mutatedPaths, paths...)
 			verdict.Body = currentBody
 			verdict.BodyModified = true
-			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictMetrics(verdict, dec.Metrics)
+			m.recordAudit(ctx, reqID, b, in.Route, hook, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
 		}
 	}
 	return verdict, nil
@@ -365,14 +501,21 @@ func (m *Manager) RunOnSessionResolved(ctx context.Context, snap *Snapshot, grou
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnSessionResolved, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookOnSessionResolved)
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnSessionResolved, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnSessionResolved, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnSessionResolved, dur, failAct, "hook_error", err, nil)
+			}
 			if block {
-				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension session hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension session hook failed", http.StatusServiceUnavailable, b, algoVer, nil, "", nil)
 				return verdict
 			}
 			continue
 		}
-		m.recordAudit(ctx, reqID, b, in.Route, HookOnSessionResolved, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+		m.recordAudit(ctx, reqID, b, in.Route, HookOnSessionResolved, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnSessionResolved, dur, dec.Action, dec.Reason, nil, dec.Metrics)
+		}
+		mergeVerdictMetrics(verdict, dec.Metrics)
 		if b.Record.Mode == "observe" || dec.Action == ActionPass {
 			continue
 		}
@@ -380,7 +523,7 @@ func (m *Manager) RunOnSessionResolved(ctx context.Context, snap *Snapshot, grou
 		if status == 0 {
 			status = http.StatusForbidden
 		}
-		mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit)
+		mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit, dec.Scope, dec.Metrics)
 		return verdict
 	}
 	return verdict
@@ -409,14 +552,21 @@ func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID in
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeRoute, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookBeforeRoute)
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookBeforeRoute, dur, failAct, "hook_error", err, nil)
+			}
 			if block {
-				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension route hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
+				mergeVerdictPriority(verdict, ActionRejectRequest, "hook_error", "extension route hook failed", http.StatusServiceUnavailable, b, algoVer, nil, "", nil)
 				return verdict, nil
 			}
 			continue
 		}
-		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeRoute, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookBeforeRoute, dur, dec.Action, dec.Reason, nil, dec.Metrics)
+		}
+		mergeVerdictMetrics(verdict, dec.Metrics)
 		if b.Record.Mode == "observe" || dec.Action == ActionPass {
 			continue
 		}
@@ -426,7 +576,7 @@ func (m *Manager) RunBeforeRoute(ctx context.Context, snap *Snapshot, groupID in
 			if status == 0 {
 				status = http.StatusServiceUnavailable
 			}
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, status, b, algoVer, dec.Audit, dec.Scope, dec.Metrics)
 			return verdict, nil
 		case ActionSkipCandidate:
 			for _, id := range dec.SkipChannelIDs {
@@ -460,7 +610,7 @@ func (m *Manager) RunBeforeCandidate(ctx context.Context, snap *Snapshot, scope 
 	bindings := snap.MatchBindings(scope)
 	algoVer := in.inboundConversation().AlgorithmVersion()
 	for _, b := range bindings {
-		if !m.checkRequiredAvailability(ctx, b, in.Route, HookBeforeCandidate, reqID, verdict, algoVer) {
+		if !m.checkRequiredAvailability(ctx, b, in.Route, HookBeforeCandidate, reqID, verdict, algoVer, in.OriginalModel) {
 			continue
 		}
 		ae := b.Extension
@@ -472,17 +622,24 @@ func (m *Manager) RunBeforeCandidate(ctx context.Context, snap *Snapshot, scope 
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeCandidate, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookBeforeCandidate)
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookBeforeCandidate, dur, failAct, "hook_error", err, nil)
+			}
 			if block {
-				mergeVerdictPriority(verdict, failAct, "hook_error", "extension candidate hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension candidate hook failed", http.StatusServiceUnavailable, b, algoVer, nil, "", nil)
 			}
 			continue
 		}
-		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeCandidate, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookBeforeCandidate, dur, dec.Action, dec.Reason, nil, dec.Metrics)
+		}
+		mergeVerdictMetrics(verdict, dec.Metrics)
 		if b.Record.Mode == "observe" || dec.Action == ActionPass {
 			continue
 		}
-		mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit)
+		mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit, dec.Scope, dec.Metrics)
 	}
 	return verdict
 }
@@ -511,31 +668,43 @@ func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeOutboundTransform, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookBeforeOutboundTransform)
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookBeforeOutboundTransform, dur, failAct, "hook_error", err, nil)
+			}
 			if block {
-				mergeVerdictPriority(verdict, failAct, "hook_error", "extension transform hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension transform hook failed", http.StatusServiceUnavailable, b, algoVer, nil, "", nil)
 			}
 			continue
 		}
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookBeforeOutboundTransform, dur, dec.Action, dec.Reason, nil, dec.Metrics)
+		}
 		if dec.Action == ActionPass || b.Record.Mode == "observe" {
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictMetrics(verdict, dec.Metrics)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
 			continue
 		}
 		if dec.Action == ActionRejectRequest || dec.Action == ActionStop {
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit, "", dec.Metrics)
 			return verdict
 		}
 		if dec.Action == ActionRewriteRequest {
+			if !m.checkPatchReplay(&inCopy, HookBeforeOutboundTransform, b) {
+				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_replay_blocked", "patch_replay_blocked", algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_replay_blocked", "extension patch replay blocked", 0, b, algoVer, dec.Audit, "", dec.Metrics)
+				return verdict
+			}
 			if hasPathConflict(mutatedPaths, dec.Patch) {
-				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "extension patch conflict", 0, b, algoVer, dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "extension patch conflict", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 				return verdict
 			}
 			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, PatchOptions{RejectRootOp: true})
 			if err != nil {
-				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "extension patch failed", 0, b, algoVer, dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "extension patch failed", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 				return verdict
 			}
 			currentBody = nextBody
@@ -543,7 +712,8 @@ func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot
 			mutatedPaths = append(mutatedPaths, paths...)
 			verdict.Body = currentBody
 			verdict.BodyModified = true
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictMetrics(verdict, dec.Metrics)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
 		}
 	}
 	return verdict
@@ -580,37 +750,49 @@ func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scop
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnOutboundRequest, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookOnOutboundRequest)
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnOutboundRequest, dur, failAct, "hook_error", err, nil)
+			}
 			if block {
-				mergeVerdictPriority(verdict, failAct, "hook_error", "extension outbound hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension outbound hook failed", http.StatusServiceUnavailable, b, algoVer, nil, "", nil)
 			}
 			continue
 		}
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnOutboundRequest, dur, dec.Action, dec.Reason, nil, dec.Metrics)
+		}
 		if dec.Action == ActionPass || b.Record.Mode == "observe" {
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictMetrics(verdict, dec.Metrics)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
 			continue
 		}
 		switch dec.Action {
 		case ActionSkipCandidate, ActionRejectRequest, ActionStop:
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, algoVer, dec.Audit, dec.Scope, dec.Metrics)
 			return verdict
 		case ActionRewriteRequest:
+			if !m.checkPatchReplay(&inCopy, HookOnOutboundRequest, b) {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_replay_blocked", "patch_replay_blocked", algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_replay_blocked", "outbound patch replay blocked", 0, b, algoVer, dec.Audit, "", dec.Metrics)
+				return verdict
+			}
 			if len(dec.Patch) > 0 {
 				if !isJSON {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "non_json_body", "non_json_body", algoVer, dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "non_json_body", "cannot patch non-json outbound body", 0, b, algoVer, dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "non_json_body", "non_json_body", algoVer, dec.Audit, dur, in.OriginalModel)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "non_json_body", "cannot patch non-json outbound body", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 					return verdict
 				}
 				if hasPathConflict(mutatedPaths, dec.Patch) {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "outbound patch conflict", 0, b, algoVer, dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_conflict", "patch_conflict", algoVer, dec.Audit, dur, in.OriginalModel)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "outbound patch conflict", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 					return verdict
 				}
 				nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, opts)
 				if err != nil {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "outbound patch failed", 0, b, algoVer, dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur, in.OriginalModel)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "outbound patch failed", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 					return verdict
 				}
 				currentBody = nextBody
@@ -621,35 +803,42 @@ func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scop
 			}
 			if len(dec.HeadersPatch) > 0 {
 				if hasHeaderConflict(mutatedHeaders, dec.HeadersPatch) {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", algoVer, dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, algoVer, dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", algoVer, dec.Audit, dur, in.OriginalModel)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 					return verdict
 				}
 				hPaths, err := ApplyHeaderPatch(headers, dec.HeadersPatch)
 				if err != nil {
-					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
-					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, algoVer, dec.Audit)
+					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur, in.OriginalModel)
+					mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 					return verdict
 				}
 				mutatedHeaders = append(mutatedHeaders, hPaths...)
 				verdict.HeadersModified = true
 			}
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictMetrics(verdict, dec.Metrics)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
 		case ActionRewriteHeaders:
+			if !m.checkPatchReplay(&inCopy, HookOnOutboundRequest, b) {
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_replay_blocked", "patch_replay_blocked", algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_replay_blocked", "outbound header patch replay blocked", 0, b, algoVer, dec.Audit, "", dec.Metrics)
+				return verdict
+			}
 			if hasHeaderConflict(mutatedHeaders, dec.HeadersPatch) {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", algoVer, dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, algoVer, dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_conflict", "header_patch_conflict", algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_conflict", "outbound header patch conflict", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 				return verdict
 			}
 			hPaths, err := ApplyHeaderPatch(headers, dec.HeadersPatch)
 			if err != nil {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur)
-				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, algoVer, dec.Audit)
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "header_patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, ActionSkipCandidate, "header_patch_error", "outbound header patch failed", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 				return verdict
 			}
 			mutatedHeaders = append(mutatedHeaders, hPaths...)
 			verdict.HeadersModified = true
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
+			mergeVerdictMetrics(verdict, dec.Metrics)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
 		}
 	}
 	return verdict
@@ -665,11 +854,17 @@ func (m *Manager) RunBeforeDispatch(ctx context.Context, snap *Snapshot, scope B
 	bindings := snap.MatchBindings(scope)
 	algoVer := in.OutboundConv.AlgorithmVersion()
 
+	m.evaluateRoutingPoliciesIntoVerdict(ctx, snap, scope, in, verdict)
+
 	for _, b := range bindings {
-		if b.Quota != nil && b.Record.Mode == "enforce" {
-			verdict.QuotaBindings = append(verdict.QuotaBindings, b)
+		if b.Quota != nil {
+			if b.Record.Mode == "observe" {
+				verdict.ObserveQuotaBindings = append(verdict.ObserveQuotaBindings, b)
+			} else if !slices.Contains(verdict.QuotaBindings, b) {
+				verdict.QuotaBindings = append(verdict.QuotaBindings, b)
+			}
 		}
-		if !m.checkRequiredAvailability(ctx, b, in.Route, HookBeforeDispatch, reqID, verdict, algoVer) {
+		if !m.checkRequiredAvailability(ctx, b, in.Route, HookBeforeDispatch, reqID, verdict, algoVer, in.OriginalModel) {
 			continue
 		}
 		ae := b.Extension
@@ -681,14 +876,37 @@ func (m *Manager) RunBeforeDispatch(ctx context.Context, snap *Snapshot, scope B
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookBeforeDispatch, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
 			failAct, block := effectiveFailureAction(b, HookBeforeDispatch)
-			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeDispatch, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookBeforeDispatch, failAct, "hook_error", sanitizeReasonCode(err.Error()), algoVer, nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookBeforeDispatch, dur, failAct, "hook_error", err, nil)
+			}
 			if block {
-				mergeVerdictPriority(verdict, failAct, "hook_error", "extension dispatch hook failed", http.StatusServiceUnavailable, b, algoVer, nil)
+				mergeVerdictPriority(verdict, failAct, "hook_error", "extension dispatch hook failed", http.StatusServiceUnavailable, b, algoVer, nil, "", nil)
 			}
 			continue
 		}
-		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeDispatch, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur)
-		if b.Record.Mode == "observe" || dec.Action == ActionPass || dec.Action == ActionReserveQuota {
+		m.recordAudit(ctx, reqID, b, in.Route, HookBeforeDispatch, dec.Action, dec.Reason, "", algoVer, dec.Audit, dur, in.OriginalModel)
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookBeforeDispatch, dur, dec.Action, dec.Reason, nil, dec.Metrics)
+		}
+		mergeVerdictMetrics(verdict, dec.Metrics)
+		if b.Record.Mode == "observe" || dec.Action == ActionPass {
+			continue
+		}
+		if dec.Action == ActionReserveQuota {
+			verdict.ReserveQuotaRequested = true
+			if b.Quota == nil {
+				failAct := ActionSkipCandidate
+				status := 0
+				if b.Record.OnMismatch == "reject_request" && ae.GrantedPermissions.Has(PermRouteReject) {
+					failAct = ActionRejectRequest
+					status = http.StatusTooManyRequests
+				}
+				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeDispatch, failAct, "quota_config_missing", "quota_config_missing", algoVer, dec.Audit, dur, in.OriginalModel)
+				mergeVerdictPriority(verdict, failAct, "quota_config_missing", "quota configuration is missing for reserve_quota decision", status, b, algoVer, dec.Audit, "", dec.Metrics)
+			} else if !slices.Contains(verdict.QuotaBindings, b) {
+				verdict.QuotaBindings = append(verdict.QuotaBindings, b)
+			}
 			continue
 		}
 		// 绑定配置显式要求 on_mismatch == reject_request 且插件获授 route.reject 权限时，升级为请求级拒绝。
@@ -700,7 +918,7 @@ func (m *Manager) RunBeforeDispatch(ctx context.Context, snap *Snapshot, scope B
 				statusCode = http.StatusTooManyRequests
 			}
 		}
-		mergeVerdictPriority(verdict, effectiveAct, dec.Reason, dec.Message, statusCode, b, algoVer, dec.Audit)
+		mergeVerdictPriority(verdict, effectiveAct, dec.Reason, dec.Message, statusCode, b, algoVer, dec.Audit, dec.Scope, dec.Metrics)
 	}
 	return verdict
 }
@@ -728,10 +946,16 @@ func (m *Manager) RunNotificationHook(ctx context.Context, snap *Snapshot, hook 
 		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(notifyCtx, ae.Compiled, hook, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
-			m.recordAudit(notifyCtx, reqID, b, in.Route, hook, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAudit(notifyCtx, reqID, b, in.Route, hook, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, hook, dur, ActionPass, "hook_error", err, nil)
+			}
 			continue
 		}
-		m.recordAudit(notifyCtx, reqID, b, in.Route, hook, ActionPass, decReason(dec), "", "", decAudit(dec), dur)
+		m.recordAudit(notifyCtx, reqID, b, in.Route, hook, ActionPass, decReason(dec), "", "", decAudit(dec), dur, in.OriginalModel)
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, hook, dur, ActionPass, decReason(dec), nil, decMetrics(dec))
+		}
 	}
 }
 
@@ -765,32 +989,39 @@ func (m *Manager) RunOnOutboundResponse(ctx context.Context, snap *Snapshot, sco
 		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnOutboundResponse, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnOutboundResponse, dur, ActionPass, "hook_error", err, nil)
+			}
 			continue
 		}
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnOutboundResponse, dur, decAction(dec), decReason(dec), nil, decMetrics(dec))
+		}
+		mergeVerdictMetrics(verdict, decMetrics(dec))
 		if dec == nil || dec.Action == ActionPass || b.Record.Mode == "observe" {
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, decAction(dec), decReason(dec), "", "", decAudit(dec), dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, decAction(dec), decReason(dec), "", "", decAudit(dec), dur, in.OriginalModel)
 			continue
 		}
 		if dec.Action == ActionRewriteResp {
 			if !isJSON {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "non_json_response", "non_json_response", "", dec.Audit, dur)
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "non_json_response", "non_json_response", "", dec.Audit, dur, in.OriginalModel)
 				continue
 			}
 			if hasPathConflict(mutatedPaths, dec.Patch) {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur, in.OriginalModel)
 				continue
 			}
 			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, opts)
 			if err != nil {
-				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur, in.OriginalModel)
 				continue
 			}
 			currentBody = nextBody
 			mutatedPaths = append(mutatedPaths, paths...)
 			verdict.Body = currentBody
 			verdict.BodyModified = true
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, dec.Action, dec.Reason, "", "", dec.Audit, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, dec.Action, dec.Reason, "", "", dec.Audit, dur, in.OriginalModel)
 		}
 	}
 	return verdict
@@ -841,27 +1072,34 @@ func (m *Manager) runStreamEvent(ctx context.Context, bindings []*CompiledBindin
 		projected := ProjectContext(&inCopy, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnStreamEvent, projected, ae.GrantedPermissions, m.buildCallbacks(ae, &inCopy))
 		if err != nil {
-			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnStreamEvent, dur, ActionPass, "hook_error", err, nil)
+			}
 			continue
 		}
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnStreamEvent, dur, decAction(dec), decReason(dec), nil, decMetrics(dec))
+		}
+		mergeVerdictMetrics(verdict, decMetrics(dec))
 		if dec == nil || dec.Action == ActionPass || b.Record.Mode == "observe" {
-			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, decAction(dec), decReason(dec), "", "", decAudit(dec), dur)
+			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, decAction(dec), decReason(dec), "", "", decAudit(dec), dur, in.OriginalModel)
 			continue
 		}
 		if dec.Action == ActionRewriteEvent {
 			if isTerminal {
-				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "terminal_event_protected", "terminal_event_protected", "", dec.Audit, dur)
+				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "terminal_event_protected", "terminal_event_protected", "", dec.Audit, dur, in.OriginalModel)
 				continue
 			}
 			if len(currentData) == 0 || currentData[0] != '{' {
 				trimmed := strings.TrimSpace(string(currentData))
 				if !strings.HasPrefix(trimmed, "{") {
-					m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "non_json_event", "non_json_event", "", dec.Audit, dur)
+					m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "non_json_event", "non_json_event", "", dec.Audit, dur, in.OriginalModel)
 					continue
 				}
 			}
 			if hasPathConflict(mutatedPaths, dec.Patch) {
-				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur)
+				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur, in.OriginalModel)
 				continue
 			}
 			nextData, paths, err := ApplyJSONPatch(currentData, dec.Patch, opts)
@@ -869,7 +1107,7 @@ func (m *Manager) runStreamEvent(ctx context.Context, bindings []*CompiledBindin
 				err = validateStreamFacts(currentData, nextData)
 			}
 			if err != nil {
-				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur)
+				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur, in.OriginalModel)
 				continue
 			}
 			if ctx.Err() != nil {
@@ -879,7 +1117,7 @@ func (m *Manager) runStreamEvent(ctx context.Context, bindings []*CompiledBindin
 			mutatedPaths = append(mutatedPaths, paths...)
 			verdict.Body = currentData
 			verdict.BodyModified = true
-			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, dec.Action, dec.Reason, "", "", dec.Audit, dur)
+			m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, dec.Action, dec.Reason, "", "", dec.Audit, dur, in.OriginalModel)
 		}
 	}
 	return verdict
@@ -902,10 +1140,17 @@ func (m *Manager) RunOnError(ctx context.Context, snap *Snapshot, scope BindingS
 		projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 		dec, dur, err := ExecuteHook(ctx, ae.Compiled, HookOnError, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 		if err != nil {
-			m.recordAudit(ctx, reqID, b, in.Route, HookOnError, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+			m.recordAudit(ctx, reqID, b, in.Route, HookOnError, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", nil, dur, in.OriginalModel)
+			if m.metrics != nil {
+				m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnError, dur, ActionPass, "hook_error", err, nil)
+			}
 			continue
 		}
-		m.recordAudit(ctx, reqID, b, in.Route, HookOnError, decAction(dec), decReason(dec), "", "", decAudit(dec), dur)
+		m.recordAudit(ctx, reqID, b, in.Route, HookOnError, decAction(dec), decReason(dec), "", "", decAudit(dec), dur, in.OriginalModel)
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(b.Record.ExtensionID, HookOnError, dur, decAction(dec), decReason(dec), nil, decMetrics(dec))
+		}
+		mergeVerdictMetrics(verdict, decMetrics(dec))
 		if dec == nil || b.Record.Mode == "observe" || dec.Action == ActionPass {
 			continue
 		}
@@ -913,7 +1158,7 @@ func (m *Manager) RunOnError(ctx context.Context, snap *Snapshot, scope BindingS
 			if in.ErrorInfo != nil && in.ErrorInfo.ResponseCommitted {
 				continue
 			}
-			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, "", dec.Audit)
+			mergeVerdictPriority(verdict, dec.Action, dec.Reason, dec.Message, dec.StatusCode, b, "", dec.Audit, "", dec.Metrics)
 			return verdict
 		}
 		if dec.Action == ActionRetry {
@@ -958,14 +1203,16 @@ func (m *Manager) InvokeAction(ctx context.Context, extID, actionName string, pa
 	input := map[string]any{
 		"action":  actionName,
 		"payload": DeepCopyMap(payload),
-		"config":  DeepCopyMap(cfg),
+	}
+	if ae.GrantedPermissions.Has(PermConfigRead) {
+		input["config"] = DeepCopyMap(cfg)
 	}
 	res, dur, err := ExecuteNamedFunction(ctx, ae.Compiled, "actions", fnName, input, ae.GrantedPermissions, m.buildCallbacks(ae, &HookContextInput{}))
 	if err != nil {
-		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("action:"+actionName), ActionPass, "action_error", sanitizeReasonCode(err.Error()), "", nil, dur)
+		m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("action:"+actionName), ActionPass, "action_error", sanitizeReasonCode(err.Error()), "", nil, dur, "")
 		return nil, err
 	}
-	m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("action:"+actionName), ActionPass, "action_ok", "", "", nil, dur)
+	m.recordAudit(ctx, 0, providerAuditBinding(ae), nil, Hook("action:"+actionName), ActionPass, "action_ok", "", "", nil, dur, "")
 	return res, nil
 }
 
@@ -1018,6 +1265,13 @@ func decAudit(d *Decision) map[string]any {
 		return nil
 	}
 	return d.Audit
+}
+
+func decMetrics(d *Decision) map[string]float64 {
+	if d == nil {
+		return nil
+	}
+	return d.Metrics
 }
 
 // DescribeDecision 构造人类可读的简短跳过说明。

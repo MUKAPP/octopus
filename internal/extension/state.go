@@ -64,6 +64,7 @@ type StateStore struct {
 	db            *gorm.DB
 	sqliteWriteMu sync.Mutex
 	nowFunc       func() time.Time
+	metrics       *MetricsCollector
 }
 
 // NewStateStore 构造绑定指定 DB 的状态存储。
@@ -74,14 +75,21 @@ func NewStateStore(db *gorm.DB) *StateStore {
 	}
 }
 
+func (s *StateStore) setMetrics(m *MetricsCollector) {
+	if s != nil {
+		s.metrics = m
+	}
+}
+
 func (s *StateStore) isSQLite() bool {
 	return s.db != nil && s.db.Dialector != nil && s.db.Dialector.Name() == "sqlite"
 }
 
-func (s *StateStore) withWriteLock(fn func() error) error {
+func (s *StateStore) withWriteLock(ctx context.Context, fn func() error) error {
 	if s.isSQLite() {
 		s.sqliteWriteMu.Lock()
 		defer s.sqliteWriteMu.Unlock()
+		return retrySQLiteBusy(ctx, true, fn)
 	}
 	return fn()
 }
@@ -127,7 +135,7 @@ func (s *StateStore) KVGet(ctx context.Context, extensionID, scope, key string) 
 func (s *StateStore) withKVWrite(ctx context.Context, extensionID string, write func(*gorm.DB) error) error {
 	db := s.db.WithContext(ctx)
 	if s.isSQLite() {
-		return s.withWriteLock(func() error { return db.Transaction(write) })
+		return s.withWriteLock(ctx, func() error { return db.Transaction(write) })
 	}
 
 	// 用已安装扩展的主键行串行化跨进程写入。读已提交保证等锁后能看见前一个事务的写入。
@@ -166,7 +174,7 @@ func (s *StateStore) KVDelete(ctx context.Context, extensionID, scope, key strin
 	if err := validateKVIdentifiers(extensionID, scope, key); err != nil {
 		return err
 	}
-	return s.withWriteLock(func() error {
+	return s.withWriteLock(ctx, func() error {
 		return s.db.WithContext(ctx).
 			Where("extension_id = ? AND scope = ? AND kv_key = ?", extensionID, scope, key).
 			Delete(&model.ExtensionKV{}).Error
@@ -193,6 +201,8 @@ func (s *StateStore) writeKV(ctx context.Context, extensionID, scope, key string
 	swapped := false
 	var currentVer int64
 	err = s.withKVWrite(ctx, extensionID, func(tx *gorm.DB) error {
+		swapped = false
+		currentVer = 0
 		now := s.nowFunc().Unix()
 		var expiresAt *int64
 		if ttlSeconds > 0 {
@@ -290,7 +300,9 @@ func (s *StateStore) ReserveQuota(ctx context.Context, in ReserveQuotaInput) (*Q
 
 	var lease *QuotaLease
 	allowed := false
-	err := s.withWriteLock(func() error {
+	err := s.withWriteLock(ctx, func() error {
+		lease = nil
+		allowed = false
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			// 先回收同一会话下已过期且尚未进入发送边界的 reserved 租约。
 			if _, err := reclaimExpiredForSessionTx(tx, in.ExtensionID, in.QuotaScopeID, in.SessionRef, now); err != nil {
@@ -375,7 +387,7 @@ func (s *StateStore) ChargeQuota(ctx context.Context, dispatchIDs ...string) (bo
 			return false, errors.New("empty dispatch id")
 		}
 	}
-	err := s.withWriteLock(func() error {
+	err := s.withWriteLock(ctx, func() error {
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			// 不同发送可能以不同顺序匹配同一组账本，按固定顺序更新计数行。
 			var rows []model.ExtensionQuotaReservation
@@ -422,6 +434,9 @@ func (s *StateStore) ChargeQuota(ctx context.Context, dispatchIDs ...string) (bo
 	if errors.Is(err, errQuotaLeaseUnavailable) {
 		return false, nil
 	}
+	if err == nil && s.metrics != nil {
+		s.metrics.RecordQuotaCharge(int64(len(dispatchIDs)))
+	}
 	return err == nil, err
 }
 
@@ -439,7 +454,9 @@ func (s *StateStore) SettleQuota(ctx context.Context, dispatchID string, status 
 		fromStatuses = append(fromStatuses, string(QuotaUnknown))
 	}
 	now := s.nowFunc().Unix()
-	return s.withWriteLock(func() error {
+	settled := false
+	err := s.withWriteLock(ctx, func() error {
+		settled = false
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var row model.ExtensionQuotaReservation
 			if err := tx.Where("dispatch_id = ?", dispatchID).First(&row).Error; err != nil {
@@ -457,20 +474,27 @@ func (s *StateStore) SettleQuota(ctx context.Context, dispatchID string, status 
 			if res.Error != nil {
 				return res.Error
 			}
-			if res.RowsAffected == 1 && status == QuotaCompleted {
-				if err := tx.Model(&model.ExtensionSessionState{}).
-					Where("extension_id = ? AND quota_scope_id = ? AND session_ref = ?",
-						row.ExtensionID, row.QuotaScopeID, row.SessionRef).
-					Updates(map[string]any{
-						"completed_calls": gorm.Expr("completed_calls + 1"),
-						"updated_at":      now,
-					}).Error; err != nil {
-					return err
+			if res.RowsAffected == 1 {
+				settled = true
+				if status == QuotaCompleted {
+					if err := tx.Model(&model.ExtensionSessionState{}).
+						Where("extension_id = ? AND quota_scope_id = ? AND session_ref = ?",
+							row.ExtensionID, row.QuotaScopeID, row.SessionRef).
+						Updates(map[string]any{
+							"completed_calls": gorm.Expr("completed_calls + 1"),
+							"updated_at":      now,
+						}).Error; err != nil {
+						return err
+					}
 				}
 			}
 			return nil
 		})
 	})
+	if err == nil && settled && s.metrics != nil {
+		s.metrics.RecordQuotaSettlement(status, false)
+	}
+	return err
 }
 
 // RollbackQuota 仅回收仍处于 reserved（确定未发送）的预留。
@@ -480,7 +504,8 @@ func (s *StateStore) RollbackQuota(ctx context.Context, dispatchID string) (bool
 	}
 	now := s.nowFunc().Unix()
 	rolledBack := false
-	err := s.withWriteLock(func() error {
+	err := s.withWriteLock(ctx, func() error {
+		rolledBack = false
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var row model.ExtensionQuotaReservation
 			if err := tx.Where("dispatch_id = ?", dispatchID).First(&row).Error; err != nil {
@@ -557,7 +582,8 @@ func reclaimExpiredForSessionTx(tx *gorm.DB, extensionID, quotaScopeID, sessionR
 func (s *StateStore) ReclaimExpiredLeases(ctx context.Context) (int64, error) {
 	now := s.nowFunc().Unix()
 	var total int64
-	err := s.withWriteLock(func() error {
+	err := s.withWriteLock(ctx, func() error {
+		total = 0
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var expired []model.ExtensionQuotaReservation
 			if err := tx.Where("status IN ? AND lease_expires_at < ?", []string{string(QuotaReserved), string(QuotaCharged)}, now).

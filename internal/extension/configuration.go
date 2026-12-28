@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bestruirui/octopus/internal/model"
@@ -18,10 +19,11 @@ const configurationSchemaVersion = 1
 // It deliberately excludes package code, granted permissions and the enabled
 // state of the extension itself. Importing it cannot authorize or execute code.
 type ConfigurationExport struct {
-	Version    int                       `json:"version"`
-	ExportedAt time.Time                 `json:"exported_at"`
-	Extensions []ExportedExtensionConfig `json:"extensions,omitempty"`
-	Bindings   []ExportedBindingConfig   `json:"bindings,omitempty"`
+	Version         int                       `json:"version"`
+	ExportedAt      time.Time                 `json:"exported_at"`
+	Extensions      []ExportedExtensionConfig `json:"extensions,omitempty"`
+	Bindings        []ExportedBindingConfig   `json:"bindings,omitempty"`
+	RoutingPolicies []ExportedRoutingItem     `json:"routing_policies,omitempty"`
 }
 
 type ExportedExtensionConfig struct {
@@ -52,6 +54,7 @@ type ConfigurationImportResult struct {
 	CreatedBindings   []int64  `json:"created_bindings,omitempty"`
 	UpdatedBindings   []int64  `json:"updated_bindings,omitempty"`
 	SkippedExtensions []string `json:"skipped_extensions,omitempty"`
+	AppliedPolicies   []string `json:"applied_policies,omitempty"`
 }
 
 // ExportConfiguration returns only configuration and binding records. It does
@@ -62,11 +65,15 @@ func (m *Manager) ExportConfiguration(ctx context.Context) (*ConfigurationExport
 	defer m.mu.Unlock()
 	var extensions []model.Extension
 	var bindings []model.ExtensionBinding
+	var policies []model.RoutingPolicy
 	if err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Order("id ASC").Find(&extensions).Error; err != nil {
 			return err
 		}
-		return tx.Order("id ASC").Find(&bindings).Error
+		if err := tx.Order("id ASC").Find(&bindings).Error; err != nil {
+			return err
+		}
+		return tx.Order("priority ASC, id ASC").Find(&policies).Error
 	}); err != nil {
 		return nil, fmt.Errorf("export extension configuration: %w", err)
 	}
@@ -96,6 +103,18 @@ func (m *Manager) ExportConfiguration(ctx context.Context) (*ConfigurationExport
 			MatchJSON: b.MatchJSON, Enabled: b.Enabled, Required: b.Required, Mode: b.Mode,
 			OnMismatch: b.OnMismatch, ConfigOverrideJSON: b.ConfigOverrideJSON,
 			QuotaJSON: b.QuotaJSON, Revision: b.Revision,
+		})
+	}
+	for _, p := range policies {
+		var spec RoutingPolicySpec
+		if err := json.Unmarshal([]byte(p.PolicyJSON), &spec); err != nil {
+			return nil, fmt.Errorf("routing policy %s has invalid policy_json: %w", p.ID, err)
+		}
+		enabled := p.Enabled
+		priority := p.Priority
+		out.RoutingPolicies = append(out.RoutingPolicies, ExportedRoutingItem{
+			ID: p.ID, Revision: p.Revision, Enabled: &enabled, Priority: &priority,
+			PolicyYAML: p.PolicyYAML, Policy: spec,
 		})
 	}
 	return out, nil
@@ -188,11 +207,18 @@ func (m *Manager) ImportConfiguration(ctx context.Context, in ConfigurationExpor
 			if err := validateBindingRecord(&candidate); err != nil {
 				return fmt.Errorf("binding %d: %w", item.ID, err)
 			}
+			match, err := parseBindingMatch(candidate)
+			if err != nil {
+				return fmt.Errorf("binding %d: %w", item.ID, err)
+			}
 			if existing, exists := existingBindings[item.ID]; exists {
 				if item.Revision <= 0 || existing.Revision != item.Revision || existing.ExtensionID != item.ExtensionID {
 					return ErrRevisionConflict
 				}
 				if err := validateBindingConfig(tx, &candidate, nil); err != nil {
+					return err
+				}
+				if err := populateBindingGenerations(tx, &candidate, match); err != nil {
 					return err
 				}
 				candidate.CreatedAt = existing.CreatedAt
@@ -213,10 +239,30 @@ func (m *Manager) ImportConfiguration(ctx context.Context, in ConfigurationExpor
 			if err := validateBindingConfig(tx, &candidate, nil); err != nil {
 				return err
 			}
+			if err := populateBindingGenerations(tx, &candidate, match); err != nil {
+				return err
+			}
 			if err := tx.Create(&candidate).Error; err != nil {
 				return err
 			}
 			result.CreatedBindings = append(result.CreatedBindings, candidate.ID)
+		}
+		for _, item := range in.RoutingPolicies {
+			inPolicy := RoutingPolicyUpsertInput{
+				ExpectedRevision: nil,
+				PolicyYAML:       item.PolicyYAML,
+				Enabled:          item.Enabled,
+				Priority:         item.Priority,
+			}
+			if strings.TrimSpace(inPolicy.PolicyYAML) == "" {
+				specCopy := item.Policy
+				inPolicy.Policy = &specCopy
+			}
+			rec, _, err := upsertRoutingPolicyTx(tx, inPolicy, true)
+			if err != nil {
+				return err
+			}
+			result.AppliedPolicies = append(result.AppliedPolicies, rec.ID)
 		}
 		// 同一导入内先更新实例和绑定，再验证最终合并结果及未被覆盖的绑定。
 		for _, id := range result.AppliedExtensions {

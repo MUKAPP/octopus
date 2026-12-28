@@ -194,8 +194,8 @@ func (m *Manager) runTaskTick(ctx context.Context, extID, taskName, fingerprint 
 	projected := ProjectContext(in, ae.GrantedPermissions, cfg)
 	dec, dur, err := ExecuteHook(runCtx, ae.Compiled, HookOnTaskTick, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 	if err != nil {
-		m.recordAudit(runCtx, 0, providerAuditBinding(ae), nil, HookOnTaskTick, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", map[string]any{"task": taskName}, dur)
+		m.recordAudit(runCtx, 0, providerAuditBinding(ae), nil, HookOnTaskTick, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", map[string]any{"task": taskName}, dur, "")
 		return
 	}
-	m.recordAudit(runCtx, 0, providerAuditBinding(ae), nil, HookOnTaskTick, ActionPass, decReason(dec), "", "", decAudit(dec), dur)
+	m.recordAudit(runCtx, 0, providerAuditBinding(ae), nil, HookOnTaskTick, ActionPass, decReason(dec), "", "", decAudit(dec), dur, "")
 }

@@ -28,11 +28,12 @@ const (
 	PermQuotaReserve             Permission = "quota.reserve"
 
 	// 后续阶段预留权限标识，先纳入合法权限集合以便清单校验和前端展示。
-	PermResponseRead  Permission = "response.read"
-	PermResponseWrite Permission = "response.write"
-	PermStreamRead    Permission = "stream.read"
-	PermStreamWrite   Permission = "stream.write"
-	PermTaskSchedule  Permission = "task.schedule"
+	PermResponseRead    Permission = "response.read"
+	PermResponseWrite   Permission = "response.write"
+	PermStreamRead      Permission = "stream.read"
+	PermStreamWrite     Permission = "stream.write"
+	PermTaskSchedule    Permission = "task.schedule"
+	PermEventsSubscribe Permission = "events.subscribe"
 )
 
 var allKnownPermissions = map[Permission]struct{}{
@@ -58,6 +59,7 @@ var allKnownPermissions = map[Permission]struct{}{
 	PermStreamRead:               {},
 	PermStreamWrite:              {},
 	PermTaskSchedule:             {},
+	PermEventsSubscribe:          {},
 }
 
 var dangerousPermissions = map[Permission]struct{}{

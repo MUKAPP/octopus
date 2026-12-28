@@ -82,6 +82,8 @@ func InitDB(dbType, dsn string, debug bool) error {
 		&model.ExtensionQuotaReservation{},
 		&model.ExtensionKV{},
 		&model.ExtensionAudit{},
+		&model.ExtensionResponseChain{},
+		&model.RoutingPolicy{},
 		&migrate.MigrationRecord{},
 	); err != nil {
 		return err

@@ -10,6 +10,8 @@ import (
 	"github.com/bestruirui/octopus/internal/extension/conversation"
 )
 
+const MaxProjectedContextBytes = 6 << 20
+
 // RouteInfo 描述当前候选路由与尝试的脱敏元信息（不含渠道 Key 明文）。
 type RouteInfo struct {
 	Audit          *AuditCorrelation `json:"-"`
@@ -61,6 +63,9 @@ type TaskTickInfo struct {
 // HookContextInput 承载宿主构造的完整阶段上下文，再由 ProjectContext 按权限严格裁剪。
 type HookContextInput struct {
 	RequestID              string
+	AttemptID              int
+	PatchVersion           int64
+	PatchTracker           *HookPatchTracker `json:"-"`
 	APIKeyID               int
 	ClientProtocol         string
 	RequestModel           string
@@ -160,7 +165,14 @@ func ProjectContext(in *HookContextInput, granted PermissionSet, cfg map[string]
 		"requestModel":   in.RequestModel,
 		"requestType":    in.RequestType,
 		"stream":         in.Stream,
-		"config":         DeepCopyMap(cfg),
+		"patchContext": map[string]any{
+			"requestId":    in.RequestID,
+			"attemptId":    in.AttemptID,
+			"patchVersion": in.PatchVersion,
+		},
+	}
+	if granted.Has(PermConfigRead) {
+		ctxMap["config"] = DeepCopyMap(cfg)
 	}
 	if in.OriginalModel != "" {
 		ctxMap["originalModel"] = in.OriginalModel
@@ -360,5 +372,69 @@ func ProjectContext(in *HookContextInput, granted PermissionSet, cfg map[string]
 			"durationMs": in.RequestDurationMS,
 		}
 	}
+	enforceProjectedContextSizeLimit(ctxMap, MaxProjectedContextBytes)
 	return ctxMap
+}
+
+func enforceProjectedContextSizeLimit(ctxMap map[string]any, maxBytes int) {
+	if maxBytes <= 0 || len(ctxMap) == 0 {
+		return
+	}
+	withinLimit := func() bool {
+		raw, err := json.Marshal(ctxMap)
+		return err == nil && len(raw) <= maxBytes
+	}
+	if withinLimit() {
+		return
+	}
+
+	type trimStep struct {
+		section   string
+		bodyKey   string
+		availKey  string
+		reasonKey string
+	}
+	steps := []trimStep{
+		{"inbound", "rawBody", "rawBodyAvailable", "rawBodyUnavailableReason"},
+		{"inbound", "normalizedRequest", "normalizedAvailable", "normalizedUnavailableReason"},
+		{"outbound", "body", "bodyAvailable", "bodyUnavailableReason"},
+		{"response", "body", "bodyAvailable", "bodyUnavailableReason"},
+		{"streamEvent", "data", "dataAvailable", "dataUnavailableReason"},
+	}
+	for _, step := range steps {
+		sec, ok := ctxMap[step.section].(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, hasBody := sec[step.bodyKey]; !hasBody {
+			continue
+		}
+		delete(sec, step.bodyKey)
+		sec[step.availKey] = false
+		sec[step.reasonKey] = "context_size_limit"
+		if withinLimit() {
+			return
+		}
+	}
+
+	// 极端情形下如超大 headers / candidates / config 仍超出预算，按确定性顺序兜底裁剪。
+	for _, secKey := range []string{"inbound", "outbound", "response"} {
+		if sec, ok := ctxMap[secKey].(map[string]any); ok {
+			if _, hasHdr := sec["headers"]; hasHdr {
+				delete(sec, "headers")
+				if withinLimit() {
+					return
+				}
+			}
+		}
+	}
+	if _, hasCands := ctxMap["candidates"]; hasCands {
+		delete(ctxMap, "candidates")
+		if withinLimit() {
+			return
+		}
+	}
+	if _, hasCfg := ctxMap["config"]; hasCfg {
+		delete(ctxMap, "config")
+	}
 }

@@ -38,12 +38,25 @@ func providerMatch(p ManifestProvider) (BindingMatch, error) {
 		return BindingMatch{}, nil
 	}
 	kind, id, ok := strings.Cut(p.Scope, ":")
-	if !ok || (p.Point != ProviderChannelValidate || kind != "channel") &&
-		(p.Point != ProviderModelPriceQuote || kind != "model") {
+	if !ok {
 		return BindingMatch{}, fmt.Errorf("unsupported scope %q for provider %q", p.Scope, p.Point)
 	}
-	if kind == "model" {
+	switch p.Point {
+	case ProviderChannelValidate, ProviderModelDiscover:
+		if kind != "channel" {
+			return BindingMatch{}, fmt.Errorf("unsupported scope %q for provider %q", p.Scope, p.Point)
+		}
+	case ProviderModelPriceQuote:
+		if kind != "model" {
+			return BindingMatch{}, fmt.Errorf("unsupported scope %q for provider %q", p.Scope, p.Point)
+		}
 		id = strings.ToLower(strings.TrimSpace(id))
+	case ProviderGroupRank:
+		if kind != "group" {
+			return BindingMatch{}, fmt.Errorf("unsupported scope %q for provider %q", p.Scope, p.Point)
+		}
+	default:
+		return BindingMatch{}, fmt.Errorf("unsupported scope %q for provider %q", p.Scope, p.Point)
 	}
 	return parseBindingMatch(model.ExtensionBinding{ScopeType: kind, ScopeID: id})
 }
@@ -123,7 +136,9 @@ func providerHasConflict(snap *Snapshot, point string, target *activeProvider) b
 		if other == target || !other.extension.Available {
 			continue
 		}
-		if overlaps(target.match.ChannelIDs, other.match.ChannelIDs) && overlaps(target.match.ModelNames, other.match.ModelNames) {
+		if overlaps(target.match.ChannelIDs, other.match.ChannelIDs) &&
+			overlaps(target.match.GroupIDs, other.match.GroupIDs) &&
+			overlaps(target.match.ModelNames, other.match.ModelNames) {
 			return true
 		}
 	}

@@ -61,6 +61,7 @@ type Snapshot struct {
 	HasAnyQuotaBinding     bool
 	ProviderSelections     map[string]model.ExtensionProviderSelection
 	Providers              map[string][]*activeProvider
+	Policies               []*CompiledRoutingPolicy
 }
 
 // HasHook 以 O(1) 判断快照中是否存在启用且申报了该 Hook 的扩展。
@@ -84,7 +85,7 @@ func (s *Snapshot) NeedsInboundConversation() bool {
 	return false
 }
 
-// NeedsOutboundConversation 判断指定作用域下是否存在获授 conversation.read.outbound 的扩展。
+// NeedsOutboundConversation 判断指定作用域下是否存在获授 conversation.read.outbound 的扩展或启用的声明式路由策略。
 func (s *Snapshot) NeedsOutboundConversation(scope BindingScope) bool {
 	if s == nil || s.DisableExtensions {
 		return false
@@ -94,6 +95,24 @@ func (s *Snapshot) NeedsOutboundConversation(scope BindingScope) bool {
 			continue
 		}
 		if b.Extension != nil && b.Extension.Available && b.Extension.GrantedPermissions.Has(PermConversationReadOutbound) {
+			return true
+		}
+	}
+	for _, p := range s.Policies {
+		if p.Enabled && p.Match.Matches(scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasPolicyFor 判断指定作用域是否命中任何启用的声明式路由策略。
+func (s *Snapshot) HasPolicyFor(scope BindingScope) bool {
+	if s == nil || s.DisableExtensions {
+		return false
+	}
+	for _, p := range s.Policies {
+		if p != nil && p.Enabled && p.Match.Matches(scope) {
 			return true
 		}
 	}
@@ -142,6 +161,13 @@ func (s *Snapshot) HasCandidateWork(scope BindingScope) bool {
 			}
 		}
 	}
+	if !s.DisableExtensions {
+		for _, p := range s.Policies {
+			if p.Enabled && p.Match.Matches(scope) {
+				return true
+			}
+		}
+	}
 	return false
 }
 
@@ -154,6 +180,9 @@ type Manager struct {
 	db                  *gorm.DB
 	state               *StateStore
 	audit               *AuditStore
+	metrics             *MetricsCollector
+	events              *eventBus
+	patchTracker        *HookPatchTracker
 	responseChain       *conversation.ResponseChainStore
 	snapshot            atomic.Pointer[Snapshot]
 	compileCache        map[string]*CompiledExtension
@@ -194,18 +223,19 @@ func DefaultManager() *Manager {
 	return m
 }
 
-// Shutdown 停止由扩展管理器注册的全部动态后台任务。
+// Shutdown 停止由扩展管理器注册的全部动态后台任务与事件总线。
 func (m *Manager) Shutdown() {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.stopped = true
 	m.clearDynamicTasksLocked()
 	for _, cancel := range m.runningTasks {
 		cancel()
 	}
+	m.mu.Unlock()
+	m.stopEventBus()
 }
 
 // Close 停止动态任务并清理全局引用。
@@ -225,14 +255,20 @@ func NewManager(ctx context.Context, opts Options) (*Manager, error) {
 	if opts.DB == nil {
 		return nil, errors.New("extension manager requires database handle")
 	}
+	metrics := NewMetricsCollector()
+	state := NewStateStore(opts.DB)
+	state.setMetrics(metrics)
 	m := &Manager{
 		dir:                 opts.Dir,
 		disableExtensions:   opts.DisableExtensions,
 		disableUIExtensions: opts.DisableUIExtensions,
 		db:                  opts.DB,
-		state:               NewStateStore(opts.DB),
+		state:               state,
 		audit:               NewAuditStore(opts.DB),
-		responseChain:       conversation.NewResponseChainStore(0, 0),
+		metrics:             metrics,
+		events:              newEventBus(),
+		patchTracker:        NewHookPatchTracker(),
+		responseChain:       conversation.NewPersistentResponseChainStore(opts.DB, 0, 0),
 		compileCache:        make(map[string]*CompiledExtension),
 		scheduler:           opts.TaskScheduler,
 		scheduledTasks:      make(map[string]scheduledTask),
@@ -249,6 +285,7 @@ func NewManager(ctx context.Context, opts Options) (*Manager, error) {
 	if err := m.Reload(ctx); err != nil {
 		return nil, err
 	}
+	m.startEventBus()
 	return m, nil
 }
 
@@ -433,6 +470,11 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 		next.Extensions[rec.ID] = ae
 	}
 
+	channelGens, groupGens, keyGens, err := loadResourceGenerations(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+
 	bindings := make([]*CompiledBinding, 0, len(bindRows))
 	for _, b := range bindRows {
 		strict := b.ExtensionID == strictID
@@ -452,6 +494,26 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 			continue
 		}
 		cb.Match = match
+		if isStaleBindingGeneration(b, channelGens, groupGens, keyGens) {
+			if !b.Required {
+				continue
+			}
+			next.HasAnyActiveOrRequired = true
+			if cb.Extension != nil {
+				unavailable := *cb.Extension
+				unavailable.Available = false
+				unavailable.UnavailableReason = "stale_resource_generation"
+				cb.Extension = &unavailable
+			} else {
+				cb.Extension = &ActiveExtension{
+					Record:            model.Extension{ID: b.ExtensionID},
+					Available:         false,
+					UnavailableReason: "stale_resource_generation",
+				}
+			}
+			bindings = append(bindings, cb)
+			continue
+		}
 		if ae := cb.Extension; ae != nil && ae.Available {
 			cb.EffectiveConfig, err = ae.Manifest.bindingConfig(ae.InstanceConfig, b.ConfigOverrideJSON)
 			if err != nil {
@@ -501,6 +563,14 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 		return 0
 	})
 	next.Bindings = bindings
+	policies, err := m.loadRoutingPolicies(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	next.Policies = policies
+	if len(policies) > 0 && !next.DisableExtensions {
+		next.HasAnyActiveOrRequired = true
+	}
 	if err := m.prepareProviders(ctx, db, next, strictID); err != nil {
 		return nil, err
 	}
@@ -1009,6 +1079,28 @@ func (m *Manager) Uninstall(ctx context.Context, id string, expected int64) erro
 	})
 }
 
+func (m *Manager) resolveUIAssetDigest(ctx context.Context, row model.Extension) (string, bool) {
+	hasUI := false
+	var manifest Manifest
+	if json.Unmarshal([]byte(row.ManifestJSON), &manifest) == nil && len(manifest.UI) > 0 {
+		hasUI = true
+	}
+	if m.dir != "" {
+		if pkg, err := ScanPackageDir(m.dir, row.ID, row.Version); err == nil {
+			if pkg.HasUI {
+				return effectiveUIAssetDigest(pkg), true
+			}
+			return "", hasUI
+		}
+	}
+	var grant model.ExtensionUIGrant
+	if err := m.db.WithContext(ctx).Where("extension_id = ? AND asset_digest <> ''", row.ID).
+		Order("updated_at DESC, id DESC").First(&grant).Error; err == nil {
+		return grant.AssetDigest, true
+	}
+	return "", hasUI
+}
+
 // ListExtensions 返回已安装扩展列表与当前运行时可用状态。
 func (m *Manager) ListExtensions(ctx context.Context) ([]map[string]any, error) {
 	var rows []model.Extension
@@ -1026,11 +1118,15 @@ func (m *Manager) ListExtensions(ctx context.Context) ([]map[string]any, error) 
 				unavailableReason = ae.UnavailableReason
 			}
 		}
-		out = append(out, map[string]any{
+		item := map[string]any{
 			"extension":          row,
 			"available":          available,
 			"unavailable_reason": unavailableReason,
-		})
+		}
+		if digest, hasUI := m.resolveUIAssetDigest(ctx, row); hasUI {
+			item["ui_asset_digest"] = digest
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -1054,13 +1150,17 @@ func (m *Manager) GetExtension(ctx context.Context, id string) (map[string]any, 
 			unavailableReason = ae.UnavailableReason
 		}
 	}
-	return map[string]any{
+	detail := map[string]any{
 		"extension":          row,
 		"available":          available,
 		"unavailable_reason": unavailableReason,
 		"releases":           releases,
 		"bindings":           bindings,
-	}, nil
+	}
+	if digest, hasUI := m.resolveUIAssetDigest(ctx, row); hasUI {
+		detail["ui_asset_digest"] = digest
+	}
+	return detail, nil
 }
 
 func validateBindingConfig(tx *gorm.DB, b *model.ExtensionBinding, expected *int64) error {
@@ -1091,9 +1191,197 @@ func validateBindingConfig(tx *gorm.DB, b *model.ExtensionBinding, expected *int
 	return err
 }
 
+type scopeGenerationsPayload struct {
+	Channel map[int]int64 `json:"channel,omitempty"`
+	Group   map[int]int64 `json:"group,omitempty"`
+	APIKey  map[int]int64 `json:"api_key,omitempty"`
+}
+
+func loadResourceGenerations(ctx context.Context, db *gorm.DB) (map[int]int64, map[int]int64, map[int]int64, error) {
+	var channels []struct {
+		ID         int
+		Generation int64
+	}
+	if err := db.WithContext(ctx).Model(&model.Channel{}).Select("id, generation").Find(&channels).Error; err != nil {
+		return nil, nil, nil, err
+	}
+	var groups []struct {
+		ID         int
+		Generation int64
+	}
+	if err := db.WithContext(ctx).Model(&model.Group{}).Select("id, generation").Find(&groups).Error; err != nil {
+		return nil, nil, nil, err
+	}
+	var keys []struct {
+		ID         int
+		Generation int64
+	}
+	if err := db.WithContext(ctx).Model(&model.APIKey{}).Select("id, generation").Find(&keys).Error; err != nil {
+		return nil, nil, nil, err
+	}
+	channelGens := make(map[int]int64, len(channels))
+	for _, c := range channels {
+		channelGens[c.ID] = c.Generation
+	}
+	groupGens := make(map[int]int64, len(groups))
+	for _, g := range groups {
+		groupGens[g.ID] = g.Generation
+	}
+	keyGens := make(map[int]int64, len(keys))
+	for _, k := range keys {
+		keyGens[k.ID] = k.Generation
+	}
+	return channelGens, groupGens, keyGens, nil
+}
+
+func populateBindingGenerations(tx *gorm.DB, b *model.ExtensionBinding, match BindingMatch) error {
+	b.ScopeGeneration = 0
+	b.ScopeGenerationsJSON = ""
+	switch {
+	case b.ScopeType == "channel" && len(match.ChannelIDs) == 1 && len(match.GroupIDs) == 0 && len(match.APIKeyIDs) == 0:
+		var ch model.Channel
+		err := tx.Select("generation").Where("id = ?", match.ChannelIDs[0]).Take(&ch).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && ch.Generation > 0 {
+			b.ScopeGeneration = ch.Generation
+		}
+		return nil
+	case b.ScopeType == "group" && len(match.GroupIDs) == 1 && len(match.ChannelIDs) == 0 && len(match.APIKeyIDs) == 0:
+		var g model.Group
+		err := tx.Select("generation").Where("id = ?", match.GroupIDs[0]).Take(&g).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && g.Generation > 0 {
+			b.ScopeGeneration = g.Generation
+		}
+		return nil
+	case b.ScopeType == "api_key" && len(match.APIKeyIDs) == 1 && len(match.ChannelIDs) == 0 && len(match.GroupIDs) == 0:
+		var k model.APIKey
+		err := tx.Select("generation").Where("id = ?", match.APIKeyIDs[0]).Take(&k).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && k.Generation > 0 {
+			b.ScopeGeneration = k.Generation
+		}
+		return nil
+	}
+
+	var payload scopeGenerationsPayload
+	if len(match.ChannelIDs) > 0 {
+		var rows []struct {
+			ID         int
+			Generation int64
+		}
+		if err := tx.Model(&model.Channel{}).Select("id, generation").Where("id IN ?", match.ChannelIDs).Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if r.Generation > 0 {
+				if payload.Channel == nil {
+					payload.Channel = make(map[int]int64)
+				}
+				payload.Channel[r.ID] = r.Generation
+			}
+		}
+	}
+	if len(match.GroupIDs) > 0 {
+		var rows []struct {
+			ID         int
+			Generation int64
+		}
+		if err := tx.Model(&model.Group{}).Select("id, generation").Where("id IN ?", match.GroupIDs).Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if r.Generation > 0 {
+				if payload.Group == nil {
+					payload.Group = make(map[int]int64)
+				}
+				payload.Group[r.ID] = r.Generation
+			}
+		}
+	}
+	if len(match.APIKeyIDs) > 0 {
+		var rows []struct {
+			ID         int
+			Generation int64
+		}
+		if err := tx.Model(&model.APIKey{}).Select("id, generation").Where("id IN ?", match.APIKeyIDs).Find(&rows).Error; err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if r.Generation > 0 {
+				if payload.APIKey == nil {
+					payload.APIKey = make(map[int]int64)
+				}
+				payload.APIKey[r.ID] = r.Generation
+			}
+		}
+	}
+	if len(payload.Channel) > 0 || len(payload.Group) > 0 || len(payload.APIKey) > 0 {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		b.ScopeGenerationsJSON = string(raw)
+	}
+	return nil
+}
+
+func isStaleBindingGeneration(b model.ExtensionBinding, channelGens, groupGens, keyGens map[int]int64) bool {
+	if b.ScopeGeneration > 0 {
+		switch b.ScopeType {
+		case "channel":
+			id, err := strconv.Atoi(b.ScopeID)
+			if err != nil || channelGens[id] != b.ScopeGeneration {
+				return true
+			}
+		case "group":
+			id, err := strconv.Atoi(b.ScopeID)
+			if err != nil || groupGens[id] != b.ScopeGeneration {
+				return true
+			}
+		case "api_key":
+			id, err := strconv.Atoi(b.ScopeID)
+			if err != nil || keyGens[id] != b.ScopeGeneration {
+				return true
+			}
+		}
+	}
+	if b.ScopeGenerationsJSON != "" {
+		var payload scopeGenerationsPayload
+		if err := json.Unmarshal([]byte(b.ScopeGenerationsJSON), &payload); err == nil {
+			for id, locked := range payload.Channel {
+				if locked > 0 && channelGens[id] != locked {
+					return true
+				}
+			}
+			for id, locked := range payload.Group {
+				if locked > 0 && groupGens[id] != locked {
+					return true
+				}
+			}
+			for id, locked := range payload.APIKey {
+				if locked > 0 && keyGens[id] != locked {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // CreateBinding 在创建时核对所属扩展修订，并校验最终生效配置。
 func (m *Manager) CreateBinding(ctx context.Context, b *model.ExtensionBinding, expected ...int64) (*model.ExtensionBinding, error) {
 	if err := validateBindingRecord(b); err != nil {
+		return nil, err
+	}
+	match, err := parseBindingMatch(*b)
+	if err != nil {
 		return nil, err
 	}
 	rev := m.expectedRevision(b.ExtensionID, expected)
@@ -1104,6 +1392,9 @@ func (m *Manager) CreateBinding(ctx context.Context, b *model.ExtensionBinding, 
 	b.UpdatedAt = now
 	if err := m.writeAndPublish(ctx, b.ExtensionID, func(tx *gorm.DB) error {
 		if err := validateBindingConfig(tx, b, &rev); err != nil {
+			return err
+		}
+		if err := populateBindingGenerations(tx, b, match); err != nil {
 			return err
 		}
 		return tx.Create(b).Error
@@ -1177,6 +1468,15 @@ func (m *Manager) UpdateBinding(ctx context.Context, id int64, patch *BindingPat
 				return err
 			}
 			if err := validateBindingConfig(tx, &existing, nil); err != nil {
+				return err
+			}
+		}
+		if patch.ScopeType != nil || patch.ScopeID != nil || patch.MatchJSON != nil {
+			match, err := parseBindingMatch(existing)
+			if err != nil {
+				return err
+			}
+			if err := populateBindingGenerations(tx, &existing, match); err != nil {
 				return err
 			}
 		}

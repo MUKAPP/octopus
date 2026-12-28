@@ -1,5 +1,10 @@
 package model
 
+import (
+	"github.com/bestruirui/octopus/internal/utils/snowflake"
+	"gorm.io/gorm"
+)
+
 type GroupMode int
 
 const (
@@ -17,7 +22,15 @@ type Group struct {
 	MatchRegex        string      `json:"match_regex"`
 	FirstTokenTimeOut int         `json:"first_token_time_out"` // 单个渠道首个Token响应超时时间(秒)
 	SessionKeepTime   int         `json:"session_keep_time"`    // 会话保持时间(秒) 0 为禁用
+	Generation        int64       `json:"generation" gorm:"not null;default:1"`
 	Items             []GroupItem `json:"items,omitempty" gorm:"foreignKey:GroupID"`
+}
+
+func (g *Group) BeforeCreate(tx *gorm.DB) error {
+	if g.Generation <= 0 {
+		g.Generation = snowflake.GenerateID()
+	}
+	return nil
 }
 
 type GroupItem struct {

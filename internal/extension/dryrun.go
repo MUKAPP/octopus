@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -461,11 +462,12 @@ func evaluateDryRunQuota(snap *DryRunQuotaSnapshot, session conversation.Session
 func diffDryRunResults(a, b *DryRunResult) []string {
 	var diffs []string
 	var actA, actB, reasonA, reasonB string
+	var auditA, auditB map[string]any
 	if a.Decision != nil {
-		actA, reasonA = string(a.Decision.Action), a.Decision.Reason
+		actA, reasonA, auditA = string(a.Decision.Action), a.Decision.Reason, a.Decision.Audit
 	}
 	if b.Decision != nil {
-		actB, reasonB = string(b.Decision.Action), b.Decision.Reason
+		actB, reasonB, auditB = string(b.Decision.Action), b.Decision.Reason, b.Decision.Audit
 	}
 	if actA != actB {
 		diffs = append(diffs, fmt.Sprintf("decision.action: %s -> %s", actA, actB))
@@ -473,11 +475,69 @@ func diffDryRunResults(a, b *DryRunResult) []string {
 	if reasonA != reasonB {
 		diffs = append(diffs, fmt.Sprintf("decision.reason: %s -> %s", reasonA, reasonB))
 	}
+	auditKeysMap := make(map[string]struct{}, len(auditA)+len(auditB))
+	for k := range auditA {
+		auditKeysMap[k] = struct{}{}
+	}
+	for k := range auditB {
+		auditKeysMap[k] = struct{}{}
+	}
+	if len(auditKeysMap) > 0 {
+		auditKeys := make([]string, 0, len(auditKeysMap))
+		for k := range auditKeysMap {
+			auditKeys = append(auditKeys, k)
+		}
+		slices.Sort(auditKeys)
+		for _, k := range auditKeys {
+			va, okA := auditA[k]
+			vb, okB := auditB[k]
+			if okA != okB || fmt.Sprintf("%v", va) != fmt.Sprintf("%v", vb) {
+				diffs = append(diffs, fmt.Sprintf("decision.audit.%s: %v -> %v", k, va, vb))
+			}
+		}
+	}
+
+	if a.Analysis.Available != b.Analysis.Available {
+		diffs = append(diffs, fmt.Sprintf("analysis.available: %t -> %t", a.Analysis.Available, b.Analysis.Available))
+	}
+	if a.Analysis.AlgorithmVersion != b.Analysis.AlgorithmVersion {
+		diffs = append(diffs, fmt.Sprintf("analysis.algorithmVersion: %s -> %s", a.Analysis.AlgorithmVersion, b.Analysis.AlgorithmVersion))
+	}
+	if a.Analysis.UserMessages != b.Analysis.UserMessages {
+		diffs = append(diffs, fmt.Sprintf("analysis.userMessages: %d -> %d", a.Analysis.UserMessages, b.Analysis.UserMessages))
+	}
+	if a.Analysis.AssistantTurns != b.Analysis.AssistantTurns {
+		diffs = append(diffs, fmt.Sprintf("analysis.assistantTurns: %d -> %d", a.Analysis.AssistantTurns, b.Analysis.AssistantTurns))
+	}
+	if a.Analysis.AssistantActionTurns != b.Analysis.AssistantActionTurns {
+		diffs = append(diffs, fmt.Sprintf("analysis.assistantActionTurns: %d -> %d", a.Analysis.AssistantActionTurns, b.Analysis.AssistantActionTurns))
+	}
+	if a.Analysis.MatchedToolCalls != b.Analysis.MatchedToolCalls {
+		diffs = append(diffs, fmt.Sprintf("analysis.matchedToolCalls: %d -> %d", a.Analysis.MatchedToolCalls, b.Analysis.MatchedToolCalls))
+	}
+	if a.Analysis.ReasoningBlocks != b.Analysis.ReasoningBlocks {
+		diffs = append(diffs, fmt.Sprintf("analysis.reasoningBlocks: %d -> %d", a.Analysis.ReasoningBlocks, b.Analysis.ReasoningBlocks))
+	}
+	if formatOptionalInt(a.Analysis.UserInputEstimate) != formatOptionalInt(b.Analysis.UserInputEstimate) {
+		diffs = append(diffs, fmt.Sprintf("analysis.userInputEstimate: %s -> %s",
+			formatOptionalInt(a.Analysis.UserInputEstimate), formatOptionalInt(b.Analysis.UserInputEstimate)))
+	}
+
 	if a.PatchedBody != b.PatchedBody {
 		diffs = append(diffs, "patched_body changed")
+	}
+	if !slices.Equal(a.HeadersPatch, b.HeadersPatch) {
+		diffs = append(diffs, "headers_patch changed")
 	}
 	if a.Error != b.Error {
 		diffs = append(diffs, fmt.Sprintf("error: %s -> %s", a.Error, b.Error))
 	}
 	return diffs
+}
+
+func formatOptionalInt(v *int) string {
+	if v == nil {
+		return "null"
+	}
+	return fmt.Sprintf("%d", *v)
 }

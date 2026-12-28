@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,46 @@ import (
 )
 
 const maxAuditFieldsJSONBytes = 4096
+
+func isSQLiteDB(db *gorm.DB) bool {
+	return db != nil && db.Dialector != nil && db.Dialector.Name() == "sqlite"
+}
+
+func isSQLiteBusyErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "sqlite_busy") ||
+		strings.Contains(msg, "database table is locked")
+}
+
+func retrySQLiteBusy(ctx context.Context, sqlite bool, fn func() error) error {
+	if !sqlite {
+		return fn()
+	}
+	const maxAttempts = 8
+	var err error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		err = fn()
+		if err == nil || !isSQLiteBusyErr(err) || ctx.Err() != nil || attempt == maxAttempts-1 {
+			return err
+		}
+		backoff := time.Duration(5*(attempt+1)) * time.Millisecond
+		if backoff > 25*time.Millisecond {
+			backoff = 25 * time.Millisecond
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
+	}
+	return err
+}
 
 // AuditFilter 描述扩展审计查询条件。
 type AuditFilter struct {
@@ -61,9 +102,11 @@ func (s *AuditStore) StartDispatch(ctx context.Context, correlation *AuditCorrel
 		return nil
 	}
 	correlation.dispatchID = uuid.NewString()
-	return s.db.WithContext(ctx).Model(&model.ExtensionAudit{}).
-		Where("candidate_id = ? AND dispatch_id = ?", correlation.candidateID, "").
-		Update("dispatch_id", correlation.dispatchID).Error
+	return retrySQLiteBusy(ctx, isSQLiteDB(s.db), func() error {
+		return s.db.WithContext(ctx).Model(&model.ExtensionAudit{}).
+			Where("candidate_id = ? AND dispatch_id = ?", correlation.candidateID, "").
+			Update("dispatch_id", correlation.dispatchID).Error
+	})
 }
 
 // AuditStore 管理脱敏扩展决策审计的持久化与查询。
@@ -92,7 +135,11 @@ func (s *AuditStore) Record(ctx context.Context, entry model.ExtensionAudit) err
 	if entry.CreatedAt == 0 {
 		entry.CreatedAt = time.Now().Unix()
 	}
-	return s.db.WithContext(ctx).Create(&entry).Error
+	return retrySQLiteBusy(ctx, isSQLiteDB(s.db), func() error {
+		row := entry
+		row.ID = 0
+		return s.db.WithContext(ctx).Create(&row).Error
+	})
 }
 
 // EncodeAuditFields 将安全标量 map 编码为有界 JSON 字符串。
@@ -123,6 +170,8 @@ func EncodeAuditFields(raw map[string]any) string {
 			} else if key == "surface" && (v == UISurfaceAdmin || v == UISurfaceAPIKey) {
 				sanitized[key] = v
 			} else if key == "trust_mode" && (v == UITrustDeclarative || v == UITrustTrustedPage || v == UITrustIsolated) {
+				sanitized[key] = v
+			} else if (key == "algorithmVersion" || key == "source" || key == "reason") && len(v) <= 64 && reasonCodePattern.MatchString(v) {
 				sanitized[key] = v
 			}
 		}
@@ -203,37 +252,34 @@ func sanitizeAuditToken(raw string, maxLen int) string {
 	return string(b)
 }
 
-// 原因、错误和字段名使用宿主枚举；脚本原文即使符合 token 格式也不落库。
+// 原因与错误码保留符合安全 token 规范（reasonCodePattern）的脱敏码，非安全文本折叠为宿主默认码。
 func auditReason(raw string) string {
-	switch raw {
-	case "", "required_extension_unavailable", "extensions_disabled", "extension_disabled", "package_unavailable", "compile_error",
-		"hook_error", "patch_conflict", "patch_error", "header_patch_conflict", "header_patch_error", "non_json_body",
-		"non_json_response", "non_json_event", "terminal_event_protected", "action_error", "action_ok",
-		"provider_error", "invalid_contract", "invalid_price", "provider_quoted", "provider_valid", "provider_invalid",
-		"session_identity_unknown", "session_limit_reached", "quota_ledger_error", "quota_reserved",
-		"permission_granted", "permission_revoked", "ui_grant_approved", "ui_grant_revoked", "stream_summary":
-		return raw
-	default:
-		return "extension_decision"
+	if raw == "" {
+		return ""
 	}
+	if reasonCodePattern.MatchString(raw) {
+		return raw
+	}
+	return "extension_decision"
 }
 
 func auditError(raw string) string {
-	switch raw {
-	case "", "required_extension_unavailable", "extensions_disabled", "extension_disabled", "package_unavailable", "compile_error",
-		"patch_conflict", "patch_error", "header_patch_conflict", "header_patch_error", "non_json_body", "non_json_response",
-		"non_json_event", "terminal_event_protected", "invalid_contract", "missing_valid", "invalid_price":
-		return raw
-	default:
-		return "extension_error"
+	if raw == "" {
+		return ""
 	}
+	if reasonCodePattern.MatchString(raw) {
+		return raw
+	}
+	return "extension_error"
 }
 
 func auditFieldAllowed(key string) bool {
 	switch key {
 	case "permission", "surface", "trust_mode", "grant_id", "grant_revision", "capability_count", "enabled", "valid",
-		"count", "v", "actionTurns", "userTurns", "assistantActionTurns", "assistantSegments", "toolPairs",
+		"count", "v", "actionTurns", "userTurns", "userMessages", "assistantTurns", "assistantActionTurns",
+		"assistantSegments", "toolPairs", "matchedToolCalls", "userInputEstimate",
 		"reasoningBlocks", "available", "changed", "patch_count",
+		"algorithmVersion", "source", "reason",
 		"stream_enqueued", "stream_processed", "stream_dropped", "stream_budget_exceeded":
 		return true
 	default:

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 const (
@@ -89,8 +90,21 @@ type ClientProfile struct {
 	TrustedSourceKeys   []string `json:"trustedSourceKeys,omitempty"`
 }
 
-// DefaultClientProfile 返回默认客户端分析配置，覆盖已验证的压缩分隔消息和常见完整 XML 包装块。
-func DefaultClientProfile() *ClientProfile {
+var defaultClientProfile atomic.Pointer[ClientProfile]
+
+func cloneClientProfile(p *ClientProfile) *ClientProfile {
+	if p == nil {
+		return nil
+	}
+	return &ClientProfile{
+		ExactAutoUserTexts:  append([]string(nil), p.ExactAutoUserTexts...),
+		AutoUserWrapperTags: append([]string(nil), p.AutoUserWrapperTags...),
+		TrustedSourceKeys:   append([]string(nil), p.TrustedSourceKeys...),
+	}
+}
+
+// BuiltInClientProfile 返回内置默认客户端分析配置。
+func BuiltInClientProfile() *ClientProfile {
 	return &ClientProfile{
 		ExactAutoUserTexts: []string{
 			"[The exchange between these two assistant turns was compressed.]",
@@ -109,6 +123,28 @@ func DefaultClientProfile() *ClientProfile {
 			"origin",
 		},
 	}
+}
+
+// SetDefaultClientProfile 并发安全地更新默认客户端分析配置；传入 nil 恢复内置默认集合。
+func SetDefaultClientProfile(p *ClientProfile) {
+	if p == nil {
+		defaultClientProfile.Store(nil)
+		return
+	}
+	defaultClientProfile.Store(cloneClientProfile(p))
+}
+
+// GetDefaultClientProfile 返回当前有效默认客户端分析配置的副本。
+func GetDefaultClientProfile() *ClientProfile {
+	return DefaultClientProfile()
+}
+
+// DefaultClientProfile 返回默认客户端分析配置，覆盖已验证的压缩分隔消息和常见完整 XML 包装块。
+func DefaultClientProfile() *ClientProfile {
+	if custom := defaultClientProfile.Load(); custom != nil {
+		return cloneClientProfile(custom)
+	}
+	return BuiltInClientProfile()
 }
 
 // AnalyzeOptions 控制分析器的截断标记与可选客户端配置。

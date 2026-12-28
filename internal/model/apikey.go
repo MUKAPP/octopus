@@ -1,6 +1,11 @@
 package model
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/bestruirui/octopus/internal/utils/snowflake"
+	"gorm.io/gorm"
+)
 
 type APIKey struct {
 	ID              int     `json:"id" gorm:"primaryKey"`
@@ -11,6 +16,14 @@ type APIKey struct {
 	MaxCost         float64 `json:"max_cost,omitempty"`
 	MaxConcurrency  int     `json:"max_concurrency,omitempty" gorm:"not null;default:0"`
 	SupportedModels string  `json:"supported_models,omitempty"`
+	Generation      int64   `json:"generation" gorm:"not null;default:1"`
+}
+
+func (k *APIKey) BeforeCreate(tx *gorm.DB) error {
+	if k.Generation <= 0 {
+		k.Generation = snowflake.GenerateID()
+	}
+	return nil
 }
 
 func (k *APIKey) Validate() error {

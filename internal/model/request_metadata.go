@@ -29,6 +29,7 @@ type RequestMetadata struct {
 	Hour                string                   `json:"hour" gorm:"size:32;index"`
 	Minute              string                   `json:"minute" gorm:"size:32;index"`
 	RequestModelName    string                   `json:"request_model_name"`
+	OriginalModelName   string                   `json:"original_model_name,omitempty" gorm:"size:255"`
 	ActualModelName     string                   `json:"actual_model_name"`
 	UpstreamModelName   string                   `json:"upstream_model_name"`
 	ResponseModelName   string                   `json:"response_model_name"`

@@ -217,7 +217,7 @@ func (s *StreamSession) report() {
 		s.manager.recordAuditContext(ctx, parseRequestID(s.input.RequestID), b, s.input.Route, HookOnStreamEvent, ActionPass, "stream_summary", "", "", map[string]any{
 			"stream_enqueued": stats.Enqueued, "stream_processed": stats.Processed,
 			"stream_dropped": stats.Dropped, "stream_budget_exceeded": stats.BudgetExceeded,
-		}, 0)
+		}, 0, s.input.OriginalModel)
 	}
 }
 

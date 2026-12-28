@@ -138,7 +138,7 @@ func analyzeAnthropicMessages(rawBody []byte, source, algoVer string, profile *C
 				for _, blockRaw := range content {
 					block, ok := blockRaw.(map[string]any)
 					if !ok {
-						continue
+						return unavailableAnalysis(source, algoVer, "invalid_assistant_block")
 					}
 					bType := strings.ToLower(stringField(block, "type"))
 					switch bType {
@@ -157,6 +157,8 @@ func analyzeAnthropicMessages(rawBody []byte, source, algoVer string, profile *C
 						if strings.TrimSpace(stringField(block, "text")) != "" {
 							hasAction = true
 						}
+					default:
+						return unavailableAnalysis(source, algoVer, "unknown_assistant_block")
 					}
 				}
 			}
