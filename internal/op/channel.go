@@ -220,157 +220,158 @@ func ChannelUpdate(req *model.ChannelUpdateRequest, ctx context.Context) (*model
 		return nil, fmt.Errorf("channel not found")
 	}
 
-	var affectedGroupIDs []int
-	var saved model.Channel
-	if err := channelSaveTransaction(ctx, req.ExtensionBindings, func(tx *gorm.DB) (int, error) {
-		var selectFields []string
-		updates := model.Channel{ID: req.ID}
-		var modelNames []string
-		var affectedGroupItemIDs []int
+	var selectFields []string
+	updates := model.Channel{ID: req.ID}
+	var modelNames []string
 
+	if req.Name != nil {
+		selectFields = append(selectFields, "name")
+		updates.Name = *req.Name
+	}
+	if req.Type != nil {
+		selectFields = append(selectFields, "type")
+		updates.Type = *req.Type
+	}
+	if req.Enabled != nil {
+		selectFields = append(selectFields, "enabled")
+		updates.Enabled = *req.Enabled
+	}
+	if req.BaseUrls != nil {
+		selectFields = append(selectFields, "base_urls")
+		updates.BaseUrls = *req.BaseUrls
+	}
+	if req.Model != nil || req.CustomModel != nil {
+		autoModels := oldChannel.Model
+		customModels := oldChannel.CustomModel
+		if req.Model != nil {
+			autoModels = *req.Model
+		}
+		if req.CustomModel != nil {
+			customModels = *req.CustomModel
+		}
+
+		customModelNames := normalizeChannelModelNames(customModels)
+		customModelSet := make(map[string]struct{}, len(customModelNames))
+		for _, modelName := range customModelNames {
+			customModelSet[modelName] = struct{}{}
+		}
+		autoModelNames := normalizeChannelModelNames(autoModels)
+		filteredAutoModels := make([]string, 0, len(autoModelNames))
+		for _, modelName := range autoModelNames {
+			if _, custom := customModelSet[modelName]; !custom {
+				filteredAutoModels = append(filteredAutoModels, modelName)
+			}
+		}
+
+		selectFields = append(selectFields, "model")
+		updates.Model = strings.Join(filteredAutoModels, ",")
+		modelNames = append(filteredAutoModels, customModelNames...)
+		if req.CustomModel != nil {
+			selectFields = append(selectFields, "custom_model")
+			updates.CustomModel = strings.Join(customModelNames, ",")
+		}
+	}
+	if req.Proxy != nil {
+		selectFields = append(selectFields, "proxy")
+		updates.Proxy = *req.Proxy
+	}
+	if req.AutoSync != nil {
+		selectFields = append(selectFields, "auto_sync")
+		updates.AutoSync = *req.AutoSync
+	}
+	if req.RateMultiplier != nil {
+		if *req.RateMultiplier < 0 {
+			return nil, fmt.Errorf("倍率不能小于 0")
+		}
+		selectFields = append(selectFields, "rate_multiplier")
+		updates.RateMultiplier = *req.RateMultiplier
+	}
+	if req.RateMultiplierAutoSynced != nil {
+		selectFields = append(selectFields, "rate_multiplier_auto_synced")
+		updates.RateMultiplierAutoSynced = *req.RateMultiplierAutoSynced
+	} else if req.RateMultiplier != nil {
+		selectFields = append(selectFields, "rate_multiplier_auto_synced")
+		updates.RateMultiplierAutoSynced = false
+	}
+	if req.Priority != nil {
+		if *req.Priority < 0 {
+			return nil, fmt.Errorf("优先级不能小于 0")
+		}
+		selectFields = append(selectFields, "priority")
+		updates.Priority = *req.Priority
+	}
+	if req.AutoGroup != nil {
+		selectFields = append(selectFields, "auto_group")
+		updates.AutoGroup = *req.AutoGroup
+	}
+	if req.CustomHeader != nil {
+		selectFields = append(selectFields, "custom_header")
+		updates.CustomHeader = *req.CustomHeader
+	}
+	if req.ChannelProxy != nil {
+		selectFields = append(selectFields, "channel_proxy")
+		updates.ChannelProxy = req.ChannelProxy
+	}
+	if req.ParamOverride != nil {
+		selectFields = append(selectFields, "param_override")
+		updates.ParamOverride = req.ParamOverride
+	}
+	if req.ParamAppend != nil {
+		selectFields = append(selectFields, "param_append")
+		updates.ParamAppend = req.ParamAppend
+	}
+	if req.MatchRegex != nil {
+		selectFields = append(selectFields, "match_regex")
+		updates.MatchRegex = req.MatchRegex
+	}
+
+	if len(selectFields) > 0 || len(req.KeysToAdd) > 0 || len(req.KeysToDelete) > 0 {
+		candidate := oldChannel
 		if req.Name != nil {
-			selectFields = append(selectFields, "name")
-			updates.Name = *req.Name
+			candidate.Name = updates.Name
 		}
 		if req.Type != nil {
-			selectFields = append(selectFields, "type")
-			updates.Type = *req.Type
+			candidate.Type = updates.Type
 		}
 		if req.Enabled != nil {
-			selectFields = append(selectFields, "enabled")
-			updates.Enabled = *req.Enabled
+			candidate.Enabled = updates.Enabled
 		}
 		if req.BaseUrls != nil {
-			selectFields = append(selectFields, "base_urls")
-			updates.BaseUrls = *req.BaseUrls
+			candidate.BaseUrls = updates.BaseUrls
 		}
 		if req.Model != nil || req.CustomModel != nil {
-			autoModels := oldChannel.Model
-			customModels := oldChannel.CustomModel
-			if req.Model != nil {
-				autoModels = *req.Model
-			}
+			candidate.Model = updates.Model
 			if req.CustomModel != nil {
-				customModels = *req.CustomModel
-			}
-
-			customModelNames := normalizeChannelModelNames(customModels)
-			customModelSet := make(map[string]struct{}, len(customModelNames))
-			for _, modelName := range customModelNames {
-				customModelSet[modelName] = struct{}{}
-			}
-			autoModelNames := normalizeChannelModelNames(autoModels)
-			filteredAutoModels := make([]string, 0, len(autoModelNames))
-			for _, modelName := range autoModelNames {
-				if _, custom := customModelSet[modelName]; !custom {
-					filteredAutoModels = append(filteredAutoModels, modelName)
-				}
-			}
-
-			selectFields = append(selectFields, "model")
-			updates.Model = strings.Join(filteredAutoModels, ",")
-			modelNames = append(filteredAutoModels, customModelNames...)
-			if req.CustomModel != nil {
-				selectFields = append(selectFields, "custom_model")
-				updates.CustomModel = strings.Join(customModelNames, ",")
+				candidate.CustomModel = updates.CustomModel
 			}
 		}
 		if req.Proxy != nil {
-			selectFields = append(selectFields, "proxy")
-			updates.Proxy = *req.Proxy
+			candidate.Proxy = updates.Proxy
 		}
 		if req.AutoSync != nil {
-			selectFields = append(selectFields, "auto_sync")
-			updates.AutoSync = *req.AutoSync
+			candidate.AutoSync = updates.AutoSync
 		}
 		if req.RateMultiplier != nil {
-			if *req.RateMultiplier < 0 {
-				return 0, fmt.Errorf("倍率不能小于 0")
-			}
-			selectFields = append(selectFields, "rate_multiplier")
-			updates.RateMultiplier = *req.RateMultiplier
-		}
-		if req.RateMultiplierAutoSynced != nil {
-			selectFields = append(selectFields, "rate_multiplier_auto_synced")
-			updates.RateMultiplierAutoSynced = *req.RateMultiplierAutoSynced
-		} else if req.RateMultiplier != nil {
-			selectFields = append(selectFields, "rate_multiplier_auto_synced")
-			updates.RateMultiplierAutoSynced = false
+			candidate.RateMultiplier = updates.RateMultiplier
 		}
 		if req.Priority != nil {
-			if *req.Priority < 0 {
-				return 0, fmt.Errorf("优先级不能小于 0")
-			}
-			selectFields = append(selectFields, "priority")
-			updates.Priority = *req.Priority
+			candidate.Priority = updates.Priority
 		}
-		if req.AutoGroup != nil {
-			selectFields = append(selectFields, "auto_group")
-			updates.AutoGroup = *req.AutoGroup
+		keyCount := len(oldChannel.Keys) - len(req.KeysToDelete) + len(req.KeysToAdd)
+		if keyCount < 0 {
+			keyCount = 0
 		}
-		if req.CustomHeader != nil {
-			selectFields = append(selectFields, "custom_header")
-			updates.CustomHeader = *req.CustomHeader
+		candidate.Keys = make([]model.ChannelKey, keyCount)
+		// 校验会独立写入审计，必须在渠道与绑定的共同写事务之前完成。
+		if err := validateChannelWithProvider(ctx, &candidate); err != nil {
+			return nil, err
 		}
-		if req.ChannelProxy != nil {
-			selectFields = append(selectFields, "channel_proxy")
-			updates.ChannelProxy = req.ChannelProxy
-		}
-		if req.ParamOverride != nil {
-			selectFields = append(selectFields, "param_override")
-			updates.ParamOverride = req.ParamOverride
-		}
-		if req.ParamAppend != nil {
-			selectFields = append(selectFields, "param_append")
-			updates.ParamAppend = req.ParamAppend
-		}
-		if req.MatchRegex != nil {
-			selectFields = append(selectFields, "match_regex")
-			updates.MatchRegex = req.MatchRegex
-		}
+	}
 
-		if len(selectFields) > 0 || len(req.KeysToAdd) > 0 || len(req.KeysToDelete) > 0 {
-			candidate := oldChannel
-			if req.Name != nil {
-				candidate.Name = updates.Name
-			}
-			if req.Type != nil {
-				candidate.Type = updates.Type
-			}
-			if req.Enabled != nil {
-				candidate.Enabled = updates.Enabled
-			}
-			if req.BaseUrls != nil {
-				candidate.BaseUrls = updates.BaseUrls
-			}
-			if req.Model != nil || req.CustomModel != nil {
-				candidate.Model = updates.Model
-				if req.CustomModel != nil {
-					candidate.CustomModel = updates.CustomModel
-				}
-			}
-			if req.Proxy != nil {
-				candidate.Proxy = updates.Proxy
-			}
-			if req.AutoSync != nil {
-				candidate.AutoSync = updates.AutoSync
-			}
-			if req.RateMultiplier != nil {
-				candidate.RateMultiplier = updates.RateMultiplier
-			}
-			if req.Priority != nil {
-				candidate.Priority = updates.Priority
-			}
-			keyCount := len(oldChannel.Keys) - len(req.KeysToDelete) + len(req.KeysToAdd)
-			if keyCount < 0 {
-				keyCount = 0
-			}
-			candidate.Keys = make([]model.ChannelKey, keyCount)
-			if err := validateChannelWithProvider(ctx, &candidate); err != nil {
-				return 0, err
-			}
-		}
-
+	var affectedGroupIDs []int
+	var saved model.Channel
+	if err := channelSaveTransaction(ctx, req.ExtensionBindings, func(tx *gorm.DB) (int, error) {
+		var affectedGroupItemIDs []int
 		// 只有当有字段需要更新时才执行 UPDATE
 		if len(selectFields) > 0 {
 			if err := tx.Model(&model.Channel{}).Where("id = ?", req.ID).Select(selectFields).Updates(&updates).Error; err != nil {
