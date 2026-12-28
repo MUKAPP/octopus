@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -377,6 +379,13 @@ func (s *StateStore) ReserveQuota(ctx context.Context, in ReserveQuotaInput) (*Q
 
 var errQuotaLeaseUnavailable = errors.New("quota lease expired or already consumed")
 
+// 使用同一比较器锁定账本，不依赖数据库的字符串排序规则或明细返回顺序。
+func sortQuotaLedgers(rows []model.ExtensionQuotaReservation) {
+	slices.SortFunc(rows, func(a, b model.ExtensionQuotaReservation) int {
+		return cmp.Or(strings.Compare(a.ExtensionID, b.ExtensionID), strings.Compare(a.QuotaScopeID, b.QuotaScopeID), strings.Compare(a.SessionRef, b.SessionRef))
+	})
+}
+
 // ChargeQuota 在同一事务内扣减一次发送涉及的所有租约，只有提交成功才允许发包。
 func (s *StateStore) ChargeQuota(ctx context.Context, dispatchIDs ...string) (bool, error) {
 	if len(dispatchIDs) == 0 {
@@ -391,8 +400,7 @@ func (s *StateStore) ChargeQuota(ctx context.Context, dispatchIDs ...string) (bo
 		return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			// 不同发送可能以不同顺序匹配同一组账本，按固定顺序更新计数行。
 			var rows []model.ExtensionQuotaReservation
-			if err := tx.Where("dispatch_id IN ?", dispatchIDs).
-				Order("extension_id, quota_scope_id, session_ref").Find(&rows).Error; err != nil {
+			if err := tx.Where("dispatch_id IN ?", dispatchIDs).Find(&rows).Error; err != nil {
 				return err
 			}
 			if len(rows) != len(dispatchIDs) {
@@ -412,6 +420,7 @@ func (s *StateStore) ChargeQuota(ctx context.Context, dispatchIDs ...string) (bo
 				// 即使只有一份租约失效，也必须回滚其他行的状态转换。
 				return errQuotaLeaseUnavailable
 			}
+			sortQuotaLedgers(rows)
 			for _, row := range rows {
 				upd := tx.Model(&model.ExtensionSessionState{}).
 					Where("extension_id = ? AND quota_scope_id = ? AND session_ref = ? AND reserved_calls > 0",
@@ -615,6 +624,7 @@ func (s *StateStore) ReclaimExpiredLeases(ctx context.Context) (int64, error) {
 			}
 			// 先锁本批全部明细，再锁计数行，与结算保持明细 -> 计数的顺序。
 			// 否则混合 reserved / charged 回收可能与迟到结算互相等待。
+			sortQuotaLedgers(rolledBack)
 			for _, row := range rolledBack {
 				if err := tx.Model(&model.ExtensionSessionState{}).
 					Where("extension_id = ? AND quota_scope_id = ? AND session_ref = ? AND reserved_calls > 0",
