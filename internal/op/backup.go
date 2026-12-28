@@ -116,7 +116,6 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 		}
 	}
 
-	conn := db.GetDB().WithContext(ctx)
 	res := &model.DBImportResult{RowsAffected: map[string]int64{}}
 
 	// 导入前先持写锁并锁内 flush，避免把本实例未落库的增量重复叠加进导入结果。
@@ -150,7 +149,8 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 		}
 	}
 
-	err := conn.Transaction(func(tx *gorm.DB) error {
+	hasResources := len(dump.Channels) > 0 || len(dump.Groups) > 0 || len(dump.APIKeys) > 0
+	err := resourceTransaction(ctx, hasResources, func(tx *gorm.DB) error {
 		// base tables
 		channels := make([]channelImportRow, len(dump.Channels))
 		channelsCopy := make([]model.Channel, len(dump.Channels))

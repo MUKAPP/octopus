@@ -83,12 +83,13 @@ func GroupCreate(group *model.Group, ctx context.Context) error {
 	if group.Generation <= 0 {
 		group.Generation = snowflake.GenerateID()
 	}
-	if err := db.GetDB().WithContext(ctx).Create(group).Error; err != nil {
+	if err := resourceTransaction(ctx, true, func(tx *gorm.DB) error {
+		return tx.Create(group).Error
+	}); err != nil {
 		return err
 	}
 	groupCache.Set(group.ID, *group)
 	groupMap.Set(group.Name, *group)
-	reloadExtensionSnapshot()
 	publishDomainEvent(extension.EventGroupCreated, groupEventPayload(group))
 	return nil
 }
@@ -201,7 +202,6 @@ func GroupUpdate(req *model.GroupUpdateRequest, ctx context.Context) (*model.Gro
 	if oldName != "" && oldName != group.Name {
 		groupMap.Del(oldName)
 	}
-	reloadExtensionSnapshot()
 	publishDomainEvent(extension.EventGroupUpdated, groupEventPayload(&group))
 	return &group, nil
 }
@@ -212,30 +212,20 @@ func GroupDel(id int, ctx context.Context) error {
 		return fmt.Errorf("group not found")
 	}
 
-	tx := db.GetDB().WithContext(ctx).Begin()
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
+	if err := resourceTransaction(ctx, true, func(tx *gorm.DB) error {
+		if err := tx.Where("group_id = ?", id).Delete(&model.GroupItem{}).Error; err != nil {
+			return fmt.Errorf("failed to delete group items: %w", err)
 		}
-	}()
-
-	if err := tx.Where("group_id = ?", id).Delete(&model.GroupItem{}).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to delete group items: %w", err)
-	}
-
-	if err := tx.Delete(&model.Group{}, id).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to delete group: %w", err)
-	}
-
-	if err := tx.Commit().Error; err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
+		if err := tx.Delete(&model.Group{}, id).Error; err != nil {
+			return fmt.Errorf("failed to delete group: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 
 	groupCache.Del(id)
 	groupMap.Del(group.Name)
-	reloadExtensionSnapshot()
 	publishDomainEvent(extension.EventGroupDeleted, groupEventPayload(&group))
 	return nil
 }

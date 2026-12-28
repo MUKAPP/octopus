@@ -94,7 +94,7 @@ func validateChannelWithProvider(ctx context.Context, ch *model.Channel) error {
 	return nil
 }
 
-func channelSaveTransaction(ctx context.Context, bindings []model.ChannelExtensionBindingInput, save func(*gorm.DB) (int, error)) error {
+func channelSaveTransaction(ctx context.Context, creating bool, bindings []model.ChannelExtensionBindingInput, save func(*gorm.DB) (int, error)) error {
 	if len(bindings) > 0 {
 		mgr := extension.DefaultManager()
 		if mgr == nil {
@@ -102,7 +102,7 @@ func channelSaveTransaction(ctx context.Context, bindings []model.ChannelExtensi
 		}
 		return mgr.SaveChannelBindings(ctx, bindings, save)
 	}
-	return db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error { _, err := save(tx); return err })
+	return resourceTransaction(ctx, creating, func(tx *gorm.DB) error { _, err := save(tx); return err })
 }
 
 func ChannelCreate(channel *model.Channel, ctx context.Context) error {
@@ -121,7 +121,7 @@ func ChannelCreate(channel *model.Channel, ctx context.Context) error {
 	if err := validateChannelWithProvider(ctx, channel); err != nil {
 		return err
 	}
-	if err := channelSaveTransaction(ctx, channel.ExtensionBindings, func(tx *gorm.DB) (int, error) {
+	if err := channelSaveTransaction(ctx, true, channel.ExtensionBindings, func(tx *gorm.DB) (int, error) {
 		if err := tx.Create(channel).Error; err != nil {
 			return 0, err
 		}
@@ -141,7 +141,6 @@ func ChannelCreate(channel *model.Channel, ctx context.Context) error {
 			channelKeyCache.Set(k.ID, k)
 		}
 	}
-	reloadExtensionSnapshot()
 	publishDomainEvent(extension.EventChannelCreated, channelEventPayload(channel))
 	return nil
 }
@@ -370,7 +369,7 @@ func ChannelUpdate(req *model.ChannelUpdateRequest, ctx context.Context) (*model
 
 	var affectedGroupIDs []int
 	var saved model.Channel
-	if err := channelSaveTransaction(ctx, req.ExtensionBindings, func(tx *gorm.DB) (int, error) {
+	if err := channelSaveTransaction(ctx, false, req.ExtensionBindings, func(tx *gorm.DB) (int, error) {
 		var affectedGroupItemIDs []int
 		// 只有当有字段需要更新时才执行 UPDATE
 		if len(selectFields) > 0 {
@@ -462,7 +461,6 @@ func ChannelUpdate(req *model.ChannelUpdateRequest, ctx context.Context) (*model
 			log.Errorf("failed to refresh group cache for group %d: %v", groupID, err)
 		}
 	}
-	reloadExtensionSnapshot()
 	publishDomainEvent(extension.EventChannelUpdated, channelEventPayload(&saved))
 	return &saved, nil
 }
@@ -497,65 +495,47 @@ func ChannelDel(id int, ctx context.Context) error {
 		return fmt.Errorf("channel not found")
 	}
 
-	// 开启事务
-	tx := db.GetDB().WithContext(ctx).Begin()
-	if tx.Error != nil {
-		return tx.Error
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
+	var affectedGroupIDs, affectedStatsModelIDs []int
+	if err := resourceTransaction(ctx, true, func(tx *gorm.DB) error {
+		// 获取所有受影响的 GroupID，用于刷新缓存
+		if err := tx.Model(&model.GroupItem{}).
+			Where("channel_id = ?", id).
+			Pluck("group_id", &affectedGroupIDs).Error; err != nil {
+			return fmt.Errorf("failed to get affected groups: %w", err)
 		}
-	}()
 
-	// 获取所有受影响的 GroupID，用于刷新缓存
-	var affectedGroupIDs []int
-	if err := tx.Model(&model.GroupItem{}).
-		Where("channel_id = ?", id).
-		Pluck("group_id", &affectedGroupIDs).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to get affected groups: %w", err)
-	}
+		// StatsModel 使用自身的主键；只按渠道 ID 清理，不能把 GroupItem.ID 当作统计 ID。
+		if err := tx.Model(&model.StatsModel{}).
+			Where("channel_id = ?", id).
+			Pluck("id", &affectedStatsModelIDs).Error; err != nil {
+			return fmt.Errorf("failed to get affected model stats: %w", err)
+		}
+		if err := tx.Where("channel_id = ?", id).Delete(&model.StatsModel{}).Error; err != nil {
+			return fmt.Errorf("failed to delete model stats: %w", err)
+		}
 
-	// StatsModel 使用自身的主键；只按渠道 ID 清理，不能把 GroupItem.ID 当作统计 ID。
-	var affectedStatsModelIDs []int
-	if err := tx.Model(&model.StatsModel{}).
-		Where("channel_id = ?", id).
-		Pluck("id", &affectedStatsModelIDs).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to get affected model stats: %w", err)
-	}
-	if err := tx.Where("channel_id = ?", id).Delete(&model.StatsModel{}).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to delete model stats: %w", err)
-	}
+		// 删除所有引用该渠道的 GroupItem
+		if err := tx.Where("channel_id = ?", id).Delete(&model.GroupItem{}).Error; err != nil {
+			return fmt.Errorf("failed to delete group items: %w", err)
+		}
 
-	// 删除所有引用该渠道的 GroupItem
-	if err := tx.Where("channel_id = ?", id).Delete(&model.GroupItem{}).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to delete group items: %w", err)
-	}
+		// 删除渠道 keys
+		if err := tx.Where("channel_id = ?", id).Delete(&model.ChannelKey{}).Error; err != nil {
+			return fmt.Errorf("failed to delete channel keys: %w", err)
+		}
 
-	// 删除渠道 keys
-	if err := tx.Where("channel_id = ?", id).Delete(&model.ChannelKey{}).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to delete channel keys: %w", err)
-	}
+		// 删除统计数据
+		if err := tx.Where("channel_id = ?", id).Delete(&model.StatsChannel{}).Error; err != nil {
+			return fmt.Errorf("failed to delete channel stats: %w", err)
+		}
 
-	// 删除统计数据
-	if err := tx.Where("channel_id = ?", id).Delete(&model.StatsChannel{}).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to delete channel stats: %w", err)
-	}
-
-	// 删除渠道
-	if err := tx.Delete(&model.Channel{}, id).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to delete channel: %w", err)
-	}
-
-	if err := tx.Commit().Error; err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
+		// 删除渠道
+		if err := tx.Delete(&model.Channel{}, id).Error; err != nil {
+			return fmt.Errorf("failed to delete channel: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 
 	// 先移除渠道缓存，阻止在途请求在删除后重新写入统计。
@@ -582,7 +562,6 @@ func ChannelDel(id int, ctx context.Context) error {
 			log.Warnf("failed to refresh group cache for group %d: %v", groupID, err)
 		}
 	}
-	reloadExtensionSnapshot()
 	publishDomainEvent(extension.EventChannelDeleted, channelEventPayload(&ch))
 
 	return nil

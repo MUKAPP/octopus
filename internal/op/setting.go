@@ -14,6 +14,7 @@ import (
 	"github.com/bestruirui/octopus/internal/extension/conversation"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
+	"gorm.io/gorm"
 )
 
 var settingCache = cache.New[model.SettingKey, string](16)
@@ -183,10 +184,11 @@ func SyncExtensionClientProfile() {
 	conversation.SetDefaultClientProfile(profile)
 }
 
-func reloadExtensionSnapshot() {
-	if mgr := extension.DefaultManager(); mgr != nil {
-		_ = mgr.Reload(context.Background())
+func resourceTransaction(ctx context.Context, changesGeneration bool, apply func(*gorm.DB) error) error {
+	if mgr := extension.DefaultManager(); changesGeneration && mgr != nil {
+		return mgr.WriteResourceChange(ctx, apply)
 	}
+	return db.GetDB().WithContext(ctx).Transaction(apply)
 }
 
 func publishDomainEvent(name string, payload map[string]any) {

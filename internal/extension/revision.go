@@ -22,6 +22,11 @@ func advanceRuntimeRevision(tx *gorm.DB) error {
 		Update("revision", gorm.Expr("revision + 1")))
 }
 
+// WriteResourceChange 将资源代次变更与共享修订一起提交，提交后发布重新校验绑定的快照。
+func (m *Manager) WriteResourceChange(ctx context.Context, apply func(*gorm.DB) error) error {
+	return m.writeAndPublish(ctx, "", apply)
+}
+
 // SyncRevision 跟进共享发布修订；缺包实例发布不可用状态，保留必要绑定的阻断。
 // 包分发由部署方负责，同修订下会重试缺包，补齐后无需再次发布。
 func (m *Manager) SyncRevision(ctx context.Context) error {

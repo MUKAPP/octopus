@@ -9,6 +9,7 @@ import (
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
 	"github.com/bestruirui/octopus/internal/utils/snowflake"
+	"gorm.io/gorm"
 )
 
 var apiKeyCache = cache.New[int, model.APIKey](16)
@@ -29,12 +30,13 @@ func APIKeyCreate(key *model.APIKey, ctx context.Context) error {
 	if key.Generation <= 0 {
 		key.Generation = snowflake.GenerateID()
 	}
-	if err := db.GetDB().WithContext(ctx).Create(key).Error; err != nil {
+	if err := resourceTransaction(ctx, true, func(tx *gorm.DB) error {
+		return tx.Create(key).Error
+	}); err != nil {
 		return fmt.Errorf("failed to create API key: %w", err)
 	}
 	apiKeyPublish(*key)
 	apiKeyIDMap.Set(key.APIKey, key.ID)
-	reloadExtensionSnapshot()
 	publishDomainEvent(extension.EventAPIKeyCreated, apiKeyEventPayload(key))
 	return nil
 }
@@ -54,7 +56,9 @@ func APIKeyUpdate(key *model.APIKey, ctx context.Context) error {
 			key.Generation = snowflake.GenerateID()
 		}
 	}
-	if err := db.GetDB().WithContext(ctx).Save(key).Error; err != nil {
+	if err := resourceTransaction(ctx, key.Generation != existing.Generation, func(tx *gorm.DB) error {
+		return tx.Save(key).Error
+	}); err != nil {
 		return fmt.Errorf("failed to update API key: %w", err)
 	}
 	if key.APIKey != existing.APIKey {
@@ -62,7 +66,6 @@ func APIKeyUpdate(key *model.APIKey, ctx context.Context) error {
 		apiKeyIDMap.Set(key.APIKey, key.ID)
 	}
 	apiKeyPublish(*key)
-	reloadExtensionSnapshot()
 	publishDomainEvent(extension.EventAPIKeyUpdated, apiKeyEventPayload(key))
 	return nil
 }
@@ -99,15 +102,19 @@ func APIKeyDelete(id int, ctx context.Context) error {
 	if err := StatsAPIKeyDel(id); err != nil {
 		return fmt.Errorf("failed to delete stats API key: %v", err)
 	}
-	result := db.GetDB().WithContext(ctx).Delete(&k)
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("API key not found")
-	}
-	if result.Error != nil {
-		return fmt.Errorf("failed to delete API key: %w", result.Error)
+	if err := resourceTransaction(ctx, true, func(tx *gorm.DB) error {
+		result := tx.Delete(&k)
+		if result.Error != nil {
+			return fmt.Errorf("failed to delete API key: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			return fmt.Errorf("API key not found")
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	apiKeyForget(k.ID)
-	reloadExtensionSnapshot()
 	if hasExisting {
 		apiKeyIDMap.Del(existing.APIKey)
 		publishDomainEvent(extension.EventAPIKeyDeleted, apiKeyEventPayload(&existing))
