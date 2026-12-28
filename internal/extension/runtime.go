@@ -39,46 +39,23 @@ type HostCallbacks struct {
 	KVCAS         func(ctx context.Context, scope, key string, expectedVersion int64, value any, ttlSeconds int64) (bool, int64, error)
 }
 
-func runWithInterrupt(ctx context.Context, vm *goja.Runtime, timeout time.Duration, fn func() error) error {
-	if err := ctx.Err(); err != nil {
+func runWithInterrupt(ctx context.Context, vm *goja.Runtime, fn func() error) error {
+	if err := context.Cause(ctx); err != nil {
 		return err
 	}
-	if timeout <= 0 {
-		timeout = time.Duration(DefaultTimeoutMS) * time.Millisecond
-	}
-	if timeout > time.Duration(MaxTimeoutMS)*time.Millisecond {
-		timeout = time.Duration(MaxTimeoutMS) * time.Millisecond
-	}
-	if deadline, ok := ctx.Deadline(); ok {
-		if rem := time.Until(deadline); rem <= 0 {
-			return context.DeadlineExceeded
-		} else if rem < timeout {
-			timeout = rem
-		}
-	}
-
-	done := make(chan struct{})
-	timer := time.AfterFunc(timeout, func() {
-		vm.Interrupt(errExecTimeout)
-	})
-	defer func() {
-		timer.Stop()
-		close(done)
-	}()
-
-	go func() {
-		select {
-		case <-ctx.Done():
-			vm.Interrupt(ctx.Err())
-		case <-done:
-		}
-	}()
+	// 初始化与调用共享一个截止时间，避免独立计时器和上下文竞争返回不同错误。
+	stop := context.AfterFunc(ctx, func() { vm.Interrupt(context.Cause(ctx)) })
+	defer stop()
 
 	var execErr error
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				execErr = fmt.Errorf("extension panic: %v", r)
+				if intr, ok := r.(*goja.InterruptedError); ok {
+					execErr = intr
+				} else {
+					execErr = fmt.Errorf("extension panic: %v", r)
+				}
 			}
 		}()
 		execErr = fn()
@@ -120,7 +97,7 @@ func extractCallablesMap(vm *goja.Runtime, obj *goja.Object, field string) map[s
 	return out
 }
 
-func extractDefinitionFromVM(vm *goja.Runtime, program *goja.Program, ctx context.Context, timeout time.Duration) (*compiledJSDefinition, error) {
+func extractDefinitionFromVM(vm *goja.Runtime, program *goja.Program, ctx context.Context) (*compiledJSDefinition, error) {
 	vm.SetMaxCallStackSize(maxCallStackSize)
 	defined := false
 	def := &compiledJSDefinition{
@@ -150,7 +127,7 @@ func extractDefinitionFromVM(vm *goja.Runtime, program *goja.Program, ctx contex
 		return nil, err
 	}
 
-	err := runWithInterrupt(ctx, vm, timeout, func() error {
+	err := runWithInterrupt(ctx, vm, func() error {
 		_, err := vm.RunProgram(program)
 		return err
 	})
@@ -175,9 +152,9 @@ func CompileJavaScript(manifest *Manifest, source string, digest string) (*Compi
 	}
 
 	vm := goja.New()
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeoutCause(context.Background(), 100*time.Millisecond, errExecTimeout)
 	defer cancel()
-	def, err := extractDefinitionFromVM(vm, program, ctx, 100*time.Millisecond)
+	def, err := extractDefinitionFromVM(vm, program, ctx)
 	if err != nil {
 		return nil, fmt.Errorf("validate entrypoint: %w", err)
 	}
@@ -250,13 +227,13 @@ func ExecuteHook(
 	if timeout <= 0 || timeout > time.Duration(MaxTimeoutMS)*time.Millisecond {
 		timeout = time.Duration(DefaultTimeoutMS) * time.Millisecond
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errExecTimeout)
 	defer cancel()
 
 	vm := goja.New()
 	vm.SetMaxCallStackSize(maxCallStackSize)
 
-	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx, timeout)
+	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx)
 	if err != nil {
 		return nil, time.Since(start), err
 	}
@@ -274,7 +251,7 @@ func ExecuteHook(
 
 	var result goja.Value
 	var exported any
-	err = runWithInterrupt(ctx, vm, timeout, func() error {
+	err = runWithInterrupt(ctx, vm, func() error {
 		var callErr error
 		result, callErr = fn(goja.Undefined(), jsCtxObj)
 		if callErr == nil && result != nil && !goja.IsUndefined(result) && !goja.IsNull(result) {
@@ -488,13 +465,13 @@ func ExecuteNamedFunction(
 	if timeout <= 0 || timeout > time.Duration(MaxTimeoutMS)*time.Millisecond {
 		timeout = time.Duration(DefaultTimeoutMS) * time.Millisecond
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errExecTimeout)
 	defer cancel()
 
 	vm := goja.New()
 	vm.SetMaxCallStackSize(maxCallStackSize)
 
-	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx, timeout)
+	def, err := extractDefinitionFromVM(vm, compiled.Program, ctx)
 	if err != nil {
 		return nil, time.Since(start), err
 	}
@@ -523,7 +500,7 @@ func ExecuteNamedFunction(
 
 	var result goja.Value
 	var exported any
-	err = runWithInterrupt(ctx, vm, timeout, func() error {
+	err = runWithInterrupt(ctx, vm, func() error {
 		var callErr error
 		result, callErr = fn(goja.Undefined(), jsCtxObj)
 		if callErr == nil && result != nil && !goja.IsUndefined(result) && !goja.IsNull(result) {
