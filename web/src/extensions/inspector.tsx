@@ -48,6 +48,13 @@ export function UITargetInspector() {
     useEffect(() => {
         if (!active) return;
 
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+            event.preventDefault();
+            event.stopPropagation();
+            extensionRegistry.setInspectorActive(false);
+        };
+
         const onMouseMove = (event: MouseEvent) => {
             const el = event.target instanceof Element ? event.target.closest('[data-octopus-id],[data-octopus-slot]') : null;
             if (!el || el.closest('[data-octopus-inspector="true"]')) {
@@ -72,11 +79,14 @@ export function UITargetInspector() {
             setSelected({ targetId: targetId || slotId || '', instanceId, slotId });
         };
 
+        window.addEventListener('keydown', onKeyDown, true);
         window.addEventListener('mousemove', onMouseMove, true);
         window.addEventListener('click', onClick, true);
         return () => {
+            window.removeEventListener('keydown', onKeyDown, true);
             window.removeEventListener('mousemove', onMouseMove, true);
             window.removeEventListener('click', onClick, true);
+            setSelected(null);
             setHoverRect(null);
         };
     }, [active]);
@@ -109,10 +119,7 @@ export function UITargetInspector() {
                         variant="ghost"
                         size="icon"
                         className="size-7 rounded-lg"
-                        onClick={() => {
-                            setSelected(null);
-                            extensionRegistry.setInspectorActive(false);
-                        }}
+                        onClick={() => extensionRegistry.setInspectorActive(false)}
                         aria-label={t('inspector.close')}
                     >
                         <X className="size-4" />
