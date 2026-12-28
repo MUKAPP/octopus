@@ -109,6 +109,7 @@ export function ExtensionBoundary<P extends object>({
     if (resolved.disabled) {
         content = (
             <div
+                inert
                 aria-disabled="true"
                 data-octopus-disabled-by={resolved.disabledBy}
                 title={resolved.disabledReason}
