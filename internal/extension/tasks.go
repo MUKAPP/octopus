@@ -45,11 +45,11 @@ func (m *Manager) SetTaskScheduler(s TaskScheduler) {
 	}
 	snap := m.snapshot.Load()
 	if snap != nil {
-		m.syncDynamicTasksLocked(snap, snap.Revision)
+		m.syncDynamicTasksLocked(snap)
 	}
 }
 
-func (m *Manager) syncDynamicTasksLocked(snap *Snapshot, previousRevision int64, metadataOnly ...bool) {
+func (m *Manager) syncDynamicTasksLocked(snap *Snapshot, metadataOnly ...bool) {
 	if m.scheduler == nil {
 		return
 	}
@@ -78,7 +78,7 @@ func (m *Manager) syncDynamicTasksLocked(snap *Snapshot, previousRevision int64,
 					cancel()
 				}
 				runOnStart := t.RunOnStart && !(len(metadataOnly) > 0 && metadataOnly[0]) &&
-					ae.Record.TaskStartSuppressedRevision <= previousRevision
+					ae.Record.TaskStartSuppressedRevision <= m.startupRevision
 				m.taskGeneration++
 				generation := m.taskGeneration
 				m.scheduledTasks[key] = scheduledTask{fingerprint: fp, generation: generation}
@@ -176,10 +176,7 @@ func (m *Manager) runTaskTick(ctx context.Context, extID, taskName, fingerprint 
 	if token != "" {
 		defer m.releaseTask(extID, taskName, token)
 	}
-	// 调度等待不消耗 Hook 的声明预算，但与执行一起受热更新和关闭取消。
-	runCtx, runCancel := context.WithTimeout(taskCtx, time.Duration(timeoutMS)*time.Millisecond)
-	defer runCancel()
-	if runCtx.Err() != nil {
+	if taskCtx.Err() != nil {
 		return
 	}
 
@@ -192,10 +189,19 @@ func (m *Manager) runTaskTick(ctx context.Context, extID, taskName, fingerprint 
 		},
 	}
 	projected := ProjectContext(in, ae.GrantedPermissions, cfg)
-	dec, dur, err := ExecuteHook(runCtx, ae.Compiled, HookOnTaskTick, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
+	// 仅覆盖本次调用的预算，由 ExecuteHook 在调度完成后统一计时。
+	compiled := *ae.Compiled
+	compiled.Timeout = time.Duration(timeoutMS) * time.Millisecond
+	dec, dur, err := ExecuteHook(taskCtx, &compiled, HookOnTaskTick, projected, ae.GrantedPermissions, m.buildCallbacks(ae, in))
 	if err != nil {
-		m.recordAudit(runCtx, 0, providerAuditBinding(ae), nil, HookOnTaskTick, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", map[string]any{"task": taskName}, dur, "")
+		m.recordAudit(taskCtx, 0, providerAuditBinding(ae), nil, HookOnTaskTick, ActionPass, "hook_error", sanitizeReasonCode(err.Error()), "", map[string]any{"task": taskName}, dur, "")
+		if m.metrics != nil {
+			m.metrics.RecordHookExecution(extID, HookOnTaskTick, dur, ActionPass, "hook_error", err, nil)
+		}
 		return
 	}
-	m.recordAudit(runCtx, 0, providerAuditBinding(ae), nil, HookOnTaskTick, ActionPass, decReason(dec), "", "", decAudit(dec), dur, "")
+	m.recordAudit(taskCtx, 0, providerAuditBinding(ae), nil, HookOnTaskTick, ActionPass, decReason(dec), "", "", decAudit(dec), dur, "")
+	if m.metrics != nil {
+		m.metrics.RecordHookExecution(extID, HookOnTaskTick, dur, ActionPass, decReason(dec), nil, decMetrics(dec))
+	}
 }

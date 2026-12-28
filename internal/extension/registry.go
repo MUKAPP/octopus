@@ -187,6 +187,7 @@ type Manager struct {
 	snapshot            atomic.Pointer[Snapshot]
 	compileCache        map[string]*CompiledExtension
 	scheduler           TaskScheduler
+	startupRevision     int64
 	scheduledTasks      map[string]scheduledTask
 	taskGeneration      uint64
 	runningTasks        map[string]context.CancelFunc
@@ -578,13 +579,13 @@ func (m *Manager) buildSnapshot(ctx context.Context, db *gorm.DB, strictID strin
 }
 
 func (m *Manager) publishSnapshotLocked(next *Snapshot, metadataOnly ...bool) {
-	previousRevision := next.Revision // 首次启动仍遵循清单的 runOnStart。
-	if previous := m.snapshot.Load(); previous != nil {
-		previousRevision = previous.Revision
+	if m.snapshot.Load() == nil {
+		// 只有冷启动建立基线。缺包重试或无关资源发布不能解除本次运行期间的导入抑制。
+		m.startupRevision = next.Revision
 	}
 	m.snapshot.Store(next)
 	m.pruneCompileCacheLocked(next)
-	m.syncDynamicTasksLocked(next, previousRevision, metadataOnly...)
+	m.syncDynamicTasksLocked(next, metadataOnly...)
 }
 
 // pruneCompileCacheLocked 释放当前快照之外的缓存引用；在途快照继续持有旧编译结果。
