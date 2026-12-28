@@ -207,8 +207,8 @@ type RoutingPolicy struct {
 	ID         string `json:"id" gorm:"primaryKey;size:128"`
 	Version    int    `json:"version" gorm:"not null;default:1"`
 	Name       string `json:"name,omitempty" gorm:"size:255"`
-	Enabled    bool   `json:"enabled" gorm:"default:true;index"`
-	Priority   int    `json:"priority" gorm:"default:100;index"`
+	Enabled    bool   `json:"enabled" gorm:"index"`
+	Priority   int    `json:"priority" gorm:"index"`
 	PolicyYAML string `json:"policy_yaml,omitempty" gorm:"type:text"`
 	PolicyJSON string `json:"policy_json" gorm:"type:text;not null"`
 	Revision   int64  `json:"revision" gorm:"default:1;not null"`
