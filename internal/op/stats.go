@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
 	"github.com/bestruirui/octopus/internal/utils/log"
@@ -730,6 +731,7 @@ type StatsAnalyticsDimensions struct {
 	TaskTypes        []string                  `json:"task_types"`
 	ClientProtocols  []string                  `json:"client_protocols"`
 	ErrorCategories  []string                  `json:"error_categories"`
+	ExtraDimensions  map[string][]string       `json:"extra_dimensions,omitempty"`
 }
 
 type statsUsageEntityKey struct {
@@ -1035,6 +1037,39 @@ func StatsAnalyticsDimensionsGetForRange(ctx context.Context, startDate, endDate
 	}
 	if err := statsAnalyticsDetailDimensions(ctx, filter, &dims); err != nil {
 		return dims, err
+	}
+	if mgr := extension.DefaultManager(); mgr != nil {
+		startStr, endStr := "", ""
+		if startDate != nil {
+			startStr = *startDate
+		}
+		if endDate != nil {
+			endStr = *endDate
+		}
+		existing := map[string][]string{
+			"models":            dims.Models,
+			"actual_models":     dims.ActualModels,
+			"streams":           dims.Streams,
+			"reasoning_efforts": dims.ReasoningEfforts,
+			"task_types":        dims.TaskTypes,
+			"client_protocols":  dims.ClientProtocols,
+			"error_categories":  dims.ErrorCategories,
+		}
+		if res, err := mgr.InvokeStatsDimension(ctx, extension.StatsDimensionInput{
+			StartDate:          startStr,
+			EndDate:            endStr,
+			ExistingDimensions: existing,
+		}); err == nil && res != nil && len(res.Dimensions) > 0 {
+			extra := make(map[string][]string, len(res.Dimensions))
+			for _, d := range res.Dimensions {
+				if d.Name != "" {
+					extra[d.Name] = append([]string(nil), d.Values...)
+				}
+			}
+			if len(extra) > 0 {
+				dims.ExtraDimensions = extra
+			}
+		}
 	}
 	return dims, nil
 }

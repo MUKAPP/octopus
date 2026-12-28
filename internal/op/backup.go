@@ -7,6 +7,7 @@ import (
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
+	"github.com/bestruirui/octopus/internal/utils/snowflake"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -152,10 +153,15 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 	err := conn.Transaction(func(tx *gorm.DB) error {
 		// base tables
 		channels := make([]channelImportRow, len(dump.Channels))
+		channelsCopy := make([]model.Channel, len(dump.Channels))
 		for i := range dump.Channels {
+			channelsCopy[i] = dump.Channels[i]
+			if channelsCopy[i].Generation <= 0 {
+				channelsCopy[i].Generation = snowflake.GenerateID()
+			}
 			channels[i] = channelImportRow{
-				Channel:        &dump.Channels[i],
-				RateMultiplier: &dump.Channels[i].RateMultiplier,
+				Channel:        &channelsCopy[i],
+				RateMultiplier: &channelsCopy[i].RateMultiplier,
 			}
 		}
 		if n, err := createDoNothing(tx.Table("channels"), channels); err != nil {
@@ -168,7 +174,14 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 		} else {
 			res.RowsAffected["channel_keys"] = n
 		}
-		if n, err := createDoNothing(tx, dump.Groups); err != nil {
+		groupsCopy := make([]model.Group, len(dump.Groups))
+		for i := range dump.Groups {
+			groupsCopy[i] = dump.Groups[i]
+			if groupsCopy[i].Generation <= 0 {
+				groupsCopy[i].Generation = snowflake.GenerateID()
+			}
+		}
+		if n, err := createDoNothing(tx, groupsCopy); err != nil {
 			return fmt.Errorf("import groups: %w", err)
 		} else {
 			res.RowsAffected["groups"] = n
@@ -183,7 +196,14 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 		} else {
 			res.RowsAffected["llm_infos"] = n
 		}
-		if n, err := createDoNothing(tx, dump.APIKeys); err != nil {
+		apiKeysCopy := make([]model.APIKey, len(dump.APIKeys))
+		for i := range dump.APIKeys {
+			apiKeysCopy[i] = dump.APIKeys[i]
+			if apiKeysCopy[i].Generation <= 0 {
+				apiKeysCopy[i].Generation = snowflake.GenerateID()
+			}
+		}
+		if n, err := createDoNothing(tx, apiKeysCopy); err != nil {
 			return fmt.Errorf("import api_keys: %w", err)
 		} else {
 			res.RowsAffected["api_keys"] = n

@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -57,9 +58,21 @@ func syncModels(parent context.Context) {
 		fetchModels, err := helper.FetchModels(ctx, channel)
 		if err != nil {
 			log.Warnf("渠道 %s 获取模型失败，跳过本次同步：%v", channel.Name, err)
+			op.NotifyExtensionAsync(
+				"channel.sync_failed",
+				"warning",
+				"Channel model sync failed",
+				fmt.Sprintf("Channel %s (#%d) failed to fetch models", channel.Name, channel.ID),
+				map[string]any{
+					"channelId": channel.ID,
+					"name":      channel.Name,
+					"type":      string(channel.Type),
+				},
+			)
 			totalNewModels = appendUniqueModelNames(totalNewModels, oldModels, seenTotalNewModels)
 			continue
 		}
+		fetchModels = helper.ApplyModelDiscover(ctx, channel, fetchModels)
 		newModels, shouldUpdate := selectModelsForSync(oldModels, fetchModels)
 		if !shouldUpdate {
 			log.Warnf("渠道 %s 未返回任何模型，跳过本次同步", channel.Name)

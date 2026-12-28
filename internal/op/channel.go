@@ -12,6 +12,7 @@ import (
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
 	"github.com/bestruirui/octopus/internal/utils/log"
+	"github.com/bestruirui/octopus/internal/utils/snowflake"
 	"github.com/bestruirui/octopus/internal/utils/xstrings"
 	"gorm.io/gorm"
 )
@@ -45,6 +46,22 @@ func countChannelModels(autoModels, customModels string) int {
 		}
 	}
 	return len(seen)
+}
+
+func channelEventPayload(ch *model.Channel) map[string]any {
+	if ch == nil {
+		return nil
+	}
+	return map[string]any{
+		"channelId":      ch.ID,
+		"name":           ch.Name,
+		"type":           string(ch.Type),
+		"enabled":        ch.Enabled,
+		"priority":       ch.Priority,
+		"rateMultiplier": ch.RateMultiplier,
+		"keyCount":       len(ch.Keys),
+		"modelCount":     countChannelModels(ch.Model, ch.CustomModel),
+	}
 }
 
 func validateChannelWithProvider(ctx context.Context, ch *model.Channel) error {
@@ -98,6 +115,9 @@ func ChannelCreate(channel *model.Channel, ctx context.Context) error {
 	if channel.RateMultiplier == 0 {
 		channel.RateMultiplier = 1
 	}
+	if channel.Generation <= 0 {
+		channel.Generation = snowflake.GenerateID()
+	}
 	if err := validateChannelWithProvider(ctx, channel); err != nil {
 		return err
 	}
@@ -121,6 +141,8 @@ func ChannelCreate(channel *model.Channel, ctx context.Context) error {
 			channelKeyCache.Set(k.ID, k)
 		}
 	}
+	reloadExtensionSnapshot()
+	publishDomainEvent(extension.EventChannelCreated, channelEventPayload(channel))
 	return nil
 }
 
@@ -439,6 +461,8 @@ func ChannelUpdate(req *model.ChannelUpdateRequest, ctx context.Context) (*model
 			log.Errorf("failed to refresh group cache for group %d: %v", groupID, err)
 		}
 	}
+	reloadExtensionSnapshot()
+	publishDomainEvent(extension.EventChannelUpdated, channelEventPayload(&saved))
 	return &saved, nil
 }
 
@@ -452,6 +476,17 @@ func ChannelEnabled(id int, enabled bool, ctx context.Context) error {
 	}
 	oldChannel.Enabled = enabled
 	channelCache.Set(id, oldChannel)
+	payload := channelEventPayload(&oldChannel)
+	publishDomainEvent(extension.EventChannelEnabled, payload)
+	if !enabled {
+		NotifyExtensionAsync(
+			"channel.disabled",
+			"info",
+			"Channel disabled",
+			fmt.Sprintf("Channel %s (#%d) disabled", oldChannel.Name, id),
+			payload,
+		)
+	}
 	return nil
 }
 
@@ -546,6 +581,8 @@ func ChannelDel(id int, ctx context.Context) error {
 			log.Warnf("failed to refresh group cache for group %d: %v", groupID, err)
 		}
 	}
+	reloadExtensionSnapshot()
+	publishDomainEvent(extension.EventChannelDeleted, channelEventPayload(&ch))
 
 	return nil
 }

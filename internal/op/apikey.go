@@ -5,19 +5,37 @@ import (
 	"fmt"
 
 	"github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
+	"github.com/bestruirui/octopus/internal/utils/snowflake"
 )
 
 var apiKeyCache = cache.New[int, model.APIKey](16)
 var apiKeyIDMap = cache.New[string, int](16)
 
+func apiKeyEventPayload(k *model.APIKey) map[string]any {
+	if k == nil {
+		return nil
+	}
+	return map[string]any{
+		"apiKeyId": k.ID,
+		"name":     k.Name,
+		"enabled":  k.Enabled,
+	}
+}
+
 func APIKeyCreate(key *model.APIKey, ctx context.Context) error {
+	if key.Generation <= 0 {
+		key.Generation = snowflake.GenerateID()
+	}
 	if err := db.GetDB().WithContext(ctx).Create(key).Error; err != nil {
 		return fmt.Errorf("failed to create API key: %w", err)
 	}
 	apiKeyPublish(*key)
 	apiKeyIDMap.Set(key.APIKey, key.ID)
+	reloadExtensionSnapshot()
+	publishDomainEvent(extension.EventAPIKeyCreated, apiKeyEventPayload(key))
 	return nil
 }
 
@@ -29,6 +47,13 @@ func APIKeyUpdate(key *model.APIKey, ctx context.Context) error {
 	if key.APIKey == "" {
 		key.APIKey = existing.APIKey
 	}
+	if key.Generation <= 0 {
+		if existing.Generation > 0 {
+			key.Generation = existing.Generation
+		} else {
+			key.Generation = snowflake.GenerateID()
+		}
+	}
 	if err := db.GetDB().WithContext(ctx).Save(key).Error; err != nil {
 		return fmt.Errorf("failed to update API key: %w", err)
 	}
@@ -37,6 +62,8 @@ func APIKeyUpdate(key *model.APIKey, ctx context.Context) error {
 		apiKeyIDMap.Set(key.APIKey, key.ID)
 	}
 	apiKeyPublish(*key)
+	reloadExtensionSnapshot()
+	publishDomainEvent(extension.EventAPIKeyUpdated, apiKeyEventPayload(key))
 	return nil
 }
 
@@ -65,6 +92,7 @@ func APIKeyGetByAPIKey(apiKey string, ctx context.Context) (model.APIKey, error)
 }
 
 func APIKeyDelete(id int, ctx context.Context) error {
+	existing, hasExisting := apiKeyCache.Get(id)
 	k := model.APIKey{
 		ID: id,
 	}
@@ -79,7 +107,14 @@ func APIKeyDelete(id int, ctx context.Context) error {
 		return fmt.Errorf("failed to delete API key: %w", result.Error)
 	}
 	apiKeyForget(k.ID)
-	apiKeyIDMap.Del(k.APIKey)
+	reloadExtensionSnapshot()
+	if hasExisting {
+		apiKeyIDMap.Del(existing.APIKey)
+		publishDomainEvent(extension.EventAPIKeyDeleted, apiKeyEventPayload(&existing))
+	} else {
+		apiKeyIDMap.Del(k.APIKey)
+		publishDomainEvent(extension.EventAPIKeyDeleted, map[string]any{"apiKeyId": id})
+	}
 	return nil
 }
 

@@ -5,8 +5,10 @@ import (
 	"fmt"
 
 	"github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
+	"github.com/bestruirui/octopus/internal/utils/snowflake"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -65,12 +67,29 @@ func GroupGetEnabledMap(name string, ctx context.Context) (model.Group, error) {
 	return group, nil
 }
 
+func groupEventPayload(g *model.Group) map[string]any {
+	if g == nil {
+		return nil
+	}
+	return map[string]any{
+		"groupId":   g.ID,
+		"name":      g.Name,
+		"mode":      int(g.Mode),
+		"itemCount": len(g.Items),
+	}
+}
+
 func GroupCreate(group *model.Group, ctx context.Context) error {
+	if group.Generation <= 0 {
+		group.Generation = snowflake.GenerateID()
+	}
 	if err := db.GetDB().WithContext(ctx).Create(group).Error; err != nil {
 		return err
 	}
 	groupCache.Set(group.ID, *group)
 	groupMap.Set(group.Name, *group)
+	reloadExtensionSnapshot()
+	publishDomainEvent(extension.EventGroupCreated, groupEventPayload(group))
 	return nil
 }
 
@@ -182,6 +201,8 @@ func GroupUpdate(req *model.GroupUpdateRequest, ctx context.Context) (*model.Gro
 	if oldName != "" && oldName != group.Name {
 		groupMap.Del(oldName)
 	}
+	reloadExtensionSnapshot()
+	publishDomainEvent(extension.EventGroupUpdated, groupEventPayload(&group))
 	return &group, nil
 }
 
@@ -214,6 +235,8 @@ func GroupDel(id int, ctx context.Context) error {
 
 	groupCache.Del(id)
 	groupMap.Del(group.Name)
+	reloadExtensionSnapshot()
+	publishDomainEvent(extension.EventGroupDeleted, groupEventPayload(&group))
 	return nil
 }
 
@@ -226,7 +249,13 @@ func GroupItemAdd(item *model.GroupItem, ctx context.Context) error {
 		return err
 	}
 
-	return groupRefreshCacheByID(item.GroupID, ctx)
+	if err := groupRefreshCacheByID(item.GroupID, ctx); err != nil {
+		return err
+	}
+	if g, ok := groupCache.Get(item.GroupID); ok {
+		publishDomainEvent(extension.EventGroupUpdated, groupEventPayload(&g))
+	}
+	return nil
 }
 
 func GroupItemBatchAdd(groupID int, items []model.GroupIDAndLLMName, ctx context.Context) error {
@@ -284,7 +313,13 @@ func GroupItemBatchAdd(groupID int, items []model.GroupIDAndLLMName, ctx context
 		return fmt.Errorf("failed to create group items: %w", err)
 	}
 
-	return groupRefreshCacheByID(groupID, ctx)
+	if err := groupRefreshCacheByID(groupID, ctx); err != nil {
+		return err
+	}
+	if g, ok := groupCache.Get(groupID); ok {
+		publishDomainEvent(extension.EventGroupUpdated, groupEventPayload(&g))
+	}
+	return nil
 }
 
 func GroupItemUpdate(item *model.GroupItem, ctx context.Context) error {
@@ -294,7 +329,13 @@ func GroupItemUpdate(item *model.GroupItem, ctx context.Context) error {
 		return err
 	}
 
-	return groupRefreshCacheByID(item.GroupID, ctx)
+	if err := groupRefreshCacheByID(item.GroupID, ctx); err != nil {
+		return err
+	}
+	if g, ok := groupCache.Get(item.GroupID); ok {
+		publishDomainEvent(extension.EventGroupUpdated, groupEventPayload(&g))
+	}
+	return nil
 }
 
 func GroupItemDel(id int, ctx context.Context) error {
@@ -307,7 +348,13 @@ func GroupItemDel(id int, ctx context.Context) error {
 		return err
 	}
 
-	return groupRefreshCacheByID(item.GroupID, ctx)
+	if err := groupRefreshCacheByID(item.GroupID, ctx); err != nil {
+		return err
+	}
+	if g, ok := groupCache.Get(item.GroupID); ok {
+		publishDomainEvent(extension.EventGroupUpdated, groupEventPayload(&g))
+	}
+	return nil
 }
 
 // GroupItemBatchDelByChannelAndModels 根据渠道ID和模型名称批量删除分组项
@@ -342,6 +389,11 @@ func GroupItemBatchDelByChannelAndModels(keys []model.GroupIDAndLLMName, ctx con
 
 	if err := groupRefreshCacheByIDs(groupIDs, ctx); err != nil {
 		return fmt.Errorf("failed to refresh group cache: %w", err)
+	}
+	for _, gid := range groupIDs {
+		if g, ok := groupCache.Get(gid); ok {
+			publishDomainEvent(extension.EventGroupUpdated, groupEventPayload(&g))
+		}
 	}
 
 	return nil

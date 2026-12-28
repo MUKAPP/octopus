@@ -84,6 +84,7 @@ func LLMUpdate(llmInfo model.LLMInfo, ctx context.Context) error {
 		return err
 	}
 	llmModelCache.Set(llmInfo.Name, llmInfo.LLMPrice)
+	publishDomainEvent(extension.EventModelUpdated, map[string]any{"model": llmInfo.Name, "action": "updated"})
 	return nil
 }
 
@@ -110,6 +111,7 @@ func LLMDelete(modelName string, ctx context.Context) error {
 		return err
 	}
 	llmModelCache.Del(modelName)
+	publishDomainEvent(extension.EventModelDeleted, map[string]any{"model": modelName, "action": "deleted"})
 	return nil
 }
 
@@ -139,6 +141,7 @@ func LLMBatchDelete(modelNames []string, ctx context.Context) error {
 		return err
 	}
 	llmModelCache.Del(normalizedNames...)
+	publishDomainEvent(extension.EventModelDeleted, map[string]any{"models": normalizedNames, "count": len(normalizedNames), "action": "batch_deleted"})
 	return nil
 }
 
@@ -175,6 +178,7 @@ func LLMCleanupGhosts(ctx context.Context) error {
 		return err
 	}
 	llmModelCache.Del(ghostModelNames...)
+	publishDomainEvent(extension.EventModelDeleted, map[string]any{"models": ghostModelNames, "count": len(ghostModelNames), "action": "cleanup_ghosts"})
 	return nil
 }
 
@@ -195,6 +199,7 @@ func LLMCreate(llmInfo model.LLMInfo, ctx context.Context) error {
 		return err
 	}
 	llmModelCache.Set(llmInfo.Name, llmInfo.LLMPrice)
+	publishDomainEvent(extension.EventModelUpdated, map[string]any{"model": llmInfo.Name, "action": "created"})
 	return nil
 }
 
@@ -239,6 +244,13 @@ func LLMBatchCreate(llmInfos []model.LLMInfo, ctx context.Context) error {
 	}
 	for _, llmInfo := range savedLLMInfos {
 		llmModelCache.Set(normalizeLLMName(llmInfo.Name), llmInfo.LLMPrice)
+	}
+	if len(savedLLMInfos) > 0 {
+		createdNames := make([]string, 0, len(savedLLMInfos))
+		for _, llmInfo := range savedLLMInfos {
+			createdNames = append(createdNames, normalizeLLMName(llmInfo.Name))
+		}
+		publishDomainEvent(extension.EventModelUpdated, map[string]any{"models": createdNames, "count": len(createdNames), "action": "batch_created"})
 	}
 	return nil
 }
@@ -287,6 +299,9 @@ func savePrices(llmInfos []model.LLMInfo, ctx context.Context, report *model.Pri
 	}
 	for _, llmInfo := range normalized {
 		llmModelCache.Set(llmInfo.Name, llmInfo.LLMPrice)
+	}
+	if len(normalized) > 0 {
+		publishDomainEvent(extension.EventModelUpdated, map[string]any{"count": len(normalized), "action": "saved"})
 	}
 	return nil
 }

@@ -2,10 +2,16 @@ package op
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
+	"time"
 
+	"github.com/bestruirui/octopus/internal/conf"
 	"github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/extension"
+	"github.com/bestruirui/octopus/internal/extension/conversation"
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/cache"
 )
@@ -47,6 +53,10 @@ func SettingSetString(key model.SettingKey, value string) error {
 		return fmt.Errorf("failed to set setting, key not found")
 	}
 	settingCache.Set(key, value)
+	if key == model.SettingKeyExtensionClientProfile {
+		SyncExtensionClientProfile()
+	}
+	publishDomainEvent(extension.EventSettingUpdated, map[string]any{"key": string(key)})
 	return nil
 }
 
@@ -86,6 +96,7 @@ func SettingSetInt(key model.SettingKey, value int) error {
 		return fmt.Errorf("failed to set setting, key not found")
 	}
 	settingCache.Set(key, strconv.Itoa(value))
+	publishDomainEvent(extension.EventSettingUpdated, map[string]any{"key": string(key)})
 	return nil
 }
 
@@ -120,5 +131,98 @@ func settingRefreshCache(ctx context.Context) error {
 	for _, setting := range settings {
 		settingCache.Set(setting.Key, setting.Value)
 	}
+	SyncExtensionClientProfile()
 	return nil
+}
+
+// SyncExtensionClientProfile 从配置与数据库设置同步加载默认的会话客户端分析配置。
+func SyncExtensionClientProfile() {
+	cfg := conf.AppConfig.Extensions.ClientProfile
+	rawSetting, err := SettingGetString(model.SettingKeyExtensionClientProfile)
+	if err != nil {
+		rawSetting = ""
+	}
+	trimmedSetting := strings.TrimSpace(rawSetting)
+
+	hasCfg := len(cfg.ExactAutoUserTexts) > 0 || len(cfg.AutoUserWrapperTags) > 0 || len(cfg.TrustedSourceKeys) > 0
+	if !hasCfg && trimmedSetting == "" {
+		conversation.SetDefaultClientProfile(nil)
+		return
+	}
+
+	profile := conversation.BuiltInClientProfile()
+	if len(cfg.ExactAutoUserTexts) > 0 {
+		profile.ExactAutoUserTexts = append([]string(nil), cfg.ExactAutoUserTexts...)
+	}
+	if len(cfg.AutoUserWrapperTags) > 0 {
+		profile.AutoUserWrapperTags = append([]string(nil), cfg.AutoUserWrapperTags...)
+	}
+	if len(cfg.TrustedSourceKeys) > 0 {
+		profile.TrustedSourceKeys = append([]string(nil), cfg.TrustedSourceKeys...)
+	}
+
+	if trimmedSetting != "" {
+		var parsed struct {
+			ExactAutoUserTexts  *[]string `json:"exactAutoUserTexts"`
+			AutoUserWrapperTags *[]string `json:"autoUserWrapperTags"`
+			TrustedSourceKeys   *[]string `json:"trustedSourceKeys"`
+		}
+		if err := json.Unmarshal([]byte(trimmedSetting), &parsed); err == nil {
+			if parsed.ExactAutoUserTexts != nil {
+				profile.ExactAutoUserTexts = append([]string(nil), (*parsed.ExactAutoUserTexts)...)
+			}
+			if parsed.AutoUserWrapperTags != nil {
+				profile.AutoUserWrapperTags = append([]string(nil), (*parsed.AutoUserWrapperTags)...)
+			}
+			if parsed.TrustedSourceKeys != nil {
+				profile.TrustedSourceKeys = append([]string(nil), (*parsed.TrustedSourceKeys)...)
+			}
+		}
+	}
+
+	conversation.SetDefaultClientProfile(profile)
+}
+
+func reloadExtensionSnapshot() {
+	if mgr := extension.DefaultManager(); mgr != nil {
+		_ = mgr.Reload(context.Background())
+	}
+}
+
+func publishDomainEvent(name string, payload map[string]any) {
+	if mgr := extension.DefaultManager(); mgr != nil {
+		mgr.PublishEvent(extension.DomainEvent{
+			Name:    name,
+			Payload: payload,
+		})
+	}
+}
+
+// NotifyExtensionAsync 异步调用 notify.dispatch 业务扩展点（仅在存在活跃覆盖时派发，fail-open 且脱敏）。
+func NotifyExtensionAsync(eventType, severity, title, summary string, metadata map[string]any) {
+	mgr := extension.DefaultManager()
+	if mgr == nil {
+		return
+	}
+	hasOverride := false
+	for _, p := range mgr.ListProviders() {
+		if p.Point == extension.ProviderNotifyDispatch && p.Overridden {
+			hasOverride = true
+			break
+		}
+	}
+	if !hasOverride {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = mgr.InvokeNotifyDispatch(ctx, extension.NotifyDispatchInput{
+			EventType: eventType,
+			Severity:  severity,
+			Title:     title,
+			Summary:   summary,
+			Metadata:  metadata,
+		})
+	}()
 }

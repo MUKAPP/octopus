@@ -12,7 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bestruirui/octopus/internal/extension"
 	"github.com/bestruirui/octopus/internal/model"
+	"github.com/bestruirui/octopus/internal/utils/xstrings"
 	"github.com/dlclark/regexp2"
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/transformer"
@@ -104,6 +106,51 @@ func FetchModels(ctx context.Context, request model.Channel) ([]string, error) {
 		return matchModel, nil
 	}
 	return fetchModel, nil
+}
+
+// ApplyModelDiscover 调用当前生效的 model.discover 扩展点合并或替换发现模型列表；异常或未启用时回退原列表。
+func ApplyModelDiscover(ctx context.Context, channel model.Channel, fetched []string) []string {
+	mgr := extension.DefaultManager()
+	if mgr == nil {
+		return fetched
+	}
+	existing := xstrings.SplitTrimCompact(",", channel.Model, channel.CustomModel)
+	res, err := mgr.InvokeModelDiscover(ctx, extension.ModelDiscoverInput{
+		ChannelID:      channel.ID,
+		ChannelName:    channel.Name,
+		ChannelType:    string(channel.Type),
+		ExistingModels: existing,
+		FetchedModels:  fetched,
+	})
+	if err != nil || res == nil {
+		return fetched
+	}
+	if res.Replace {
+		return append([]string(nil), res.Models...)
+	}
+	merged := make([]string, 0, len(fetched)+len(res.Models))
+	seen := make(map[string]struct{}, len(fetched)+len(res.Models))
+	for _, m := range fetched {
+		trimmed := strings.TrimSpace(m)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; !ok {
+			seen[trimmed] = struct{}{}
+			merged = append(merged, trimmed)
+		}
+	}
+	for _, m := range res.Models {
+		trimmed := strings.TrimSpace(m)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; !ok {
+			seen[trimmed] = struct{}{}
+			merged = append(merged, trimmed)
+		}
+	}
+	return merged
 }
 
 // refer: https://platform.openai.com/docs/api-reference/models/list
