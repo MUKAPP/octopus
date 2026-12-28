@@ -54,7 +54,7 @@ func (m *Manager) claimTaskOnce(ctx context.Context, revision, extensionRevision
 	token := ""
 	admitted := false
 	var delay time.Duration
-	err := m.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	claim := func(tx *gorm.DB) error {
 		current, err := lockRuntimeRevision(tx)
 		if err != nil {
 			return err
@@ -114,17 +114,28 @@ func (m *Manager) claimTaskOnce(ctx context.Context, revision, extensionRevision
 			token, admitted = owner, true
 		}
 		return nil
+	}
+	// SQLite 的读快照升级为写事务时可能已失效，必须重新读取修订与租约，不能只重试写入。
+	err := retrySQLiteBusy(ctx, isSQLiteDB(m.db), func() error {
+		token, admitted, delay = "", false, 0
+		return m.db.WithContext(ctx).Transaction(claim)
 	})
-	return token, admitted, delay, err
+	if err != nil {
+		return "", false, 0, err
+	}
+	return token, admitted, delay, nil
 }
 
 func (m *Manager) releaseTask(extID, taskName, token string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// 所有者 token 防止旧回调释放新持有者；保留下一次时间，完成后其它实例也不能补跑同周期。
-	if err := m.db.WithContext(ctx).Model(&model.ExtensionTaskLease{}).
-		Where("extension_id = ? AND task_name = ? AND owner_token = ?", extID, taskName, token).
-		Updates(map[string]any{"owner_token": "", "lease_expires_at": 0}).Error; err != nil {
+	err := retrySQLiteBusy(ctx, isSQLiteDB(m.db), func() error {
+		return m.db.WithContext(ctx).Model(&model.ExtensionTaskLease{}).
+			Where("extension_id = ? AND task_name = ? AND owner_token = ?", extID, taskName, token).
+			Updates(map[string]any{"owner_token": "", "lease_expires_at": 0}).Error
+	})
+	if err != nil {
 		log.Warnf("extension task %s lease release failed: %v", dynamicTaskKey(extID, taskName), err)
 	}
 }

@@ -379,6 +379,7 @@ http://localhost:5173
 - 发布历史的 `config_json` 和 `granted_permissions_json` 保留首次安装快照，`effective_config_json` 和 `effective_granted_permissions_json` 保存离开该版本前的状态。回滚优先恢复最后生效配置；当前版本回滚不改配置。回滚授权取当前授权与目标申请集合的交集，不恢复已撤权限、界面信任、已耗额度或私有 KV。只回收不被当前快照引用的编译缓存，在途请求继续使用旧快照；历史磁盘包保留供回滚。
 - 多实例须共享同一数据库，并由部署方向各实例分发相同版本与摘要的包。管理写入在同一事务推进共享快照修订；后台每 5 秒跟进，已开始的请求保留旧快照。缺包实例切换到该修订的不可用状态，匹配的 `required` / `enforce` 绑定按 `on_mismatch` 阻断，不继续使用旧包；补齐包后自动重试加载。同修订重载不重复注册任务，准备或提交失败保留原快照。
 - `tasks` 每项可声明 `executionMode: single_instance`（默认）或 `per_instance`，并继续使用 `intervalSeconds`、`timeoutMs`、`runOnStart`。单实例模式使用数据库时钟与跨版本共享租约，同一任务在一个间隔内至多准入一次；完成后保留下一次时间，实例退出后租约自动到期。它不保证崩溃后的业务恰好一次或补跑。逐实例模式每个实例执行，但仍检查共享修订并防止本机重入。热更新、权限撤销、停用、卸载和管理器关闭会回收调度，已排队的旧回调失效；配置导入同步到其它实例时也不触发 `runOnStart`。
+- SQLite 遇到短暂锁竞争时，任务准入和租约释放会有限次重试。每次准入重试都通过新事务重新检查共享修订和租约，不重复执行任务钩子。
 - 有私有状态格式的包可声明 `stateSchemaVersion`；切换到不同格式且已有 KV 时，目标清单须在 `compatibleStateVersions` 中列出当前格式（空字符串表示旧包未声明或重装后的未知格式）。宿主不运行包内迁移。配套界面可用 `ui.client.serverVersions: ">=1.0.0 <2.0.0"` 声明后端语义版本范围；不匹配时不下发界面贡献或资产，原因在界面清单的 `unavailable` 中返回，独立授权记录保持不变。单文件限制 8 MiB，整包限制 64 MiB；摘要、编译和资产响应使用同一次扫描的字节。
 - `POST /api/v1/extensions/bindings` 默认启用新绑定。传入 `enabled: false` 可创建禁用的绑定，即使设置了 `required: true` 也不会生效。
 - 渠道概览也会按 `match_json.channel_ids` 筛选全局绑定。渠道绑定的范围还包含其 `scope_id` 指定的渠道。其他条件在实际请求中匹配。
