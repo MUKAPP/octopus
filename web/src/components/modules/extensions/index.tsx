@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useReducedMotion } from 'motion/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
 import {
@@ -1908,6 +1909,24 @@ export function Extensions() {
     const t = useTranslations('extensions');
     const reportError = useManagementError();
     const queryClient = useQueryClient();
+    const reduceMotion = useReducedMotion();
+
+    const revealEdgeTab = (event: MouseEvent<HTMLDivElement>) => {
+        const list = event.currentTarget;
+        if (event.defaultPrevented || list.scrollWidth <= list.clientWidth) return;
+        const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null;
+        if (!tab) return;
+
+        // 仅边缘项向中间靠拢，给相邻入口留出空间，不滚动外层页面。
+        const bounds = list.getBoundingClientRect();
+        const item = tab.getBoundingClientRect();
+        const margin = Math.min(item.width, bounds.width / 4);
+        if (item.left - bounds.left >= margin && bounds.right - item.right >= margin) return;
+        list.scrollBy({
+            left: item.left - bounds.left + (item.width - bounds.width) / 2,
+            behavior: reduceMotion || event.detail === 0 ? 'instant' : 'smooth',
+        });
+    };
 
     const listQuery = useExtensionList();
     const providersQuery = useExtensionProviders();
@@ -1979,7 +1998,11 @@ export function Extensions() {
             </header>
 
             <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1">
-                <TabsList className="scrollbar w-full justify-start overflow-x-auto sm:w-fit">
+                {/* 触屏上避开文档右侧的拖动热区，页签本身保留原生横滑。 */}
+                <TabsList
+                    className="w-auto justify-start overflow-x-auto sm:w-fit pointer-fine:scrollbar pointer-coarse:max-sm:mx-3"
+                    onClick={revealEdgeTab}
+                >
                     <TabsTrigger value="installed">{t('tabs.installed')}</TabsTrigger>
                     <TabsTrigger value="discover">{t('tabs.discover')}</TabsTrigger>
                     <TabsTrigger value="bindings">{t('tabs.bindings')}</TabsTrigger>
