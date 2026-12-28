@@ -56,6 +56,8 @@ type RequestReplay struct {
 	OutboundJSON                         bool
 	OutboundHeaders                      http.Header
 	ClientProtocol, RequestModel         string
+	RequestType                          string
+	Stream                               bool
 }
 
 func (in *DryRunInput) selectReplay(hook Hook) error {
@@ -301,6 +303,26 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 		SessionSource:      session.Source,
 		SessionRef:         session.Ref,
 	}
+	if r := in.Replay; r != nil {
+		ctxIn.RequestType, ctxIn.Stream = r.RequestType, r.Stream
+		switch hook {
+		case HookOnRequestReceived:
+			// 收到原始请求时，宿主尚未解析出类型和流式模式。
+			ctxIn.RequestType, ctxIn.Stream = "", false
+		case HookOnRequestParsed:
+			// 解析钩子可能改写这两个字段，回放时读取补丁前的标准化值。
+			if !in.Truncated && r.Parsed != r.Normalized {
+				var parsed struct {
+					RequestType string `json:"request_type"`
+					Stream      bool   `json:"stream"`
+				}
+				if err := json.Unmarshal(rawBody, &parsed); err != nil {
+					return nil, fmt.Errorf("decode parsed request metadata: %w", err)
+				}
+				ctxIn.RequestType, ctxIn.Stream = parsed.RequestType, parsed.Stream
+			}
+		}
+	}
 	if in.ChannelID > 0 || in.GroupID > 0 {
 		ctxIn.Route = &RouteInfo{
 			ChannelID: in.ChannelID,
@@ -327,8 +349,10 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 		ctxIn.ResponseBody = rawBody
 		ctxIn.ResponseIsJSON = json.Valid(rawBody)
 	case HookOnStreamEvent:
+		ctxIn.Stream = true
 		ctxIn.StreamEventType = "message"
 		ctxIn.StreamEventData = rawBody
+		ctxIn.StreamEventIsTerminal = IsStreamEndEvent("", rawBody) || hasStreamTerminalFact(rawBody)
 	case HookOnError:
 		ctxIn.ErrorInfo = &ErrorSummary{StatusCode: http.StatusBadGateway, Retryable: true}
 	case HookOnTaskTick:
@@ -398,16 +422,17 @@ func (m *Manager) runPreparedDryRun(ctx context.Context, in DryRunInput, hook Ho
 	if execErr != nil {
 		res.Error = execErr.Error()
 		res.Decision = &Decision{Action: ActionSkipCandidate, Reason: "hook_error"}
-	} else if dec != nil && (dec.Action == ActionRewriteRequest || dec.Action == ActionRewriteResp || dec.Action == ActionRewriteEvent) && len(dec.Patch) > 0 && json.Valid(rawBody) {
-		opts := PatchOptions{RejectRootOp: true}
-		if hook == HookOnOutboundRequest {
-			opts.ProtectedPaths = []string{"/model", "/stream"}
+	} else if dec != nil && (dec.Action == ActionRewriteRequest || dec.Action == ActionRewriteResp || dec.Action == ActionRewriteEvent) && len(dec.Patch) > 0 {
+		if hook == HookOnStreamEvent {
+			res.PatchError = streamPatchBlockReason(rawBody, ctxIn.StreamEventIsTerminal)
 		}
-		patched, _, patchErr := ApplyJSONPatch(rawBody, dec.Patch, opts)
-		if patchErr != nil {
-			res.PatchError = patchErr.Error()
-		} else {
-			res.PatchedBody = string(patched)
+		if res.PatchError == "" {
+			patched, _, patchErr := applyHookPatch(hook, rawBody, dec.Patch)
+			if patchErr != nil {
+				res.PatchError = patchErr.Error()
+			} else {
+				res.PatchedBody = string(patched)
+			}
 		}
 	}
 	if execErr == nil && dec != nil && hook == HookOnOutboundRequest && (dec.Action == ActionRewriteRequest || dec.Action == ActionRewriteHeaders) && len(dec.HeadersPatch) > 0 {

@@ -649,10 +649,6 @@ func (m *Manager) RunBeforeCandidate(ctx context.Context, snap *Snapshot, scope 
 	return verdict
 }
 
-func outboundPatchOptions() PatchOptions {
-	return PatchOptions{ProtectedPaths: []string{"/model", "/stream"}, RejectRootOp: true}
-}
-
 // RunBeforeOutboundTransform 修改本次候选尝试的标准化请求副本。
 func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot, scope BindingScope, in *HookContextInput, body []byte) *Verdict {
 	verdict := &Verdict{Action: ActionPass, Body: body}
@@ -710,7 +706,7 @@ func (m *Manager) RunBeforeOutboundTransform(ctx context.Context, snap *Snapshot
 				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "extension patch conflict", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 				return verdict
 			}
-			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, outboundPatchOptions())
+			nextBody, paths, err := applyHookPatch(HookBeforeOutboundTransform, currentBody, dec.Patch)
 			if err != nil {
 				m.recordAudit(ctx, reqID, b, in.Route, HookBeforeOutboundTransform, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur, in.OriginalModel)
 				mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "extension patch failed", 0, b, algoVer, dec.Audit, "", dec.Metrics)
@@ -740,7 +736,6 @@ func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scop
 	algoVer := in.OutboundConv.AlgorithmVersion()
 	var mutatedPaths []string
 	var mutatedHeaders []string
-	opts := outboundPatchOptions()
 
 	for _, b := range bindings {
 		ae := b.Extension
@@ -795,7 +790,7 @@ func (m *Manager) RunOnOutboundRequest(ctx context.Context, snap *Snapshot, scop
 					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_conflict", "outbound patch conflict", 0, b, algoVer, dec.Audit, "", dec.Metrics)
 					return verdict
 				}
-				nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, opts)
+				nextBody, paths, err := applyHookPatch(HookOnOutboundRequest, currentBody, dec.Patch)
 				if err != nil {
 					m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundRequest, ActionSkipCandidate, "patch_error", sanitizeReasonCode(err.Error()), algoVer, dec.Audit, dur, in.OriginalModel)
 					mergeVerdictPriority(verdict, ActionSkipCandidate, "patch_error", "outbound patch failed", 0, b, algoVer, dec.Audit, "", dec.Metrics)
@@ -978,10 +973,6 @@ func (m *Manager) RunOnOutboundResponse(ctx context.Context, snap *Snapshot, sco
 	}
 	currentBody := body
 	var mutatedPaths []string
-	opts := PatchOptions{
-		ProtectedPaths: []string{"/usage", "/usageMetadata", "/message/usage", "/response/usage", "/model", "/id", "/error"},
-		RejectRootOp:   true,
-	}
 
 	for _, b := range bindings {
 		ae := b.Extension
@@ -1018,7 +1009,7 @@ func (m *Manager) RunOnOutboundResponse(ctx context.Context, snap *Snapshot, sco
 				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur, in.OriginalModel)
 				continue
 			}
-			nextBody, paths, err := ApplyJSONPatch(currentBody, dec.Patch, opts)
+			nextBody, paths, err := applyHookPatch(HookOnOutboundResponse, currentBody, dec.Patch)
 			if err != nil {
 				m.recordAudit(ctx, reqID, b, in.Route, HookOnOutboundResponse, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur, in.OriginalModel)
 				continue
@@ -1055,11 +1046,6 @@ func (m *Manager) runStreamEvent(ctx context.Context, bindings []*CompiledBindin
 	currentData := data
 	isTerminal = isTerminal || hasStreamTerminalFact(data)
 	var mutatedPaths []string
-	opts := PatchOptions{
-		ProtectedPaths: []string{"/usage", "/usageMetadata", "/message/usage", "/response/usage", "/error", "/type", "/response/id", "/response/status"},
-		RejectRootOp:   true,
-		MaxBytes:       MaxStreamEventBytes,
-	}
 
 	for _, b := range bindings {
 		if ctx.Err() != nil {
@@ -1093,25 +1079,15 @@ func (m *Manager) runStreamEvent(ctx context.Context, bindings []*CompiledBindin
 			continue
 		}
 		if dec.Action == ActionRewriteEvent {
-			if isTerminal {
-				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "terminal_event_protected", "terminal_event_protected", "", dec.Audit, dur, in.OriginalModel)
+			if reason := streamPatchBlockReason(currentData, isTerminal); reason != "" {
+				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, reason, reason, "", dec.Audit, dur, in.OriginalModel)
 				continue
-			}
-			if len(currentData) == 0 || currentData[0] != '{' {
-				trimmed := strings.TrimSpace(string(currentData))
-				if !strings.HasPrefix(trimmed, "{") {
-					m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "non_json_event", "non_json_event", "", dec.Audit, dur, in.OriginalModel)
-					continue
-				}
 			}
 			if hasPathConflict(mutatedPaths, dec.Patch) {
 				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_conflict", "patch_conflict", "", dec.Audit, dur, in.OriginalModel)
 				continue
 			}
-			nextData, paths, err := ApplyJSONPatch(currentData, dec.Patch, opts)
-			if err == nil {
-				err = validateStreamFacts(currentData, nextData)
-			}
+			nextData, paths, err := applyHookPatch(HookOnStreamEvent, currentData, dec.Patch)
 			if err != nil {
 				m.recordAuditContext(ctx, reqID, b, in.Route, HookOnStreamEvent, ActionPass, "patch_error", sanitizeReasonCode(err.Error()), "", dec.Audit, dur, in.OriginalModel)
 				continue

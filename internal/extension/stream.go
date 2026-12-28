@@ -3,6 +3,7 @@ package extension
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strconv"
@@ -219,6 +220,30 @@ func (s *StreamSession) report() {
 			"stream_dropped": stats.Dropped, "stream_budget_exceeded": stats.BudgetExceeded,
 		}, 0, s.input.OriginalModel)
 	}
+}
+
+// IsStreamEndEvent 识别结束整个流的事件，区别于仅结束单个 choice 的只读帧。
+func IsStreamEndEvent(eventType string, data []byte) bool {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("[DONE]")) || eventType == "message_stop" || eventType == "response.completed" {
+		return true
+	}
+	if eventType == "" && (bytes.Contains(data, []byte(`"message_stop"`)) || bytes.Contains(data, []byte(`"response.completed"`))) {
+		var payload struct {
+			Type string `json:"type"`
+		}
+		return json.Unmarshal(data, &payload) == nil && (payload.Type == "message_stop" || payload.Type == "response.completed")
+	}
+	return false
+}
+
+func streamPatchBlockReason(data []byte, terminal bool) string {
+	if terminal {
+		return "terminal_event_protected"
+	}
+	if trimmed := bytes.TrimSpace(data); len(trimmed) == 0 || trimmed[0] != '{' {
+		return "non_json_event"
+	}
+	return ""
 }
 
 // 计费、协议身份与终态字段即使通过替换祖先对象或新增字段也不能改变。

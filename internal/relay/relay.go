@@ -338,7 +338,7 @@ func (r *relayRun) registerActive() {
 	stream := r.internalRequest.Stream != nil && *r.internalRequest.Stream
 	op.RelayLogStoreStart(initialLog, r.metrics.StartTime, string(r.inboundType), stream)
 	if r.metrics.DebugEnabled {
-		op.RelayLogStoreDebugInbound(r.metrics.ID, r.stages.rawJSON, r.stages.beforeParsedPatch)
+		op.RelayLogStoreDebugInbound(r.metrics.ID, r.stages.rawJSON, r.stages.beforeParsedPatch, string(r.internalRequest.RequestType))
 		r.stages.rawJSON, r.stages.beforeParsedPatch = nil, nil
 	}
 	op.RelayActiveAdd(op.ActiveRelayRequest{
@@ -1185,16 +1185,7 @@ func isRelayStreamDone(data []byte) bool {
 }
 
 func isRelayStreamTerminal(event *httpclient.StreamEvent) bool {
-	if isRelayStreamDone(event.Data) || event.Type == "message_stop" || event.Type == "response.completed" {
-		return true
-	}
-	if event.Type == "" && (bytes.Contains(event.Data, []byte(`"message_stop"`)) || bytes.Contains(event.Data, []byte(`"response.completed"`))) {
-		var payload struct {
-			Type string `json:"type"`
-		}
-		return json.Unmarshal(event.Data, &payload) == nil && (payload.Type == "message_stop" || payload.Type == "response.completed")
-	}
-	return false
+	return extension.IsStreamEndEvent(event.Type, event.Data)
 }
 
 func isRelayStreamEventContent(data []byte) bool {

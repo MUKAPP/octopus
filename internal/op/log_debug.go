@@ -171,7 +171,7 @@ headersLoop:
 }
 
 // RelayLogStoreDebugInbound 复用注册时尚未合并渠道参数的标准化正文。
-func RelayLogStoreDebugInbound(id int64, raw, beforeParsedPatch []byte) {
+func RelayLogStoreDebugInbound(id int64, raw, beforeParsedPatch []byte, requestType string) {
 	relayLogStore.Lock()
 	defer relayLogStore.Unlock()
 	record := relayLogStore.records[id]
@@ -180,6 +180,7 @@ func RelayLogStoreDebugInbound(id int64, raw, beforeParsedPatch []byte) {
 	}
 	record.debugInbound.raw = string(raw)
 	record.debugInbound.parsed = string(beforeParsedPatch)
+	record.debugInbound.requestType = requestType
 	if !record.overview.RequestContentTruncated {
 		record.debugInbound.normalized = record.overview.RequestContent
 	}
@@ -196,6 +197,8 @@ func RelayLogStoreReplay(id int64, attemptIndex int) (*extension.RequestReplay, 
 	r := extension.RequestReplay{
 		ClientProtocol: record.overview.ClientProtocol,
 		RequestModel:   record.overview.RequestModelName,
+		RequestType:    record.debugInbound.requestType,
+		Stream:         record.overview.Stream,
 		Raw:            record.debugInbound.raw,
 		Parsed:         cmp.Or(record.debugInbound.parsed, record.debugInbound.normalized),
 		Normalized:     record.debugInbound.normalized,

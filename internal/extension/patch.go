@@ -143,6 +143,25 @@ func checkJSONDepth(v any, depth int) error {
 	return nil
 }
 
+// applyHookPatch 为实际请求、历史回放和发布试运行提供相同的阶段保护。
+func applyHookPatch(hook Hook, body []byte, ops []JSONPatchOp) ([]byte, []string, error) {
+	opts := PatchOptions{RejectRootOp: true}
+	switch hook {
+	case HookBeforeOutboundTransform, HookOnOutboundRequest:
+		opts.ProtectedPaths = []string{"/model", "/stream"}
+	case HookOnOutboundResponse:
+		opts.ProtectedPaths = []string{"/usage", "/usageMetadata", "/message/usage", "/response/usage", "/model", "/id", "/error"}
+	case HookOnStreamEvent:
+		opts.ProtectedPaths = []string{"/usage", "/usageMetadata", "/message/usage", "/response/usage", "/error", "/type", "/response/id", "/response/status"}
+		opts.MaxBytes = MaxStreamEventBytes
+	}
+	next, paths, err := ApplyJSONPatch(body, ops, opts)
+	if err == nil && hook == HookOnStreamEvent {
+		err = validateStreamFacts(body, next)
+	}
+	return next, paths, err
+}
+
 // ApplyJSONPatch 在保持整数精度和字段权限边界的前提下应用 RFC 6902 补丁。
 func ApplyJSONPatch(rawJSON []byte, ops []JSONPatchOp, opts PatchOptions) ([]byte, []string, error) {
 	if len(ops) == 0 {
