@@ -373,7 +373,7 @@ function TabsContents({
     <motion.div
       ref={containerRef}
       data-slot="tabs-contents"
-      style={{ overflow: 'clip' }}
+      style={{ position: 'relative', overflow: 'clip' }}
       animate={!fill && height !== undefined ? { height } : undefined}
       transition={effectiveTransition}
       {...props}
