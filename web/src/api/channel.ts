@@ -6,6 +6,9 @@ import { StatsChannel, type StatsMetricsFormatted } from "./stats";
 import { extensionQueryKeys } from './extensions';
 
 export interface ChannelExtensionBindingInput {
+    id?: number;
+    binding_revision?: number;
+    action?: 'create' | 'update' | 'delete';
     extension_id: string;
     expected_revision: number;
     enabled: boolean;

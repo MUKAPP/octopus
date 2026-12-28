@@ -42,9 +42,11 @@ export interface ExtensionSDKContext {
         add: (slotId: string, contrib: { id: string; component: ErasedComponent; order?: number; before?: string; after?: string }) => void;
         replace: (targetId: string, component: ErasedComponent, opts?: { contentMode?: 'default' | 'custom'; priority?: number }) => void;
         wrap: (targetId: string, factory: (Next: ErasedComponent) => ErasedComponent, opts?: { priority?: number }) => void;
+        decorate: (targetId: string, decorator: (element: React.ReactNode, props: Record<string, unknown>) => React.ReactNode, opts?: { priority?: number }) => void;
         modifyProps: (targetId: string, mapper: (props: Record<string, unknown>) => Record<string, unknown>, opts?: { priority?: number }) => void;
         hide: (targetId: string) => void;
         remove: (targetId: string) => void;
+        disable: (targetId: string, opts?: { reason?: string }) => void;
         original: (targetId: string) => ErasedComponent | undefined;
         has: (targetId: string) => boolean;
         listTargets: typeof extensionRegistry.listTargets;
@@ -72,6 +74,17 @@ export interface ExtensionSDKContext {
     };
 }
 
+export function normalizeExtensionLocaleChain(localeCode: string): string[] {
+    const normalized = localeCode.toLowerCase().replaceAll('-', '_');
+    if (normalized.includes('hant') || normalized.includes('tw') || normalized.includes('hk')) {
+        return ['zh_hant', 'zh_hans', 'en'];
+    }
+    if (normalized.startsWith('zh')) {
+        return ['zh_hans', 'en'];
+    }
+    return ['en', 'zh_hans'];
+}
+
 function resolveLocaleText(
     locales: UIManifestItem['locales'],
     localeCode: string,
@@ -79,12 +92,7 @@ function resolveLocaleText(
     fallback?: string,
 ): string {
     if (!locales) return fallback ?? key;
-    const normalized = localeCode.toLowerCase().replace('-', '_');
-    const candidates = normalized.includes('hant') || normalized.includes('tw') || normalized.includes('hk')
-        ? ['zh_hant', 'zh_hans', 'en']
-        : normalized.startsWith('zh')
-            ? ['zh_hans', 'en']
-            : ['en', 'zh_hans'];
+    const candidates = normalizeExtensionLocaleChain(localeCode);
     for (const lang of candidates) {
         const dict = locales[lang];
         if (!dict) continue;
@@ -103,22 +111,6 @@ function resolveLocaleText(
     return fallback ?? key;
 }
 
-function matchesKeyCombo(event: KeyboardEvent, combo: string): boolean {
-    const parts = combo.toLowerCase().split('+').map((p) => p.trim());
-    const key = parts[parts.length - 1];
-    const needCtrl = parts.includes('ctrl') || parts.includes('control');
-    const needMeta = parts.includes('meta') || parts.includes('cmd');
-    const needAlt = parts.includes('alt');
-    const needShift = parts.includes('shift');
-    return (
-        event.ctrlKey === needCtrl &&
-        event.metaKey === needMeta &&
-        event.altKey === needAlt &&
-        event.shiftKey === needShift &&
-        event.key.toLowerCase() === key
-    );
-}
-
 /** 暴露只读宿主共享 React 对象，供外部预编译 ESM 包复用同一份 React 实例。 */
 export function ensureGlobalExtensionHost(queryClient: QueryClient) {
     if (typeof window === 'undefined') return;
@@ -135,6 +127,8 @@ export function ensureGlobalExtensionHost(queryClient: QueryClient) {
     };
 }
 
+let keyBindingSequence = 0;
+
 export function createExtensionSDKContext(
     item: UIManifestItem,
     staging: ReturnType<typeof extensionRegistry.createStaging>,
@@ -146,6 +140,12 @@ export function createExtensionSDKContext(
 ): ExtensionSDKContext {
     const addDisposer = (fn: () => void) => {
         staging.resources.add(fn);
+    };
+    const capabilitySet = new Set(item.capabilities ?? item.client?.capabilities ?? []);
+    const requireCapability = (cap: string) => {
+        if (item.trust_mode === 'trusted-page' && !capabilitySet.has(cap)) {
+            throw new Error(`Capability "${cap}" is required by extension "${item.id}"`);
+        }
     };
 
     const ctx: ExtensionSDKContext = {
@@ -172,7 +172,7 @@ export function createExtensionSDKContext(
                     id: contrib.id,
                     extensionId: item.id,
                     extensionVersion: item.version,
-                    slotId,
+                    slotId: extensionRegistry.resolveTargetId(slotId, item.id),
                     priority: item.priority,
                     order: contrib.order,
                     before: contrib.before,
@@ -181,8 +181,12 @@ export function createExtensionSDKContext(
                 });
             },
             replace: (targetId, component, opts) => {
+                const resolved = extensionRegistry.resolveTargetId(targetId, item.id);
+                if (resolved === 'core.layout.shell') {
+                    requireCapability('shell');
+                }
                 staging.replacements.push({
-                    targetId,
+                    targetId: resolved,
                     entry: {
                         extensionId: item.id,
                         extensionVersion: item.version,
@@ -194,7 +198,7 @@ export function createExtensionSDKContext(
             },
             wrap: (targetId, factory, opts) => {
                 staging.wrappers.push({
-                    targetId,
+                    targetId: extensionRegistry.resolveTargetId(targetId, item.id),
                     entry: {
                         extensionId: item.id,
                         extensionVersion: item.version,
@@ -203,9 +207,20 @@ export function createExtensionSDKContext(
                     },
                 });
             },
+            decorate: (targetId, decorator, opts) => {
+                staging.decorators.push({
+                    targetId: extensionRegistry.resolveTargetId(targetId, item.id),
+                    entry: {
+                        extensionId: item.id,
+                        extensionVersion: item.version,
+                        priority: opts?.priority ?? item.priority,
+                        decorator,
+                    },
+                });
+            },
             modifyProps: (targetId, mapper, opts) => {
                 staging.propsModifiers.push({
-                    targetId,
+                    targetId: extensionRegistry.resolveTargetId(targetId, item.id),
                     entry: {
                         extensionId: item.id,
                         priority: opts?.priority ?? item.priority,
@@ -215,18 +230,24 @@ export function createExtensionSDKContext(
             },
             hide: (targetId) => {
                 staging.hides.push({
-                    targetId,
+                    targetId: extensionRegistry.resolveTargetId(targetId, item.id),
                     entry: { extensionId: item.id, mode: 'hide' },
                 });
             },
             remove: (targetId) => {
                 staging.hides.push({
-                    targetId,
+                    targetId: extensionRegistry.resolveTargetId(targetId, item.id),
                     entry: { extensionId: item.id, mode: 'remove' },
                 });
             },
-            original: (targetId) => extensionRegistry.original(targetId),
-            has: (targetId) => extensionRegistry.hasTarget(targetId),
+            disable: (targetId, opts) => {
+                staging.disables.push({
+                    targetId: extensionRegistry.resolveTargetId(targetId, item.id),
+                    entry: { extensionId: item.id, reason: opts?.reason },
+                });
+            },
+            original: (targetId) => extensionRegistry.original(extensionRegistry.resolveTargetId(targetId, item.id)),
+            has: (targetId) => extensionRegistry.hasTarget(extensionRegistry.resolveTargetId(targetId, item.id)),
             listTargets: () => extensionRegistry.listTargets(),
             page: (def) => {
                 const namespacedId = def.id.startsWith(`${item.id}.`) ? def.id : `${item.id}.${def.id}`;
@@ -255,6 +276,7 @@ export function createExtensionSDKContext(
                 return close;
             },
             injectCSS: (cssText) => {
+                requireCapability('globalStyle');
                 const style = document.createElement('style');
                 style.setAttribute('data-octopus-extension-css', item.id);
                 style.setAttribute('data-octopus-extension-priority', String(item.priority));
@@ -270,12 +292,14 @@ export function createExtensionSDKContext(
         },
         dom: {
             on: (target, event, handler, options) => {
+                requireCapability('dom');
                 target.addEventListener(event, handler, options);
                 const cleanup = () => target.removeEventListener(event, handler, options);
                 addDisposer(cleanup);
                 return cleanup;
             },
             observe: (root, callback, options) => {
+                requireCapability('dom');
                 const observer = new MutationObserver(callback);
                 observer.observe(root, options ?? { childList: true, subtree: true });
                 const cleanup = () => observer.disconnect();
@@ -285,24 +309,15 @@ export function createExtensionSDKContext(
         },
         keys: {
             bind: (combo, handler) => {
-                const listener = (event: KeyboardEvent) => {
-                    if (event.isComposing) return;
-                    const target = event.target as HTMLElement | null;
-                    if (
-                        target &&
-                        (target.tagName === 'INPUT' ||
-                            target.tagName === 'TEXTAREA' ||
-                            target.tagName === 'SELECT' ||
-                            target.isContentEditable)
-                    ) {
-                        return;
-                    }
-                    if (matchesKeyCombo(event, combo)) {
-                        handler(event);
-                    }
-                };
-                window.addEventListener('keydown', listener);
-                const cleanup = () => window.removeEventListener('keydown', listener);
+                requireCapability('dom');
+                keyBindingSequence += 1;
+                const cleanup = extensionRegistry.registerKeyBinding({
+                    id: `${item.id}:${combo}:${keyBindingSequence}`,
+                    extensionId: item.id,
+                    priority: item.priority,
+                    combo,
+                    handler,
+                });
                 addDisposer(cleanup);
                 return cleanup;
             },

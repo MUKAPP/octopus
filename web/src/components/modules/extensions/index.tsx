@@ -1,5 +1,5 @@
-import { useState, useSyncExternalStore } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
 import {
     AlertTriangle,
@@ -17,7 +17,8 @@ import {
     Trash2,
 } from 'lucide-react';
 import { ChannelType } from '@/api/channel';
-import { ApiError } from '@/api/client';
+import { apiRequest, ApiError } from '@/api/client';
+import { normalizeRelayLog } from '@/api/endpoints/log';
 import {
     DANGEROUS_PERMISSIONS,
     extensionQueryKeys,
@@ -27,32 +28,53 @@ import {
     type ConfigurationImportResult,
     type ExtensionListItem,
     type ExtensionProviderInfo,
+    type RoutingPolicyExportPayload,
+    type RoutingPolicyImportResult,
+    type RoutingPolicyRecord,
     type ScannedPackage,
+    useAdminUIManifest,
     useApproveUIGrant,
     useCreateExtensionBinding,
     useDeleteExtensionBinding,
+    useDeleteExtensionPolicy,
     useDryRunExtension,
     useEnableExtension,
+    useExportExtensionPolicies,
     useExtensionAudits,
     useExtensionBindings,
     useExtensionDetail,
     useExtensionList,
+    useExtensionMetrics,
+    useExtensionPolicies,
     useExtensionProviders,
     useExtensionQuotas,
     useExtensionUIGrants,
     useExportExtensionConfiguration,
     useImportExtensionConfiguration,
+    useImportExtensionPolicies,
     useInstallExtension,
     useRevokeUIGrant,
     useRollbackExtension,
+    useSaveExtensionPolicy,
     useScanExtensions,
     useSelectExtensionProvider,
     useUninstallExtension,
     useUpdateExtensionConfig,
     useUpdateExtensionBinding,
+    useUpdateExtensionPermissions,
 } from '@/api/extensions';
 import { PageContent } from '@/components/common/PageContent';
 import { toast } from '@/components/common/Toast';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,8 +106,10 @@ import {
     DeclarativeConfigForm,
     enterSafeUIMode,
     extensionRegistry,
+    isSafeUIMode,
 } from '@/extensions';
 import { invalidConfigField } from '@/extensions/declarative-config';
+import { useDryRunIntentStore, type DryRunIntent } from '@/extensions/dryrun-intent';
 
 function useManagementError() {
     const t = useTranslations('extensions');
@@ -184,6 +208,7 @@ function formatTimestamp(ts: number): string {
 
 function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const t = useTranslations('extensions');
+    const tCommon = useTranslations('common');
     const reportError = useManagementError();
     const ext = item.extension;
     const manifest = parseJSONObject(ext.manifest_json);
@@ -196,11 +221,16 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
         ? uiClient.capabilities.filter((x): x is string => typeof x === 'string')
         : [];
     const grantedPerms = parseJSONStringArray(ext.granted_permissions_json);
+    const requestedPerms = Array.isArray(manifest.permissions)
+        ? manifest.permissions.filter((x): x is string => typeof x === 'string')
+        : [];
+    const allEditablePerms = Array.from(new Set([...requestedPerms, ...grantedPerms]));
 
     const detailQuery = useExtensionDetail(ext.id);
     const grantsQuery = useExtensionUIGrants(ext.id);
     const enableMutation = useEnableExtension();
     const updateConfigMutation = useUpdateExtensionConfig();
+    const updatePermissionsMutation = useUpdateExtensionPermissions();
     const rollbackMutation = useRollbackExtension();
     const uninstallMutation = useUninstallExtension();
     const approveUIGrant = useApproveUIGrant();
@@ -211,9 +241,18 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
     const [configText, setConfigText] = useState(() => ext.config_json || '{}');
     const [rollbackVersion, setRollbackVersion] = useState('');
     const [confirmUninstall, setConfirmUninstall] = useState(false);
+    const [approveDialogOpen, setApproveDialogOpen] = useState(false);
+    const [editingPerms, setEditingPerms] = useState(false);
+    const [draftPerms, setDraftPerms] = useState<string[]>(grantedPerms);
+    const [confirmDangerousPermsOpen, setConfirmDangerousPermsOpen] = useState(false);
 
     const grants = grantsQuery.data ?? [];
     const activeGrant = grants.find((g) => g.surface === surface && g.enabled);
+    const uiAssetDigest = item.ui_asset_digest || detailQuery.data?.ui_asset_digest || activeGrant?.asset_digest || '';
+    const resolvedTrustMode: 'declarative' | 'isolated' | 'trusted-page' =
+        uiTrust === 'trusted-page' || uiTrust === 'isolated' || uiTrust === 'declarative'
+            ? uiTrust
+            : 'declarative';
     const releases = detailQuery.data?.releases ?? [];
     const pluginRuntime = useSyncExternalStore(extensionRegistry.subscribeUI, () => extensionRegistry.getPluginInfo(ext.id));
 
@@ -251,22 +290,52 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
         );
     };
 
+    const submitPermissionsUpdate = () => {
+        updatePermissionsMutation.mutate(
+            { id: ext.id, permissions: draftPerms, expected_revision: ext.revision },
+            {
+                onSuccess: () => {
+                    setEditingPerms(false);
+                    setConfirmDangerousPermsOpen(false);
+                    toast.success(t('installed.toast.permissionsSaved'));
+                },
+                onError: reportError,
+            },
+        );
+    };
+
+    const handleSavePermissions = () => {
+        const addedDangerous = draftPerms.filter(
+            (p) => DANGEROUS_PERMISSIONS.has(p) && !grantedPerms.includes(p),
+        );
+        if (addedDangerous.length > 0) {
+            setConfirmDangerousPermsOpen(true);
+            return;
+        }
+        submitPermissionsUpdate();
+    };
+
     const handleApproveUI = () => {
+        setApproveDialogOpen(true);
+    };
+
+    const confirmApproveUI = () => {
         approveUIGrant.mutate(
             {
                 extension_id: ext.id,
                 expected_revision: ext.revision,
                 version: ext.version,
                 surface,
-                trust_mode:
-                    uiTrust === 'trusted-page' || uiTrust === 'isolated' || uiTrust === 'declarative'
-                        ? uiTrust
-                        : 'declarative',
+                expected_asset_digest: uiAssetDigest || undefined,
+                trust_mode: resolvedTrustMode,
                 capabilities: uiCapabilities,
                 enabled: true,
             },
             {
-                onSuccess: () => toast.success(t('installed.toast.uiGranted')),
+                onSuccess: () => {
+                    setApproveDialogOpen(false);
+                    toast.success(t('installed.toast.uiGranted'));
+                },
                 onError: reportError,
             },
         );
@@ -318,13 +387,13 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                         </Badge>
                         {pluginRuntime && (
                             <Badge variant={pluginRuntime.status === 'active' ? 'secondary' : 'destructive'} className="text-[11px]">
-                                UI: {pluginRuntime.status === 'active' ? t('status.active') : t('status.failed')}
+                                {t('installed.uiStatusLabel')}: {pluginRuntime.status === 'active' ? t('status.active') : t('status.failed')}
                             </Badge>
                         )}
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         <span>
-                            {t('installed.runtime')}: <code className="font-mono">{ext.runtime || 'none'}</code>
+                            {t('installed.runtime')}: <code className="font-mono">{ext.runtime || t('installed.runtimeNone')}</code>
                         </span>
                         <span className="truncate max-w-full">
                             {t('installed.digest')}: <code className="font-mono">{ext.content_digest.slice(0, 16)}</code>
@@ -376,27 +445,131 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                 </div>
             </div>
 
-            {grantedPerms.length > 0 && (
-                <div className="space-y-1.5">
-                    <div className="text-xs font-medium text-muted-foreground">{t('installed.permissions')}</div>
-                    <div className="flex flex-wrap gap-1.5">
-                        {grantedPerms.map((perm) => {
-                            const dangerous = DANGEROUS_PERMISSIONS.has(perm);
-                            return (
-                                <Badge
-                                    key={perm}
-                                    variant={dangerous ? 'destructive' : 'outline'}
-                                    className="gap-1 font-mono text-[10px]"
+            {(allEditablePerms.length > 0 || editingPerms) && (
+                <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-muted-foreground">{t('installed.permissions')}</span>
+                        <div className="flex items-center gap-2">
+                            {editingPerms ? (
+                                <>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 rounded-lg text-xs"
+                                        onClick={() => {
+                                            setDraftPerms(grantedPerms);
+                                            setEditingPerms(false);
+                                        }}
+                                    >
+                                        {tCommon('cancel')}
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        className="h-7 rounded-lg text-xs"
+                                        disabled={updatePermissionsMutation.isPending}
+                                        onClick={handleSavePermissions}
+                                    >
+                                        {t('installed.savePermissions')}
+                                    </Button>
+                                </>
+                            ) : (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 gap-1 rounded-lg text-xs"
+                                    onClick={() => {
+                                        setDraftPerms(grantedPerms);
+                                        setEditingPerms(true);
+                                    }}
                                 >
-                                    {dangerous && <AlertTriangle className="size-3" />}
-                                    {perm}
-                                    {dangerous && <span>({t('installed.dangerousBadge')})</span>}
-                                </Badge>
-                            );
-                        })}
+                                    <Pencil className="size-3" />
+                                    {t('installed.editPermissions')}
+                                </Button>
+                            )}
+                        </div>
                     </div>
+                    {editingPerms ? (
+                        <div className="flex flex-wrap gap-2">
+                            {allEditablePerms.map((perm) => {
+                                const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                                const checked = draftPerms.includes(perm);
+                                return (
+                                    <label
+                                        key={perm}
+                                        className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={(e) => {
+                                                setDraftPerms((prev) =>
+                                                    e.target.checked
+                                                        ? Array.from(new Set([...prev, perm]))
+                                                        : prev.filter((p) => p !== perm),
+                                                );
+                                            }}
+                                        />
+                                        <span className="font-mono">{perm}</span>
+                                        {dangerous && (
+                                            <Badge variant="destructive" className="px-1 py-0 text-[10px]">
+                                                {t('installed.dangerousBadge')}
+                                            </Badge>
+                                        )}
+                                    </label>
+                                );
+                            })}
+                        </div>
+                    ) : grantedPerms.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                            {grantedPerms.map((perm) => {
+                                const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                                return (
+                                    <Badge
+                                        key={perm}
+                                        variant={dangerous ? 'destructive' : 'outline'}
+                                        className="gap-1 font-mono text-[10px]"
+                                    >
+                                        {dangerous && <AlertTriangle className="size-3" />}
+                                        {perm}
+                                        {dangerous && <span>({t('installed.dangerousBadge')})</span>}
+                                    </Badge>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <p className="text-xs text-muted-foreground">{t('installed.noPermissions')}</p>
+                    )}
                 </div>
             )}
+
+            <AlertDialog open={confirmDangerousPermsOpen} onOpenChange={setConfirmDangerousPermsOpen}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('installed.dangerousPermsConfirmTitle')}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {t('installed.dangerousPermsConfirmDesc')}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <div className="flex flex-wrap gap-1.5">
+                        {draftPerms
+                            .filter((p) => DANGEROUS_PERMISSIONS.has(p) && !grantedPerms.includes(p))
+                            .map((p) => (
+                                <Badge key={p} variant="destructive" className="font-mono text-[10px]">
+                                    {p}
+                                </Badge>
+                            ))}
+                    </div>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
+                        <AlertDialogAction variant="destructive" onClick={submitPermissionsUpdate}>
+                            {t('installed.savePermissions')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             {(hasUIClient || grants.some((g) => g.enabled)) && (
                 <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3">
@@ -421,8 +594,8 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="admin">admin</SelectItem>
-                                    <SelectItem value="apikey">apikey</SelectItem>
+                                    <SelectItem value="admin">{t('installed.surfaces.admin')}</SelectItem>
+                                    <SelectItem value="apikey">{t('installed.surfaces.apikey')}</SelectItem>
                                 </SelectContent>
                             </Select>
                             {hasUIClient && (
@@ -450,6 +623,11 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                             )}
                         </div>
                     </div>
+                    {uiAssetDigest && (
+                        <div className="text-[11px] text-muted-foreground">
+                            {t('installed.uiDigest')}: <code className="font-mono break-all">{uiAssetDigest}</code>
+                        </div>
+                    )}
                     {uiTrust === 'trusted-page' && (
                         <p className="text-xs text-amber-700 dark:text-amber-300">
                             {t('installed.uiGrantWarning')}
@@ -462,6 +640,59 @@ function InstalledExtensionCard({ item }: { item: ExtensionListItem }) {
                     )}
                 </div>
             )}
+
+            <AlertDialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('installed.uiApproveDialogTitle')}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {resolvedTrustMode === 'trusted-page'
+                                ? t('installed.uiGrantWarning')
+                                : t('installed.uiGrantIsolatedHint')}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <dl className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3 text-xs">
+                        <div className="flex flex-wrap justify-between gap-2">
+                            <dt className="text-muted-foreground">{t('audits.extension')}</dt>
+                            <dd className="font-mono font-semibold">{ext.id}@{ext.version}</dd>
+                        </div>
+                        <div className="flex flex-wrap justify-between gap-2">
+                            <dt className="text-muted-foreground">{t('installed.uiSurface')}</dt>
+                            <dd className="font-mono">{surface}</dd>
+                        </div>
+                        <div className="flex flex-wrap justify-between gap-2">
+                            <dt className="text-muted-foreground">{t('installed.uiTrustMode')}</dt>
+                            <dd className="font-mono">{resolvedTrustMode}</dd>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                            <dt className="text-muted-foreground">{t('installed.uiDigest')}</dt>
+                            <dd className="break-all font-mono text-[11px]">
+                                {uiAssetDigest || t('installed.uiDigestUnknown')}
+                            </dd>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                            <dt className="text-muted-foreground">{t('installed.uiCapabilities')}</dt>
+                            <dd className="flex flex-wrap gap-1">
+                                {uiCapabilities.length > 0 ? (
+                                    uiCapabilities.map((cap) => (
+                                        <Badge key={cap} variant="outline" className="font-mono text-[10px]">
+                                            {cap}
+                                        </Badge>
+                                    ))
+                                ) : (
+                                    <span className="text-muted-foreground">{t('installed.uiNoCapabilities')}</span>
+                                )}
+                            </dd>
+                        </div>
+                    </dl>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
+                        <AlertDialogAction disabled={approveUIGrant.isPending} onClick={confirmApproveUI}>
+                            {t('installed.uiApproveConfirmAction')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
                 <div className="flex items-center justify-between gap-2">
@@ -591,7 +822,7 @@ function DiscoveredPackageCard({ pkg, revision }: { pkg: ScannedPackage; revisio
                         <p className="text-xs text-muted-foreground">{pkg.manifest.metadata.description}</p>
                     )}
                     <div className="text-[11px] font-mono text-muted-foreground">
-                        digest: {pkg.content_digest.slice(0, 20)}
+                        {t('installed.digest')}: {pkg.content_digest.slice(0, 20)}
                     </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -754,12 +985,12 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="global">global</SelectItem>
-                                <SelectItem value="channel">channel</SelectItem>
-                                <SelectItem value="group">group</SelectItem>
-                                <SelectItem value="model">model</SelectItem>
-                                <SelectItem value="api_key">api_key</SelectItem>
-                                <SelectItem value="composite">composite</SelectItem>
+                                <SelectItem value="global">{t('bindings.scopes.global')}</SelectItem>
+                                <SelectItem value="channel">{t('bindings.scopes.channel')}</SelectItem>
+                                <SelectItem value="group">{t('bindings.scopes.group')}</SelectItem>
+                                <SelectItem value="model">{t('bindings.scopes.model')}</SelectItem>
+                                <SelectItem value="api_key">{t('bindings.scopes.api_key')}</SelectItem>
+                                <SelectItem value="composite">{t('bindings.scopes.composite')}</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -778,8 +1009,8 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="enforce">enforce</SelectItem>
-                                <SelectItem value="observe">observe</SelectItem>
+                                <SelectItem value="enforce">{t('bindings.modes.enforce')}</SelectItem>
+                                <SelectItem value="observe">{t('bindings.modes.observe')}</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -790,8 +1021,8 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="skip_candidate">skip_candidate</SelectItem>
-                                <SelectItem value="reject_request">reject_request</SelectItem>
+                                <SelectItem value="skip_candidate">{t('bindings.onMismatches.skip_candidate')}</SelectItem>
+                                <SelectItem value="reject_request">{t('bindings.onMismatches.reject_request')}</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -854,7 +1085,7 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                     <Table>
                         <TableHeader>
                             <TableRow>
-                                <TableHead>ID</TableHead>
+                                <TableHead>{t('bindings.id')}</TableHead>
                                 <TableHead>{t('bindings.extensionId')}</TableHead>
                                 <TableHead>{t('bindings.scopeType')}</TableHead>
                                 <TableHead>{t('bindings.mode')}</TableHead>
@@ -869,17 +1100,23 @@ function BindingsPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                     <TableCell className="font-mono text-xs">{b.id}</TableCell>
                                     <TableCell className="font-mono text-xs">{b.extension_id}</TableCell>
                                     <TableCell className="text-xs">
-                                        {b.scope_type}
+                                        {t.has(`bindings.scopes.${b.scope_type}`) ? t(`bindings.scopes.${b.scope_type}`) : b.scope_type}
                                         {b.scope_id ? `:${b.scope_id}` : ''}
                                     </TableCell>
                                     <TableCell className="text-xs">
-                                        <Badge variant="outline" className="text-[10px]">{b.mode}</Badge>
-                                        {b.required && <Badge variant="secondary" className="ml-1 text-[10px]">required</Badge>}
+                                        <Badge variant="outline" className="text-[10px]" title={b.mode}>
+                                            {t.has(`bindings.modes.${b.mode}`) ? t(`bindings.modes.${b.mode}`) : b.mode}
+                                        </Badge>
+                                        {b.required && <Badge variant="secondary" className="ml-1 text-[10px]">{t('bindings.required')}</Badge>}
                                     </TableCell>
-                                    <TableCell className="font-mono text-xs">{b.on_mismatch}</TableCell>
+                                    <TableCell className="text-xs" title={b.on_mismatch}>
+                                        {t.has(`bindings.onMismatches.${b.on_mismatch}`) ? t(`bindings.onMismatches.${b.on_mismatch}`) : b.on_mismatch}
+                                    </TableCell>
                                     <TableCell className="text-xs">
                                         <Badge variant={b.valid === false ? 'destructive' : 'outline'} className="text-[10px]">
-                                            {b.status_reason ? t(`bindings.reasons.${b.status_reason}`) : t(b.enabled ? 'status.enabled' : 'status.disabled')}
+                                            {b.status_reason
+                                                ? (t.has(`bindings.reasons.${b.status_reason}`) ? t(`bindings.reasons.${b.status_reason}`) : b.status_reason)
+                                                : t(b.enabled ? 'status.enabled' : 'status.disabled')}
                                         </Badge>
                                     </TableCell>
                                     <TableCell className="text-right">
@@ -926,14 +1163,29 @@ const DRY_RUN_PROTOCOLS = [
 
 function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const t = useTranslations('extensions');
+    const tLogStatus = useTranslations('log.status');
     const reportError = useManagementError();
     const dryRunMutation = useDryRunExtension();
+    const intent = useDryRunIntentStore((s) => s.intent);
+    const clearIntent = useDryRunIntentStore((s) => s.clearIntent);
 
-    const [extensionId, setExtensionId] = useState(extensions[0]?.extension.id ?? '');
+    const recentLogsQuery = useQuery({
+        queryKey: ['logs', 'dryrun-picker'],
+        queryFn: async () => {
+            const rows = await apiRequest<unknown[] | null>('/api/v1/log/list', {
+                params: { page: 1, page_size: 20 },
+            });
+            return (rows ?? []).map(normalizeRelayLog);
+        },
+        staleTime: 0,
+    });
+    const recentLogs = recentLogsQuery.data ?? [];
+
+    const [extensionIdInput, setExtensionIdInput] = useState<string | null>(null);
     const [version, setVersion] = useState('');
     const [compareVersion, setCompareVersion] = useState('');
     const [stage, setStage] = useState('beforeDispatch');
-    const [protocol, setProtocol] = useState(DRY_RUN_PROTOCOLS[0]);
+    const [protocol, setProtocol] = useState<string>(DRY_RUN_PROTOCOLS[0]);
     const [requestId, setRequestId] = useState('');
     const [attemptIndex, setAttemptIndex] = useState('');
     const [requestModel, setRequestModel] = useState('');
@@ -941,6 +1193,52 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const [quotaSnapshotText, setQuotaSnapshotText] = useState('');
     const [bodyText, setBodyText] = useState('{\n  "model": "gpt-4o",\n  "input": []\n}');
     const [result, setResult] = useState<DryRunResult | null>(null);
+    const [appliedIntent, setAppliedIntent] = useState<DryRunIntent | null>(null);
+
+    if (intent && intent !== appliedIntent) {
+        setAppliedIntent(intent);
+        setRequestId(String(intent.requestId));
+        setAttemptIndex(intent.attemptIndex != null ? String(intent.attemptIndex) : '0');
+        if (intent.protocol && (DRY_RUN_PROTOCOLS as string[]).includes(intent.protocol)) {
+            setProtocol(intent.protocol);
+        }
+        if (intent.requestModel) setRequestModel(intent.requestModel);
+        if (intent.channelId && intent.channelId > 0) setChannelId(String(intent.channelId));
+        if (intent.extensionId) setExtensionIdInput(intent.extensionId);
+    }
+
+    useEffect(() => {
+        if (!intent || appliedIntent !== intent) return;
+        const timer = setTimeout(() => {
+            clearIntent();
+        }, 0);
+        return () => clearTimeout(timer);
+    }, [intent, appliedIntent, clearIntent]);
+
+    const extensionId = extensionIdInput ?? (extensions[0]?.extension.id ?? '');
+
+    const handleSelectHistoryLog = (value: string) => {
+        if (value === '__manual') {
+            setRequestId('');
+            setAttemptIndex('');
+            return;
+        }
+        const selected = recentLogs.find((item) => String(item.id) === value);
+        if (!selected) return;
+        setRequestId(String(selected.id));
+        const attempts = selected.attempts ?? [];
+        const lastAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
+        setAttemptIndex(String(lastAttempt?.attempt_index ?? lastAttempt?.attempt_num ?? 0));
+        const extId =
+            lastAttempt?.extension_decision?.extension_id
+            ?? [...attempts].reverse().find((attempt) => attempt.extension_decision?.extension_id)?.extension_decision?.extension_id;
+        if (extId) setExtensionIdInput(extId);
+        if (selected.client_protocol && (DRY_RUN_PROTOCOLS as string[]).includes(selected.client_protocol)) {
+            setProtocol(selected.client_protocol);
+        }
+        setRequestModel(selected.request_model_name || '');
+        setChannelId(selected.channel > 0 ? String(selected.channel) : '');
+    };
 
     const handleRun = () => {
         let quotaSnapshot: { chargedCalls: number; reservedCalls: number; maxCalls: number } | undefined;
@@ -980,12 +1278,35 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     return (
         <div className="space-y-4">
             <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                <div className="space-y-1">
+                    <Label className="text-xs">{t('dryRun.historyLogSelect')}</Label>
+                    <Select
+                        value={requestId && recentLogs.some((l) => String(l.id) === requestId) ? requestId : '__manual'}
+                        onValueChange={handleSelectHistoryLog}
+                    >
+                        <SelectTrigger className="h-9 rounded-xl text-xs">
+                            <SelectValue placeholder={t('dryRun.historyLogPlaceholder')} />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="__manual">{t('dryRun.manualBodyMode')}</SelectItem>
+                            {recentLogs.map((l) => {
+                                const statusKey = l.state ?? (l.error ? 'failed' : 'success');
+                                const statusLabel = tLogStatus.has(statusKey) ? tLogStatus(statusKey) : statusKey;
+                                return (
+                                    <SelectItem key={l.id} value={String(l.id)}>
+                                        #{l.id} · {l.request_model_name} · {l.channel_name} ({statusLabel})
+                                    </SelectItem>
+                                );
+                            })}
+                        </SelectContent>
+                    </Select>
+                </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="space-y-1">
                         <Label className="text-xs">{t('dryRun.extension')}</Label>
                         <Input
                             value={extensionId}
-                            onChange={(e) => setExtensionId(e.target.value)}
+                            onChange={(e) => setExtensionIdInput(e.target.value)}
                             className="h-9 rounded-xl font-mono text-xs"
                         />
                     </div>
@@ -1112,8 +1433,10 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                         <Badge variant="outline" className="font-mono text-[10px]">
                             {result.extension_id}@{result.version}
                         </Badge>
-                        <Badge variant="secondary" className="text-[10px]">
-                            {result.quota_status}
+                        <Badge variant="secondary" className="text-[10px]" title={result.quota_status}>
+                            {t.has(`dryRun.quotaStatuses.${result.quota_status}`)
+                                ? t(`dryRun.quotaStatuses.${result.quota_status}`)
+                                : result.quota_status}
                         </Badge>
                         <span className="text-muted-foreground">{result.duration_ms}ms</span>
                     </div>
@@ -1169,6 +1492,378 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     );
 }
 
+const DEFAULT_ROUTING_POLICY_YAML = `apiVersion: octopus.extension/v1
+kind: RoutingPolicy
+metadata:
+  id: session-window-routing
+  version: 1
+  enabled: true
+  priority: 100
+match:
+  channel_ids: []
+  model_names: []
+session:
+  identity: auto
+  minTurns: 15
+  maxTurns: 100
+  minUserMessages: 2
+  requireToolCalls: true
+decision:
+  before_min: skip_candidate
+  at_max: skip_candidate
+  unknown: skip_candidate`;
+
+function PoliciesPanel() {
+    const t = useTranslations('extensions');
+    const reportError = useManagementError();
+    const policiesQuery = useExtensionPolicies();
+    const savePolicy = useSaveExtensionPolicy();
+    const deletePolicy = useDeleteExtensionPolicy();
+    const exportPolicies = useExportExtensionPolicies();
+    const importPolicies = useImportExtensionPolicies();
+
+    const [editing, setEditing] = useState<RoutingPolicyRecord | null>(null);
+    const [policyText, setPolicyText] = useState(DEFAULT_ROUTING_POLICY_YAML);
+    const [enabled, setEnabled] = useState(true);
+    const [priority, setPriority] = useState('100');
+    const [importText, setImportText] = useState('');
+    const [importResult, setImportResult] = useState<RoutingPolicyImportResult | null>(null);
+
+    const policies = policiesQuery.data ?? [];
+
+    const resetEditor = () => {
+        setEditing(null);
+        setPolicyText(DEFAULT_ROUTING_POLICY_YAML);
+        setEnabled(true);
+        setPriority('100');
+    };
+
+    const startEdit = (p: RoutingPolicyRecord) => {
+        setEditing(p);
+        setPolicyText(p.policy_yaml?.trim() ? p.policy_yaml : p.policy_json);
+        setEnabled(p.enabled);
+        setPriority(String(p.priority));
+    };
+
+    const handleSave = (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = policyText.trim();
+        if (!trimmed) {
+            toast.error(t('policies.emptyInput'));
+            return;
+        }
+        const isJson = trimmed.startsWith('{');
+        let parsedPolicy: Record<string, unknown> | undefined;
+        if (isJson) {
+            try {
+                const parsed = JSON.parse(trimmed) as unknown;
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    throw new Error();
+                }
+                parsedPolicy = parsed as Record<string, unknown>;
+            } catch {
+                toast.error(t('policies.invalidJson'));
+                return;
+            }
+        }
+        const parsedPriority = Number.parseInt(priority, 10);
+        savePolicy.mutate(
+            {
+                ...(isJson ? { policy: parsedPolicy } : { policy_yaml: trimmed }),
+                enabled,
+                priority: Number.isFinite(parsedPriority) ? parsedPriority : 100,
+                expected_revision: editing?.revision,
+            },
+            {
+                onSuccess: () => {
+                    toast.success(t('policies.toast.saved'));
+                    resetEditor();
+                },
+                onError: reportError,
+            },
+        );
+    };
+
+    const handleImport = () => {
+        let parsed: RoutingPolicyExportPayload | Record<string, unknown>;
+        try {
+            const raw = JSON.parse(importText) as unknown;
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error();
+            parsed = raw as RoutingPolicyExportPayload;
+        } catch {
+            toast.error(t('policies.invalidJson'));
+            return;
+        }
+        setImportResult(null);
+        importPolicies.mutate(parsed, {
+            onSuccess: (res) => {
+                setImportResult(res);
+                toast.success(t('policies.toast.imported'));
+            },
+            onError: reportError,
+        });
+    };
+
+    return (
+        <div className="space-y-4">
+            <form onSubmit={handleSave} className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                        <h3 className="text-sm font-semibold">{t(editing ? 'policies.editTitle' : 'policies.createTitle')}</h3>
+                        <p className="text-xs text-muted-foreground">{t('policies.subtitle')}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex items-center gap-2">
+                            <Switch id="policy-enabled" checked={enabled} onCheckedChange={setEnabled} />
+                            <Label htmlFor="policy-enabled" className="text-xs">{t('status.enabled')}</Label>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <Label htmlFor="policy-priority" className="text-xs">{t('policies.priority')}</Label>
+                            <Input
+                                id="policy-priority"
+                                type="number"
+                                value={priority}
+                                onChange={(e) => setPriority(e.target.value)}
+                                className="h-8 w-20 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                    </div>
+                </div>
+                <Label htmlFor="routing-policy-spec" className="text-xs">{t('policies.specLabel')}</Label>
+                <textarea
+                    id="routing-policy-spec"
+                    rows={10}
+                    value={policyText}
+                    onChange={(e) => setPolicyText(e.target.value)}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                />
+                <div className="flex justify-end gap-2">
+                    {editing && (
+                        <Button type="button" size="sm" variant="outline" className="h-9 rounded-xl text-xs" onClick={resetEditor}>
+                            {t('bindings.cancel')}
+                        </Button>
+                    )}
+                    <Button type="submit" size="sm" className="h-9 rounded-xl text-xs" disabled={savePolicy.isPending}>
+                        {t('policies.save')}
+                    </Button>
+                </div>
+            </form>
+
+            <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">{t('policies.importExportTitle')}</h3>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 gap-1.5 rounded-xl text-xs"
+                        disabled={exportPolicies.isPending}
+                        onClick={() =>
+                            exportPolicies.mutate(undefined, {
+                                onSuccess: (data) => {
+                                    const json = JSON.stringify(data, null, 2);
+                                    setImportText(json);
+                                    setImportResult(null);
+                                    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+                                    const link = document.createElement('a');
+                                    link.href = url;
+                                    link.download = 'routing-policies.json';
+                                    link.click();
+                                    URL.revokeObjectURL(url);
+                                },
+                                onError: reportError,
+                            })
+                        }
+                    >
+                        <Download className="size-3.5" />
+                        {t('policies.export')}
+                    </Button>
+                </div>
+                <textarea
+                    rows={4}
+                    value={importText}
+                    onChange={(e) => {
+                        setImportText(e.target.value);
+                        setImportResult(null);
+                    }}
+                    placeholder={t('policies.importPlaceholder')}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs"
+                />
+                <div className="flex justify-end">
+                    <Button
+                        type="button"
+                        size="sm"
+                        className="h-9 rounded-xl text-xs"
+                        disabled={!importText.trim() || importPolicies.isPending}
+                        onClick={handleImport}
+                    >
+                        {t('policies.import')}
+                    </Button>
+                </div>
+                {importResult && (
+                    <div role="status" className="text-xs text-muted-foreground">
+                        {t('policies.importResult', {
+                            created: importResult.created?.length ?? 0,
+                            updated: importResult.updated?.length ?? 0,
+                            errors: importResult.errors?.length ?? 0,
+                        })}
+                    </div>
+                )}
+            </section>
+
+            <section className="rounded-3xl border border-border bg-card p-4">
+                {policies.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-muted-foreground">{t('policies.empty')}</p>
+                ) : (
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead>{t('policies.id')}</TableHead>
+                                <TableHead>{t('policies.version')}</TableHead>
+                                <TableHead>{t('policies.priority')}</TableHead>
+                                <TableHead>{t('bindings.status')}</TableHead>
+                                <TableHead>{t('policies.updatedAt')}</TableHead>
+                                <TableHead className="text-right">{t('bindings.actions')}</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {policies.map((p) => (
+                                <TableRow key={p.id}>
+                                    <TableCell className="font-mono text-xs">
+                                        {p.id}
+                                        {p.name && <div className="text-[11px] text-muted-foreground">{p.name}</div>}
+                                    </TableCell>
+                                    <TableCell className="font-mono text-xs">v{p.version}</TableCell>
+                                    <TableCell className="font-mono text-xs">{p.priority}</TableCell>
+                                    <TableCell className="text-xs">
+                                        <Badge variant={p.enabled ? 'secondary' : 'outline'} className="text-[10px]">
+                                            {t(p.enabled ? 'status.enabled' : 'status.disabled')}
+                                        </Badge>
+                                    </TableCell>
+                                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                                        {formatTimestamp(p.updated_at)}
+                                    </TableCell>
+                                    <TableCell className="text-right">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 rounded-lg"
+                                            aria-label={t('bindings.edit')}
+                                            onClick={() => startEdit(p)}
+                                        >
+                                            <Pencil className="size-3.5" />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 rounded-lg text-destructive hover:text-destructive"
+                                            aria-label={t('bindings.delete')}
+                                            disabled={deletePolicy.isPending}
+                                            onClick={() =>
+                                                deletePolicy.mutate(
+                                                    { id: p.id, expected_revision: p.revision },
+                                                    {
+                                                        onSuccess: () => {
+                                                            if (editing?.id === p.id) resetEditor();
+                                                            toast.success(t('policies.toast.deleted'));
+                                                        },
+                                                        onError: reportError,
+                                                    },
+                                                )
+                                            }
+                                        >
+                                            <Trash2 className="size-3.5" />
+                                        </Button>
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                )}
+            </section>
+        </div>
+    );
+}
+
+function MetricsSummarySection() {
+    const t = useTranslations('extensions');
+    const metricsQuery = useExtensionMetrics();
+    const metrics = metricsQuery.data;
+    if (!metrics) return null;
+    const hooks = metrics.hooks ?? metrics.hook_metrics ?? [];
+    const routeEvaluations = metrics.route?.evaluations ?? metrics.route_evaluations ?? 0;
+    const exhaustedRate = metrics.route?.exhausted_rate ?? metrics.exhausted_rate ?? 0;
+    const quotaCharged = metrics.quota?.charged_calls ?? metrics.quota_charged_calls ?? 0;
+    const quotaCompleted = metrics.quota?.completed_calls ?? metrics.quota_completed_calls ?? 0;
+    const quotaFailed = metrics.quota?.failed_calls ?? metrics.quota_failed_calls ?? 0;
+    const quotaDiscrepancy = metrics.quota?.upstream_discrepancy_count ?? metrics.quota_upstream_discrepancy_count ?? 0;
+
+    return (
+        <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+            <div className="space-y-0.5">
+                <h3 className="text-sm font-semibold">{t('metrics.title')}</h3>
+                <p className="text-xs text-muted-foreground">{t('metrics.subtitle')}</p>
+            </div>
+            <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
+                <div className="rounded-2xl border border-border/70 bg-muted/30 p-3">
+                    <dt className="text-muted-foreground">{t('metrics.routeEvaluations')}</dt>
+                    <dd className="mt-1 font-mono text-base font-semibold">{routeEvaluations}</dd>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/30 p-3">
+                    <dt className="text-muted-foreground">{t('metrics.exhaustedRate')}</dt>
+                    <dd className="mt-1 font-mono text-base font-semibold">
+                        {(exhaustedRate * 100).toFixed(1)}%
+                    </dd>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/30 p-3">
+                    <dt className="text-muted-foreground">{t('metrics.quotaCharged')}</dt>
+                    <dd className="mt-1 font-mono text-base font-semibold">{quotaCharged}</dd>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/30 p-3">
+                    <dt className="text-muted-foreground">{t('metrics.quotaCompleted')}</dt>
+                    <dd className="mt-1 font-mono text-base font-semibold">{quotaCompleted}</dd>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/30 p-3">
+                    <dt className="text-muted-foreground">{t('metrics.quotaFailed')}</dt>
+                    <dd className="mt-1 font-mono text-base font-semibold">{quotaFailed}</dd>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/30 p-3">
+                    <dt className="text-muted-foreground">{t('metrics.quotaDiscrepancy')}</dt>
+                    <dd className="mt-1 font-mono text-base font-semibold">{quotaDiscrepancy}</dd>
+                </div>
+            </dl>
+            {hooks.length > 0 && (
+                <Table>
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead>{t('audits.extension')}</TableHead>
+                            <TableHead>{t('audits.hook')}</TableHead>
+                            <TableHead>{t('metrics.calls')}</TableHead>
+                            <TableHead>{t('metrics.errorRate')}</TableHead>
+                            <TableHead>P50 / P95 / P99</TableHead>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {hooks.map((h) => (
+                            <TableRow key={`${h.extension_id}:${h.hook}`}>
+                                <TableCell className="font-mono text-xs">{h.extension_id}</TableCell>
+                                <TableCell className="font-mono text-xs">{h.hook}</TableCell>
+                                <TableCell className="font-mono text-xs">{h.total_calls}</TableCell>
+                                <TableCell className="font-mono text-xs">{(h.error_rate * 100).toFixed(1)}%</TableCell>
+                                <TableCell className="font-mono text-xs">
+                                    {h.duration_ms_p50.toFixed(1)} / {h.duration_ms_p95.toFixed(1)} / {h.duration_ms_p99.toFixed(1)} ms
+                                </TableCell>
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+            )}
+        </section>
+    );
+}
+
 function ProviderRow({ provider: p }: { provider: ExtensionProviderInfo }) {
     const t = useTranslations('extensions.providers');
     const reportError = useManagementError();
@@ -1216,15 +1911,25 @@ export function Extensions() {
 
     const listQuery = useExtensionList();
     const providersQuery = useExtensionProviders();
+    const uiManifestQuery = useAdminUIManifest(!isSafeUIMode());
     const scanMutation = useScanExtensions();
     const auditsQuery = useExtensionAudits();
     const quotasQuery = useExtensionQuotas();
-    const [activeTab, setActiveTab] = useState('installed');
+    const [activeTab, setActiveTab] = useState(() => (useDryRunIntentStore.getState().intent ? 'dryrun' : 'installed'));
+    const dryRunIntent = useDryRunIntentStore((s) => s.intent);
+    const [handledIntent, setHandledIntent] = useState<DryRunIntent | null>(() => dryRunIntent);
+
+    if (dryRunIntent && dryRunIntent !== handledIntent) {
+        setHandledIntent(dryRunIntent);
+        setActiveTab('dryrun');
+    }
 
     const items = listQuery.data?.items ?? [];
     const providers = providersQuery.data ?? [];
+    const unavailableUI = uiManifestQuery.data?.unavailable ?? [];
     const scanned = scanMutation.data;
     const inspectorActive = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.isInspectorActive);
+    const targetWarnings = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.getTargetWarnings);
 
     return (
         <PageContent
@@ -1278,6 +1983,7 @@ export function Extensions() {
                     <TabsTrigger value="installed">{t('tabs.installed')}</TabsTrigger>
                     <TabsTrigger value="discover">{t('tabs.discover')}</TabsTrigger>
                     <TabsTrigger value="bindings">{t('tabs.bindings')}</TabsTrigger>
+                    <TabsTrigger value="policies">{t('tabs.policies')}</TabsTrigger>
                     <TabsTrigger value="dryrun">{t('tabs.dryRun')}</TabsTrigger>
                     <TabsTrigger value="audits">{t('tabs.audits')}</TabsTrigger>
                     <TabsTrigger value="quotas">{t('tabs.quotas')}</TabsTrigger>
@@ -1285,6 +1991,31 @@ export function Extensions() {
 
                 <TabsContents className="mt-2">
                     <TabsContent value="installed" className="space-y-4">
+                        {unavailableUI.length > 0 && (
+                            <div role="alert" className="space-y-1 rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+                                <div className="font-semibold">{t('unavailableUiBanner')}</div>
+                                {unavailableUI.map((u) => (
+                                    <div key={`${u.id}-${u.version}`} className="font-mono">
+                                        {u.id}@{u.version}: {u.reason}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        {targetWarnings.length > 0 && (
+                            <div role="status" className="space-y-1 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+                                <div className="font-semibold">{t('targetMigrationTitle')}</div>
+                                {targetWarnings.map((w) => (
+                                    <div key={`${w.extensionId}:${w.deprecatedId}`} className="font-mono">
+                                        {t('targetMigrationItem', {
+                                            extensionId: w.extensionId,
+                                            deprecatedId: w.deprecatedId,
+                                            replacement: w.replacement,
+                                            sinceVersion: w.sinceVersion,
+                                        })}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         {providers.length > 0 && (
                             <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
                                 <div className="space-y-0.5">
@@ -1363,11 +2094,16 @@ export function Extensions() {
                         <BindingsPanel extensions={items} />
                     </TabsContent>
 
+                    <TabsContent value="policies">
+                        <PoliciesPanel />
+                    </TabsContent>
+
                     <TabsContent value="dryrun">
                         <DryRunPanel extensions={items} />
                     </TabsContent>
 
-                    <TabsContent value="audits">
+                    <TabsContent value="audits" className="space-y-4">
+                        <MetricsSummarySection />
                         <section className="rounded-3xl border border-border bg-card p-4">
                             {(auditsQuery.data ?? []).length === 0 ? (
                                 <p className="py-8 text-center text-xs text-muted-foreground">{t('audits.empty')}</p>
@@ -1396,12 +2132,16 @@ export function Extensions() {
                                                 </TableCell>
                                                 <TableCell className="font-mono text-xs">{a.hook}</TableCell>
                                                 <TableCell className="text-xs">
-                                                    <Badge variant={a.decision === 'allow' ? 'secondary' : 'outline'} className="gap-1 text-[10px]">
-                                                        {a.decision === 'allow' && <CheckCircle2 className="size-3" />}
-                                                        {a.decision}
+                                                    <Badge variant={a.decision === 'allow' || a.decision === 'pass' ? 'secondary' : 'outline'} className="gap-1 text-[10px]" title={a.decision}>
+                                                        {(a.decision === 'allow' || a.decision === 'pass') && <CheckCircle2 className="size-3" />}
+                                                        {t.has(`decisionActions.${a.decision}`) ? t(`decisionActions.${a.decision}`) : a.decision}
                                                     </Badge>
                                                 </TableCell>
-                                                <TableCell className="font-mono text-xs">{a.reason || '—'}</TableCell>
+                                                <TableCell className="text-xs" title={a.reason || ''}>
+                                                    {a.reason
+                                                        ? (t.has(`reasons.${a.reason}`) ? t(`reasons.${a.reason}`) : a.reason)
+                                                        : '—'}
+                                                </TableCell>
                                                 <TableCell className="text-right font-mono text-xs">{a.duration_ms}ms</TableCell>
                                             </TableRow>
                                         ))}

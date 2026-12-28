@@ -95,6 +95,8 @@ export function ContentLoader({ activeRoute }: { activeRoute: string }) {
             >
                 <ExtensionBoundary
                     id={`core.page.${activeRoute}`}
+                    wrapElement
+                    wrapperClassName="flex w-full flex-1 flex-col"
                     defaultComponent={Component}
                     componentProps={{}}
                 />

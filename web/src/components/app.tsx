@@ -1,5 +1,5 @@
 
-import { lazy, useState, useEffect, useCallback, type ComponentType } from 'react';
+import { Component, lazy, useState, useEffect, useCallback, type ComponentType, type ReactNode } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from "motion/react"
 import { useAuth, useAuthStore } from '@/api/user';
 import { LoginForm } from '@/components/modules/login';
@@ -10,7 +10,7 @@ import { useNavStore } from '@/components/modules/navbar';
 import Logo from '@/components/modules/logo';
 import { Toolbar } from '@/components/modules/toolbar';
 import { AppShell, BuiltinHeader, BuiltinNavBar, BuiltinToolbar } from '@/components/app-shell';
-import { ExtensionBoundary, ExtensionHostProvider, ExtensionSlot, extensionRegistry, useExtensionRevision, type TargetMetadata } from '@/extensions';
+import { ExtensionBoundary, ExtensionHostProvider, ExtensionSlot, enterSafeUIMode, extensionRegistry, useExtensionRevision, type TargetMetadata } from '@/extensions';
 import { CONTENT_MAP, ROUTES, useResolvedRoutes } from '@/route/config';
 import {
     DURATION,
@@ -91,6 +91,90 @@ registerCoreTarget('core.log.response', 'component', lazy(() =>
     import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogBody }))));
 for (const slot of CORE_SLOTS) extensionRegistry.registerSlot(slot);
 
+interface RootBoundaryState {
+    hasError: boolean;
+    error: Error | null;
+}
+
+function getRootRecoveryCopy() {
+    const lang = (typeof document !== 'undefined' ? document.documentElement.lang : '') ||
+        (typeof navigator !== 'undefined' ? navigator.language : 'en');
+    const normalized = lang.toLowerCase();
+    if (normalized.includes('hant') || normalized.includes('tw') || normalized.includes('hk')) {
+        return {
+            title: '擴充管理容器發生未預期錯誤',
+            description: '為避免管理介面無法操作，您可以進入安全介面模式（?safe-ui=1）停用全部動態介面擴充，或重新載入頁面。',
+            safeMode: '進入安全介面模式 (?safe-ui=1)',
+            reload: '重新載入頁面',
+        };
+    }
+    if (normalized.startsWith('zh')) {
+        return {
+            title: '扩展管理容器发生未预期错误',
+            description: '为避免管理界面无法操作，您可以进入安全界面模式（?safe-ui=1）跳过全部动态界面扩展，或重新加载页面。',
+            safeMode: '进入安全界面模式 (?safe-ui=1)',
+            reload: '重新加载页面',
+        };
+    }
+    return {
+        title: 'Extension host encountered an unexpected error',
+        description: 'Enter Safe UI Mode (?safe-ui=1) to bypass all dynamic UI extensions and manage installed packages, or reload the page.',
+        safeMode: 'Enter Safe UI Mode (?safe-ui=1)',
+        reload: 'Reload page',
+    };
+}
+
+class RootExtensionErrorBoundary extends Component<{ children: ReactNode }, RootBoundaryState> {
+    state: RootBoundaryState = { hasError: false, error: null };
+
+    static getDerivedStateFromError(error: unknown): RootBoundaryState {
+        return {
+            hasError: true,
+            error: error instanceof Error ? error : new Error('Extension host error'),
+        };
+    }
+
+    componentDidCatch(error: unknown) {
+        logger.error('RootExtensionErrorBoundary caught error:', error);
+    }
+
+    render() {
+        if (!this.state.hasError) {
+            return this.props.children;
+        }
+        const copy = getRootRecoveryCopy();
+        return (
+            <div role="alert" className="flex min-h-dvh items-center justify-center bg-background p-6 text-foreground">
+                <div className="w-full max-w-md space-y-4 rounded-3xl border border-border bg-card p-6 shadow-lg">
+                    <h1 className="text-lg font-semibold text-destructive">{copy.title}</h1>
+                    <p className="text-sm text-muted-foreground">{copy.description}</p>
+                    {this.state.error?.message && (
+                        <pre className="max-h-32 overflow-auto rounded-xl bg-muted p-3 font-mono text-xs text-destructive">
+                            {this.state.error.message}
+                        </pre>
+                    )}
+                    <div className="flex flex-wrap gap-2 pt-2">
+                        <button
+                            type="button"
+                            onClick={enterSafeUIMode}
+                            className="inline-flex h-9 items-center justify-center rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                        >
+                            {copy.safeMode}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => window.location.reload()}
+                            className="inline-flex h-9 items-center justify-center rounded-xl border border-border bg-background px-4 text-xs font-medium hover:bg-accent"
+                        >
+                            {copy.reload}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+}
+
 export function AppContainer() {
     const { isAuthenticated, isAPIKeyAuth, isLoading: authLoading } = useAuth();
     const queryClient = useQueryClient();
@@ -123,9 +207,11 @@ export function AppContainer() {
 
     // 先发布本次身份的扩展清单，再挂载管理外壳和任何内置页面的数据消费者。
     return (
-        <ExtensionHostProvider enabled loading={<WorkbenchLoader />} onPageModuleImported={onPageModuleImported}>
-            <AdminWorkbench />
-        </ExtensionHostProvider>
+        <RootExtensionErrorBoundary>
+            <ExtensionHostProvider enabled loading={<WorkbenchLoader />} onPageModuleImported={onPageModuleImported}>
+                <AdminWorkbench />
+            </ExtensionHostProvider>
+        </RootExtensionErrorBoundary>
     );
 }
 

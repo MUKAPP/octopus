@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
     Trash2,
     CheckCircle2,
@@ -11,7 +11,8 @@ import {
     Globe,
     Key
 } from 'lucide-react';
-import { useUpdateChannel, useDeleteChannel, type Channel, type UpdateChannelRequest } from '@/api/channel';
+import { useUpdateChannel, useDeleteChannel, type Channel, type ChannelExtensionBindingInput, type UpdateChannelRequest } from '@/api/channel';
+import { useExtensionBindings, type ExtensionBinding } from '@/api/extensions';
 import {
     MorphingDialogTitle,
     MorphingDialogDescription,
@@ -61,17 +62,57 @@ function buildInitialFormData(channel: Channel): ChannelFormData {
     };
 }
 
+function mapBindingsToInputs(bindings: ExtensionBinding[], channelId: number): ChannelExtensionBindingInput[] {
+    return bindings
+        .filter((b) => b.scope_type === 'channel' && Number(b.scope_id) === channelId)
+        .map((b) => ({
+            id: b.id,
+            binding_revision: b.revision,
+            action: 'update' as const,
+            extension_id: b.extension_id,
+            expected_revision: 0,
+            enabled: b.enabled,
+            required: b.required,
+            mode: b.mode,
+            on_mismatch: b.on_mismatch,
+            config_override_json: b.config_override_json ?? '',
+            quota_json: b.quota_json ?? '',
+        }));
+}
+
 export function CardContent({ channel, stats }: { channel: Channel; stats: StatsMetricsFormatted }) {
     const locale = useLocale();
     const { setIsOpen } = useMorphingDialog();
     const updateChannel = useUpdateChannel();
     const deleteChannel = useDeleteChannel();
+    const { data: allBindings } = useExtensionBindings();
+    const initialChannelBindings = useMemo(
+        () => mapBindingsToInputs(allBindings ?? [], channel.id),
+        [allBindings, channel.id],
+    );
     const [isEditing, setIsEditing] = useState(false);
+    const [bindingsDirty, setBindingsDirty] = useState(false);
     const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
     const [hasDeleteError, setHasDeleteError] = useState(false);
-    const [formData, setFormData] = useState<ChannelFormData>(() => buildInitialFormData(channel));
+    const [formData, setFormData] = useState<ChannelFormData>(() => ({
+        ...buildInitialFormData(channel),
+        extension_bindings: initialChannelBindings,
+    }));
     const editFormId = useId();
     const t = useTranslations('channel.detail');
+
+    const effectiveFormData = useMemo<ChannelFormData>(() => (
+        isEditing && !bindingsDirty
+            ? { ...formData, extension_bindings: initialChannelBindings }
+            : formData
+    ), [isEditing, bindingsDirty, formData, initialChannelBindings]);
+
+    const handleFormDataChange = (next: ChannelFormData) => {
+        if (next.extension_bindings !== effectiveFormData.extension_bindings) {
+            setBindingsDirty(true);
+        }
+        setFormData(next);
+    };
 
     const currentView = isEditing ? 'editing' : 'viewing';
 
@@ -82,55 +123,78 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
 
     const handleUpdate = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        const current = effectiveFormData;
         const req: UpdateChannelRequest = { id: channel.id };
-        if (formData.extension_bindings?.length) req.extension_bindings = formData.extension_bindings;
+        const originalById = new Map(initialChannelBindings.map((b) => [b.id!, b]));
+        const changedBindings = (current.extension_bindings ?? [])
+            .filter((b) => {
+                if (!b.id) return b.action !== 'delete';
+                if (b.action === 'delete') return true;
+                const orig = originalById.get(b.id);
+                if (!orig) return true;
+                return (
+                    b.enabled !== orig.enabled ||
+                    b.required !== orig.required ||
+                    b.mode !== orig.mode ||
+                    b.on_mismatch !== orig.on_mismatch ||
+                    (b.config_override_json ?? '') !== (orig.config_override_json ?? '') ||
+                    (b.quota_json ?? '') !== (orig.quota_json ?? '')
+                );
+            })
+            .map((b): ChannelExtensionBindingInput => ({
+                ...b,
+                action: b.id ? (b.action === 'delete' ? 'delete' : 'update') : 'create',
+            }));
+        if (changedBindings.length > 0) {
+            req.extension_bindings = changedBindings;
+        }
 
         // only send changed fields to avoid accidental clears
-        if (formData.name !== channel.name) req.name = formData.name;
-        if (formData.type !== channel.type) req.type = formData.type;
-        if (formData.enabled !== channel.enabled) req.enabled = formData.enabled;
-        if (!baseUrlsEqual(formData.base_urls, channel.base_urls)) {
-            req.base_urls = (formData.base_urls ?? []).filter((u) => u.url.trim()).map((u) => ({
+        if (current.name !== channel.name) req.name = current.name;
+        if (current.type !== channel.type) req.type = current.type;
+        if (current.enabled !== channel.enabled) req.enabled = current.enabled;
+        if (!baseUrlsEqual(current.base_urls, channel.base_urls)) {
+            req.base_urls = (current.base_urls ?? []).filter((u) => u.url.trim()).map((u) => ({
                 url: u.url.trim(),
                 delay: Number(u.delay || 0),
             }));
         }
-        if (formData.model !== channel.model) req.model = formData.model;
-        if (formData.custom_model !== channel.custom_model) req.custom_model = formData.custom_model;
-        if (formData.proxy !== channel.proxy) req.proxy = formData.proxy;
-        if (formData.auto_sync !== channel.auto_sync) req.auto_sync = formData.auto_sync;
-        if (formData.rate_multiplier !== channel.rate_multiplier) req.rate_multiplier = formData.rate_multiplier;
-        if (formData.priority !== channel.priority) req.priority = formData.priority;
-        if (formData.auto_group !== channel.auto_group) req.auto_group = formData.auto_group;
+        if (current.model !== channel.model) req.model = current.model;
+        if (current.custom_model !== channel.custom_model) req.custom_model = current.custom_model;
+        if (current.proxy !== channel.proxy) req.proxy = current.proxy;
+        if (current.auto_sync !== channel.auto_sync) req.auto_sync = current.auto_sync;
+        if (current.rate_multiplier !== channel.rate_multiplier) req.rate_multiplier = current.rate_multiplier;
+        if (current.priority !== channel.priority) req.priority = current.priority;
+        if (current.auto_group !== channel.auto_group) req.auto_group = current.auto_group;
 
-        if (!headersEqual(formData.custom_header, channel.custom_header)) {
-            req.custom_header = (formData.custom_header ?? [])
+        if (!headersEqual(current.custom_header, channel.custom_header)) {
+            req.custom_header = (current.custom_header ?? [])
                 .map((h) => ({ header_key: h.header_key.trim(), header_value: h.header_value }))
                 .filter((h) => h.header_key && h.header_value !== '');
         }
 
-        const nextChannelProxy = formData.channel_proxy.trim();
+        const nextChannelProxy = current.channel_proxy.trim();
         const curChannelProxy = channel.channel_proxy ?? '';
         if (nextChannelProxy !== curChannelProxy) {
             // Empty string means "clear" for patch semantics; backend maps it to NULL.
             req.channel_proxy = nextChannelProxy;
         }
 
-        const nextParamOverride = formData.param_override.trim();
+        const nextParamOverride = current.param_override.trim();
         const curParamOverride = channel.param_override ?? '';
         if (nextParamOverride !== curParamOverride) {
             // Empty string means "clear" for patch semantics; backend maps it to NULL.
             req.param_override = nextParamOverride;
         }
 
-        const nextParamAppend = formData.param_append.trim();
+        const nextParamAppend = current.param_append.trim();
         const curParamAppend = channel.param_append ?? '';
         if (nextParamAppend !== curParamAppend) {
             // Empty string means "clear" for patch semantics; backend maps it to NULL.
             req.param_append = nextParamAppend;
         }
 
-        const nextMatchRegex = formData.match_regex.trim();
+        const nextMatchRegex = current.match_regex.trim();
         const curMatchRegex = channel.match_regex ?? '';
         if (nextMatchRegex !== curMatchRegex) {
             // Empty string means "clear" for patch semantics; backend maps it to NULL.
@@ -139,7 +203,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
 
         const originalKeys = channel.keys;
         const originalByID = new Map(originalKeys.map((k) => [k.id, k]));
-        const nextKeys = formData.keys ?? [];
+        const nextKeys = current.keys ?? [];
 
         const nextIDs = new Set(nextKeys.filter((k) => typeof k.id === 'number').map((k) => k.id as number));
         const keys_to_delete = originalKeys.filter((k) => !nextIDs.has(k.id)).map((k) => k.id);
@@ -166,6 +230,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
 
         updateChannel.mutate(req, {
             onSuccess: () => {
+                setBindingsDirty(false);
                 setIsEditing(false);
                 setIsOpen(false);
             },
@@ -491,14 +556,18 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                     componentProps={{
                                         formId: editFormId,
                                         hideFooter: true,
-                                        formData,
-                                        onFormDataChange: setFormData,
+                                        formData: effectiveFormData,
+                                        onFormDataChange: handleFormDataChange,
                                         onSubmit: handleUpdate,
                                         isPending: updateChannel.isPending,
                                         submitText: t('actions.save'),
                                         pendingText: t('actions.saving'),
                                         onCancel: () => {
-                                            setFormData(buildInitialFormData(channel));
+                                            setBindingsDirty(false);
+                                            setFormData({
+                                                ...buildInitialFormData(channel),
+                                                extension_bindings: initialChannelBindings,
+                                            });
                                             setIsEditing(false);
                                         },
                                         cancelText: t('actions.cancel'),
@@ -520,7 +589,11 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                             type="button"
                             variant="secondary"
                             onClick={() => {
-                                setFormData(buildInitialFormData(channel));
+                                setBindingsDirty(false);
+                                setFormData({
+                                    ...buildInitialFormData(channel),
+                                    extension_bindings: initialChannelBindings,
+                                });
                                 setIsEditing(false);
                             }}
                             className="h-11 flex-1 rounded-xl"
@@ -545,7 +618,11 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                     setIsConfirmingDelete(false);
                                     setHasDeleteError(false);
                                 } else {
-                                    setFormData(buildInitialFormData(channel));
+                                    setBindingsDirty(false);
+                                    setFormData({
+                                        ...buildInitialFormData(channel),
+                                        extension_bindings: initialChannelBindings,
+                                    });
                                     setIsConfirmingDelete(false);
                                     setHasDeleteError(false);
                                     setIsEditing(true);

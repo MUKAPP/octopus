@@ -1,7 +1,7 @@
 import { useTranslations } from 'use-intl';
 import { useId } from 'react';
-import type { AttemptExtensionDecision } from '@/api/endpoints/log';
-import { useExtensionBindings, useExtensionList } from '@/api/extensions';
+import type { AttemptExtensionDecision, RelayLog } from '@/api/endpoints/log';
+import { useExtensionBindings, useExtensionList, useRequestExtensionAudits } from '@/api/extensions';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -202,15 +202,15 @@ export function ChannelExtensionBindingsSection({ channelId }: { channelId: numb
                         <span className="font-mono font-medium">{b.extension_id}</span>
                         <div className="flex flex-wrap items-center gap-1">
                             <Badge variant="outline" className="text-[10px]">
-                                {b.mode}
+                                {t.has(`bindings.modes.${b.mode}`) ? t(`bindings.modes.${b.mode}`) : b.mode}
                             </Badge>
                             {b.required && (
                                 <Badge variant="secondary" className="text-[10px]">
-                                    required
+                                    {t('bindings.required')}
                                 </Badge>
                             )}
                             <Badge variant="outline" className="text-[10px]">
-                                {b.on_mismatch}
+                                {t.has(`bindings.onMismatches.${b.on_mismatch}`) ? t(`bindings.onMismatches.${b.on_mismatch}`) : b.on_mismatch}
                             </Badge>
                         </div>
                         {Object.keys(effective).length > 0 && <details className="w-full"><summary className="cursor-pointer text-muted-foreground">{t('declarative.effectiveConfig')}</summary>
@@ -233,6 +233,14 @@ export function LogAttemptExtensionDecisionView({ decision, declared = false }: 
     const t = useTranslations('extensions');
     if (!declared && extensionRegistry.getSlotItems('log.attempt.detail').some((item) => item.extensionId === decision.extension_id && item.id.startsWith('declarative:log_panels:'))) return null;
     const entries = decision.fields ? Object.entries(decision.fields) : [];
+    const actionLabel = t.has(`decisionActions.${decision.action}`) ? t(`decisionActions.${decision.action}`) : decision.action;
+    const reasonLabel = decision.reason
+        ? (t.has(`reasons.${decision.reason}`) ? t(`reasons.${decision.reason}`) : decision.reason)
+        : undefined;
+    const modeLabel = decision.mode
+        ? (t.has(`bindings.modes.${decision.mode}`) ? t(`bindings.modes.${decision.mode}`) : decision.mode)
+        : undefined;
+
     return (
         <div className="mt-2 space-y-1.5 rounded-xl border border-border/70 bg-muted/40 p-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -241,12 +249,22 @@ export function LogAttemptExtensionDecisionView({ decision, declared = false }: 
                     {decision.extension_id}
                     {decision.extension_version ? `@${decision.extension_version}` : ''}
                 </Badge>
-                <Badge variant="outline" className="text-[10px]">
-                    {decision.action}
-                </Badge>
-                {decision.reason && (
+                {decision.binding_id !== undefined && decision.binding_id > 0 && (
                     <Badge variant="outline" className="font-mono text-[10px]">
-                        {decision.reason}
+                        {t('bindingRef', { id: decision.binding_id })}
+                    </Badge>
+                )}
+                {modeLabel && (
+                    <Badge variant="outline" className="text-[10px]" title={decision.mode}>
+                        {modeLabel}
+                    </Badge>
+                )}
+                <Badge variant="outline" className="text-[10px]" title={decision.action}>
+                    {actionLabel}
+                </Badge>
+                {reasonLabel && (
+                    <Badge variant="outline" className="text-[10px]" title={decision.reason}>
+                        {reasonLabel}
                     </Badge>
                 )}
                 {decision.hook && (
@@ -257,14 +275,115 @@ export function LogAttemptExtensionDecisionView({ decision, declared = false }: 
                 )}
             </div>
             {entries.length > 0 && (
-                <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground">
-                    {entries.map(([k, v]) => (
-                        <span key={k}>
-                            {k}=<span className="text-foreground">{String(v)}</span>
-                        </span>
-                    ))}
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                    {entries.map(([k, v]) => {
+                        const fieldLabel = t.has(`fields.${k}`) ? t(`fields.${k}`) : k;
+                        return (
+                            <span key={k} title={k}>
+                                {fieldLabel}=<span className="font-mono text-foreground">{String(v)}</span>
+                            </span>
+                        );
+                    })}
                 </div>
             )}
         </div>
+    );
+}
+
+function parseAuditFields(raw?: string): Array<[string, unknown]> {
+    if (!raw) return [];
+    try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return Object.entries(parsed as Record<string, unknown>);
+        }
+    } catch {
+        // 忽略无效 JSON
+    }
+    return [];
+}
+
+/** 请求级扩展决策与声明式策略审计汇总视图（挂载于 log.request.detail 区域）。 */
+export function LogRequestExtensionDecisionView({ log }: { log: RelayLog }) {
+    const t = useTranslations('extensions');
+    const auditsQuery = useRequestExtensionAudits(log.id, log.id > 0);
+    const audits = auditsQuery.data ?? [];
+    if (audits.length === 0) return null;
+
+    return (
+        <section className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">{t('logRequestDecisionsTitle')}</span>
+                <Badge variant="secondary" className="text-[10px]">
+                    {audits.length}
+                </Badge>
+            </div>
+            <div className="space-y-1.5">
+                {audits.map((a) => {
+                    const fields = parseAuditFields(a.fields_json);
+                    const decisionLabel = t.has(`decisionActions.${a.decision}`) ? t(`decisionActions.${a.decision}`) : a.decision;
+                    const reasonLabel = a.reason
+                        ? (t.has(`reasons.${a.reason}`) ? t(`reasons.${a.reason}`) : a.reason)
+                        : undefined;
+                    const modeLabel = a.mode
+                        ? (t.has(`bindings.modes.${a.mode}`) ? t(`bindings.modes.${a.mode}`) : a.mode)
+                        : undefined;
+                    return (
+                        <div key={a.id} className="space-y-1 rounded-xl border border-border/60 bg-background/80 p-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge variant="secondary" className="font-mono text-[10px]">
+                                    {a.extension_id}
+                                    {a.extension_version ? `@${a.extension_version}` : ''}
+                                </Badge>
+                                <span className="font-mono text-[10px] text-muted-foreground">{a.hook}</span>
+                                {a.binding_id > 0 && (
+                                    <Badge variant="outline" className="font-mono text-[10px]">
+                                        {t('bindingRef', { id: a.binding_id })}
+                                    </Badge>
+                                )}
+                                {modeLabel && (
+                                    <Badge variant="outline" className="text-[10px]" title={a.mode}>
+                                        {modeLabel}
+                                    </Badge>
+                                )}
+                                <Badge variant="outline" className="text-[10px]" title={a.decision}>
+                                    {decisionLabel}
+                                </Badge>
+                                {reasonLabel && (
+                                    <Badge variant="outline" className="text-[10px]" title={a.reason}>
+                                        {reasonLabel}
+                                    </Badge>
+                                )}
+                                {a.error_code && (
+                                    <Badge variant="destructive" className="font-mono text-[10px]">
+                                        {a.error_code}
+                                    </Badge>
+                                )}
+                                {a.original_model && (
+                                    <span className="font-mono text-[10px] text-muted-foreground">
+                                        {t('audits.originalModel')}: {a.original_model}
+                                    </span>
+                                )}
+                                <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                                    {a.duration_ms}ms
+                                </span>
+                            </div>
+                            {fields.length > 0 && (
+                                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                                    {fields.map(([k, v]) => {
+                                        const fieldLabel = t.has(`fields.${k}`) ? t(`fields.${k}`) : k;
+                                        return (
+                                            <span key={k} title={k}>
+                                                {fieldLabel}=<span className="font-mono text-foreground">{String(v)}</span>
+                                            </span>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        </section>
     );
 }

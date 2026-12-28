@@ -125,12 +125,21 @@ export function ExtensionHostProvider({
     const safeMode = isSafeUIMode();
     const [ready, setReady] = useState(safeMode || !enabled);
     const importedModule = useRef(false);
+    const loadedTrustedSignature = useRef<string | null>(null);
+    const loadedTrustedIds = useRef<string[]>([]);
+    const releaseHostRef = useRef<(() => void) | undefined>(undefined);
+    const [pendingReloadRequired, setPendingReloadRequired] = useState(false);
     const registeredHosted = useRef(new Map<string, UIManifestItem>());
     const { data, error, isFetchedAfterMount } = useAdminUIManifest(enabled && !safeMode);
     // 重新登录时只执行本次挂载后获取的清单，不能从上一身份的缓存启动。
     const current = isFetchedAfterMount && !error ? data : undefined;
     const hosted = current?.hosted;
     const trusted = current?.trusted;
+    const unavailable = current?.unavailable;
+    const trustedSignature = (trusted ?? [])
+        .map((item) => `${item.id}@${item.version}:${item.asset_digest}`)
+        .sort()
+        .join('|');
 
     useEffect(() => {
         extensionRegistry.setSafeMode(safeMode);
@@ -163,28 +172,51 @@ export function ExtensionHostProvider({
     }, [enabled, safeMode, hosted]);
 
     useEffect(() => {
+        return () => {
+            for (const id of loadedTrustedIds.current) {
+                extensionRegistry.disposePlugin(id);
+            }
+            loadedTrustedIds.current = [];
+            loadedTrustedSignature.current = null;
+            if (!releaseHostRef.current) return;
+            releaseHostRef.current();
+            releaseHostRef.current = undefined;
+            // 同页模块不能真正卸载。等注销请求结束再重载；失败时也通过新文档重新认证。
+            const { isAuthenticated, isAPIKeyAuth, logoutRequest } = useAuthStore.getState();
+            if (isAPIKeyAuth) {
+                window.location.reload();
+            } else if (!isAuthenticated) {
+                if (logoutRequest) void logoutRequest.then(() => window.location.reload());
+                else window.location.reload();
+            }
+        };
+    }, [enabled, safeMode]);
+
+    useEffect(() => {
         if (!enabled || safeMode) {
             onReady?.();
             return;
         }
         if (!isFetchedAfterMount) return;
-        // import 一旦开始，模块顶层副作用就无法靠 SDK 清理。旧贡献已在上轮清理，
-        // 在新文档中应用变更，避免在同一文档里再次运行 setup。
+        // import 一旦开始，模块顶层副作用就无法靠 SDK 清理。保持当前已挂载界面可读，
+        // 仅在同页模块发生变更或撤销时显示显式重载提示，由管理员确认后再刷新文档。
         if (importedModule.current) {
-            window.location.reload();
+            if (loadedTrustedSignature.current !== null && trustedSignature !== loadedTrustedSignature.current) {
+                setPendingReloadRequired(true);
+            }
             return;
         }
 
         let cancelled = false;
-        let releaseHost: (() => void) | undefined;
         let pending: ReturnType<typeof extensionRegistry.createStaging> | undefined;
+        const newlyLoadedIds: string[] = [];
 
         (async () => {
             try {
                 for (const item of trusted ?? []) {
                     if (cancelled) break;
                     if (!item.client_entry_url || !supportsSDK(item)) {
-                        reportPlugin(item, !item.client_entry_url ? t('installed.missingEntry') : 'Incompatible SDK version');
+                        reportPlugin(item, !item.client_entry_url ? t('installed.missingEntry') : t('installed.incompatibleSdk'));
                         continue;
                     }
 
@@ -193,9 +225,12 @@ export function ExtensionHostProvider({
                     pending = staging;
                     try {
                         for (const targetId of item.client?.requiredTargets ?? []) {
-                            if (!extensionRegistry.hasTarget(targetId)) throw new Error(`Required target "${targetId}" is not registered`);
+                            const resolvedTarget = extensionRegistry.resolveTargetId(targetId, item.id);
+                            if (!extensionRegistry.hasTarget(resolvedTarget)) {
+                                throw new Error(`Required target "${targetId}" is not registered`);
+                            }
                         }
-                        releaseHost ??= ensureGlobalExtensionHost(queryClient);
+                        releaseHostRef.current ??= ensureGlobalExtensionHost(queryClient);
                         importedModule.current = true;
                         onPageModuleImported?.();
                         const mod = (await import(/* @vite-ignore */ resolveAppURL(item.client_entry_url))) as {
@@ -203,7 +238,7 @@ export function ExtensionHostProvider({
                         };
                         if (cancelled) break;
                         if (typeof mod.setup !== 'function') {
-                            throw new Error('UI module must export setup(ctx)');
+                            throw new Error(t('installed.invalidEntryExport'));
                         }
                         const sdkCtx = createExtensionSDKContext(item, staging, {
                             queryClient,
@@ -214,6 +249,7 @@ export function ExtensionHostProvider({
                         if (typeof cleanup === 'function') staging.resources.add(cleanup);
                         if (cancelled) break;
                         extensionRegistry.commitStaging(staging, item.client?.requiredTargets);
+                        newlyLoadedIds.push(item.id);
                         reportPlugin(item);
                     } catch (err) {
                         staging.resources.dispose();
@@ -227,6 +263,8 @@ export function ExtensionHostProvider({
                 }
             } finally {
                 if (!cancelled) {
+                    loadedTrustedIds.current = newlyLoadedIds;
+                    loadedTrustedSignature.current = trustedSignature;
                     setReady(true);
                     onReady?.();
                 }
@@ -236,20 +274,9 @@ export function ExtensionHostProvider({
         return () => {
             cancelled = true;
             pending?.resources.dispose();
-            for (const item of trusted ?? []) extensionRegistry.disposePlugin(item.id);
-            if (!releaseHost) return;
-            releaseHost();
-            // 同页模块不能真正卸载。等注销请求结束再重载；失败时也通过新文档重新认证。
-            const { isAuthenticated, isAPIKeyAuth, logoutRequest } = useAuthStore.getState();
-            if (isAPIKeyAuth) {
-                window.location.reload();
-            } else if (!isAuthenticated) {
-                if (logoutRequest) void logoutRequest.then(() => window.location.reload());
-                else window.location.reload();
-            }
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [enabled, safeMode, trusted, isFetchedAfterMount, onPageModuleImported]);
+    }, [enabled, safeMode, trustedSignature, isFetchedAfterMount, onPageModuleImported]);
 
     if (!ready && enabled && !safeMode) {
         return loading;
@@ -287,6 +314,42 @@ export function ExtensionHostProvider({
                             {t('exitSafeMode')}
                         </Button>
                     </div>
+                </div>
+            )}
+            {pendingReloadRequired && !safeMode && (
+                <div
+                    role="alert"
+                    className="sticky top-0 z-[9993] flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs text-foreground backdrop-blur"
+                >
+                    <div className="flex items-center gap-2">
+                        <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
+                        <span>{t('reloadRequiredBanner')}</span>
+                    </div>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="default"
+                        className="h-7 gap-1 rounded-lg text-xs"
+                        onClick={() => window.location.reload()}
+                    >
+                        <RotateCcw className="size-3" />
+                        {t('reloadNow')}
+                    </Button>
+                </div>
+            )}
+            {Boolean(unavailable?.length) && !safeMode && (
+                <div
+                    role="status"
+                    className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive"
+                >
+                    <div className="font-semibold">{t('unavailableUiBanner')}</div>
+                    <ul className="mt-1 space-y-0.5 font-mono text-[11px]">
+                        {unavailable?.map((u) => (
+                            <li key={`${u.id}-${u.version}`}>
+                                {u.id}@{u.version}: {u.reason}
+                            </li>
+                        ))}
+                    </ul>
                 </div>
             )}
             {children}

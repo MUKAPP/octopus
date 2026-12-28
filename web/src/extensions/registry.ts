@@ -1,6 +1,7 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { createElement } from 'react';
+import { DEPRECATED_TARGET_ALIASES } from './metadata';
 
 export interface TargetMetadata {
     id: string;
@@ -8,7 +9,7 @@ export interface TargetMetadata {
     propsVersion: number;
     propsSchema?: Record<string, string>;
     description?: string;
-    allowedOps?: Array<'replace' | 'wrap' | 'modifyProps' | 'hide' | 'remove'>;
+    allowedOps?: Array<'replace' | 'wrap' | 'decorate' | 'modifyProps' | 'hide' | 'remove' | 'disable'>;
 }
 
 export interface SlotMetadata {
@@ -81,6 +82,10 @@ export type ErasedComponent = ComponentType<Record<string, unknown>>;
 interface ComponentResolution<P extends object> {
     component: ComponentType<P> | null;
     hidden: boolean;
+    disabled?: boolean;
+    disabledBy?: string;
+    disabledReason?: string;
+    decoratedBy?: string[];
     failed?: boolean;
     ownerId?: string;
     ownerVersion?: string;
@@ -101,6 +106,13 @@ export interface WrapperEntry {
     factory: (Next: ErasedComponent) => ErasedComponent;
 }
 
+export interface DecoratorEntry {
+    extensionId: string;
+    extensionVersion: string;
+    priority: number;
+    decorator: (element: ReactNode, props: Record<string, unknown>) => ReactNode;
+}
+
 export interface PropsModifierEntry {
     extensionId: string;
     priority: number;
@@ -112,6 +124,34 @@ export interface TargetHideEntry {
     mode: 'hide' | 'remove';
 }
 
+export interface TargetDisableEntry {
+    extensionId: string;
+    reason?: string;
+}
+
+export interface TargetMigrationWarning {
+    extensionId: string;
+    deprecatedId: string;
+    replacement: string;
+    sinceVersion: string;
+    note?: string;
+}
+
+export interface KeyBindingEntry {
+    id: string;
+    extensionId: string;
+    priority: number;
+    combo: string;
+    normalizedCombo: string;
+    handler: (event: KeyboardEvent) => void;
+}
+
+export interface KeyBindingConflictInfo {
+    combo: string;
+    winnerExtensionId: string;
+    competitors: Array<{ extensionId: string; priority: number }>;
+}
+
 export interface TargetRuntimeInfo {
     id: string;
     type: string;
@@ -121,7 +161,10 @@ export interface TargetRuntimeInfo {
     allowedOps: string[];
     replacedBy?: string;
     wrappedBy: string[];
+    decoratedBy: string[];
     hiddenBy?: string;
+    disabledBy?: string;
+    disabledReason?: string;
     defaultProvider: string;
     fallbackProvider: string;
     currentProvider: string;
@@ -163,6 +206,42 @@ class ExtensionResources {
     }
 }
 
+function normalizeKeyCombo(combo: string): string {
+    const tokens = combo
+        .toLowerCase()
+        .split('+')
+        .map((p) => p.trim())
+        .filter(Boolean);
+    if (tokens.length === 0) return '';
+    const key = tokens[tokens.length - 1];
+    const mods = new Set<string>();
+    for (const token of tokens.slice(0, -1)) {
+        if (token === 'control' || token === 'ctrl') mods.add('ctrl');
+        else if (token === 'cmd' || token === 'meta') mods.add('meta');
+        else if (token === 'alt' || token === 'option') mods.add('alt');
+        else if (token === 'shift') mods.add('shift');
+    }
+    const orderedMods = ['ctrl', 'meta', 'alt', 'shift'].filter((m) => mods.has(m));
+    return [...orderedMods, key].join('+');
+}
+
+function matchesNormalizedCombo(event: KeyboardEvent, normalizedCombo: string): boolean {
+    if (!normalizedCombo) return false;
+    const parts = normalizedCombo.split('+');
+    const key = parts[parts.length - 1];
+    const needCtrl = parts.includes('ctrl');
+    const needMeta = parts.includes('meta');
+    const needAlt = parts.includes('alt');
+    const needShift = parts.includes('shift');
+    return (
+        event.ctrlKey === needCtrl &&
+        event.metaKey === needMeta &&
+        event.altKey === needAlt &&
+        event.shiftKey === needShift &&
+        event.key.toLowerCase() === key
+    );
+}
+
 interface StagingRecord {
     extensionId: string;
     extensionVersion: string;
@@ -172,8 +251,10 @@ interface StagingRecord {
     actions: ExtensionActionDefinition[];
     replacements: Array<{ targetId: string; entry: ReplacementEntry }>;
     wrappers: Array<{ targetId: string; entry: WrapperEntry }>;
+    decorators: Array<{ targetId: string; entry: DecoratorEntry }>;
     propsModifiers: Array<{ targetId: string; entry: PropsModifierEntry }>;
     hides: Array<{ targetId: string; entry: TargetHideEntry }>;
+    disables: Array<{ targetId: string; entry: TargetDisableEntry }>;
     resources: ExtensionResources;
 }
 
@@ -192,8 +273,14 @@ class ExtensionRegistry {
     private actions = new Map<string, ExtensionActionDefinition>();
     private replacements = new Map<string, ReplacementEntry[]>();
     private wrappers = new Map<string, WrapperEntry[]>();
+    private decorators = new Map<string, DecoratorEntry[]>();
     private propsModifiers = new Map<string, PropsModifierEntry[]>();
     private hides = new Map<string, TargetHideEntry[]>();
+    private disables = new Map<string, TargetDisableEntry[]>();
+    private targetWarnings = new Map<string, TargetMigrationWarning>();
+    private cachedTargetWarnings: TargetMigrationWarning[] = [];
+    private keyBindings = new Map<string, KeyBindingEntry[]>();
+    private keyListenerAttached = false;
     private resources = new Map<string, ExtensionResources>();
     private pluginInfos = new Map<string, PluginLoadedInfo>();
     private resolvedCache = new Map<string, {
@@ -283,12 +370,40 @@ class ExtensionRegistry {
         this.emit();
     }
 
+    resolveTargetId(id: string, extensionId?: string): string {
+        const alias = DEPRECATED_TARGET_ALIASES[id];
+        if (!alias) return id;
+        if (extensionId) {
+            const key = `${extensionId}:${id}`;
+            if (!this.targetWarnings.has(key)) {
+                this.targetWarnings.set(key, {
+                    extensionId,
+                    deprecatedId: id,
+                    replacement: alias.replacement,
+                    sinceVersion: alias.sinceVersion,
+                    note: alias.note,
+                });
+                this.cachedTargetWarnings = Array.from(this.targetWarnings.values());
+                console.warn(
+                    `[Octopus Extensions] Extension "${extensionId}" references deprecated target "${id}" (since v${alias.sinceVersion}). Migrate to "${alias.replacement}".`,
+                );
+            }
+        }
+        return alias.replacement;
+    }
+
+    getTargetWarnings = (): TargetMigrationWarning[] => {
+        return this.cachedTargetWarnings;
+    };
+
     hasTarget(id: string): boolean {
-        return this.targets.has(id) || this.slotMetadata.has(id);
+        const resolved = this.resolveTargetId(id);
+        return this.targets.has(resolved) || this.slotMetadata.has(resolved);
     }
 
     original(id: string): ErasedComponent | undefined {
-        return this.targets.get(id)?.original;
+        const resolved = this.resolveTargetId(id);
+        return this.targets.get(resolved)?.original;
     }
 
     listTargets(): TargetRuntimeInfo[] {
@@ -296,17 +411,22 @@ class ExtensionRegistry {
         for (const meta of this.targets.values()) {
             const repls = this.safeMode ? [] : this.replacements.get(meta.id) ?? [];
             const wraps = this.safeMode ? [] : this.wrappers.get(meta.id) ?? [];
+            const decs = this.safeMode ? [] : this.decorators.get(meta.id) ?? [];
             const hidden = this.safeMode ? [] : this.hides.get(meta.id) ?? [];
+            const disabled = this.safeMode ? [] : this.disables.get(meta.id) ?? [];
             out.push({
                 id: meta.id,
                 type: meta.type,
                 propsVersion: meta.propsVersion,
                 propsSchema: { ...meta.propsSchema },
                 description: meta.description,
-                allowedOps: meta.allowedOps ?? ['replace', 'wrap', 'modifyProps', 'hide', 'remove'],
+                allowedOps: meta.allowedOps ?? ['replace', 'wrap', 'decorate', 'modifyProps', 'hide', 'remove', 'disable'],
                 replacedBy: repls[0]?.extensionId,
                 wrappedBy: wraps.map((w) => w.extensionId),
+                decoratedBy: decs.map((d) => d.extensionId),
                 hiddenBy: hidden[0]?.extensionId,
+                disabledBy: disabled[0]?.extensionId,
+                disabledReason: disabled[0]?.reason,
                 defaultProvider: 'core',
                 fallbackProvider: 'core',
                 currentProvider: repls[0]?.extensionId ?? 'core',
@@ -321,11 +441,86 @@ class ExtensionRegistry {
                 propsSchema: { ...meta.propsSchema }, description: meta.description,
                 allowedOps: ['add'], defaultProvider: 'core', fallbackProvider: 'core',
                 currentProvider: items.map((item) => item.extensionId).join(', ') || 'core',
-                wrappedBy: [], modifiedBy: [],
+                wrappedBy: [], decoratedBy: [], modifiedBy: [],
                 contributors: items.map(({ id, extensionId, extensionVersion, priority, order }) => ({ id, extensionId, extensionVersion, priority, order })),
             });
         }
         return out.sort((a, b) => a.id.localeCompare(b.id));
+    }
+
+    private handleGlobalKeyDown = (event: KeyboardEvent) => {
+        if (this.safeMode || event.isComposing) return;
+        const target = event.target as HTMLElement | null;
+        if (
+            target &&
+            (target.tagName === 'INPUT' ||
+                target.tagName === 'TEXTAREA' ||
+                target.tagName === 'SELECT' ||
+                target.isContentEditable)
+        ) {
+            return;
+        }
+        for (const [normalizedCombo, entries] of this.keyBindings.entries()) {
+            if (entries.length === 0) continue;
+            if (matchesNormalizedCombo(event, normalizedCombo)) {
+                const winner = entries[0];
+                event.preventDefault();
+                winner.handler(event);
+                return;
+            }
+        }
+    };
+
+    private syncKeyListener() {
+        if (typeof window === 'undefined') return;
+        let hasAny = false;
+        for (const entries of this.keyBindings.values()) {
+            if (entries.length > 0) {
+                hasAny = true;
+                break;
+            }
+        }
+        if (hasAny && !this.keyListenerAttached) {
+            window.addEventListener('keydown', this.handleGlobalKeyDown);
+            this.keyListenerAttached = true;
+        } else if (!hasAny && this.keyListenerAttached) {
+            window.removeEventListener('keydown', this.handleGlobalKeyDown);
+            this.keyListenerAttached = false;
+        }
+    }
+
+    registerKeyBinding(entry: Omit<KeyBindingEntry, 'normalizedCombo'>): () => void {
+        const normalizedCombo = normalizeKeyCombo(entry.combo);
+        if (!normalizedCombo) return () => {};
+        const fullEntry: KeyBindingEntry = { ...entry, normalizedCombo };
+        const list = [...(this.keyBindings.get(normalizedCombo) ?? []), fullEntry].sort(
+            (a, b) => a.priority - b.priority || a.extensionId.localeCompare(b.extensionId),
+        );
+        this.keyBindings.set(normalizedCombo, list);
+        this.syncKeyListener();
+        this.emitUI();
+        return () => {
+            const current = this.keyBindings.get(normalizedCombo);
+            if (!current) return;
+            const next = current.filter((item) => item.id !== fullEntry.id);
+            if (next.length > 0) this.keyBindings.set(normalizedCombo, next);
+            else this.keyBindings.delete(normalizedCombo);
+            this.syncKeyListener();
+            this.emitUI();
+        };
+    }
+
+    listKeyBindingConflicts(): KeyBindingConflictInfo[] {
+        const out: KeyBindingConflictInfo[] = [];
+        for (const [combo, entries] of this.keyBindings.entries()) {
+            if (entries.length === 0) continue;
+            out.push({
+                combo,
+                winnerExtensionId: entries[0].extensionId,
+                competitors: entries.map((e) => ({ extensionId: e.extensionId, priority: e.priority })),
+            });
+        }
+        return out.sort((a, b) => a.combo.localeCompare(b.combo));
     }
 
     setPluginInfo(info: PluginLoadedInfo) {
@@ -351,8 +546,10 @@ class ExtensionRegistry {
             actions: [],
             replacements: [],
             wrappers: [],
+            decorators: [],
             propsModifiers: [],
             hides: [],
+            disables: [],
             resources: new ExtensionResources(),
         };
     }
@@ -360,16 +557,27 @@ class ExtensionRegistry {
     /** 原子发布插件暂存贡献；若存在未仲裁的双插件 replace 冲突则直接抛错并回滚暂存。 */
     commitStaging(staging: StagingRecord, requiredTargets?: string[]): void {
         if (requiredTargets) {
-            for (const targetId of requiredTargets) {
+            for (const rawTargetId of requiredTargets) {
+                const targetId = this.resolveTargetId(rawTargetId, staging.extensionId);
                 if (!this.hasTarget(targetId)) {
-                    throw new Error(`Required target "${targetId}" is not registered`);
+                    throw new Error(`Required target "${rawTargetId}" is not registered`);
                 }
             }
         }
+        const resolveStagingTarget = <T extends { targetId: string }>(items: T[]) =>
+            items.map((item) => ({ ...item, targetId: this.resolveTargetId(item.targetId, staging.extensionId) }));
+
+        const replacements = resolveStagingTarget(staging.replacements);
+        const wrappers = resolveStagingTarget(staging.wrappers);
+        const decorators = resolveStagingTarget(staging.decorators);
+        const propsModifiers = resolveStagingTarget(staging.propsModifiers);
+        const hides = resolveStagingTarget(staging.hides);
+        const disables = resolveStagingTarget(staging.disables);
+
         const validateUnique = (ids: string[], kind: string) => {
             if (new Set(ids).size !== ids.length) throw new Error(`Duplicate ${kind} in extension "${staging.extensionId}"`);
         };
-        validateUnique(staging.replacements.map((item) => item.targetId), 'replacement');
+        validateUnique(replacements.map((item) => item.targetId), 'replacement');
         validateUnique(staging.slots.map((item) => `${item.slotId}:${item.id}`), 'slot contribution');
         validateUnique(staging.pages.map((item) => item.id), 'page');
         validateUnique(staging.actions.map((item) => item.id), 'action');
@@ -382,8 +590,12 @@ class ExtensionRegistry {
             if (existing && existing.extensionId !== staging.extensionId) throw new Error(`Action "${action.id}" is already registered`);
         }
         for (const [op, items] of [
-            ['replace', staging.replacements], ['wrap', staging.wrappers], ['modifyProps', staging.propsModifiers],
-            ...staging.hides.map((item) => [item.entry.mode, [item]] as const),
+            ['replace', replacements],
+            ['wrap', wrappers],
+            ['decorate', decorators],
+            ['modifyProps', propsModifiers],
+            ['disable', disables],
+            ...hides.map((item) => [item.entry.mode, [item]] as const),
         ] as const) {
             for (const item of items) {
                 const meta = this.targets.get(item.targetId);
@@ -391,7 +603,7 @@ class ExtensionRegistry {
                 if (meta?.allowedOps && !meta.allowedOps.includes(op)) throw new Error(`Operation "${op}" is not allowed on "${item.targetId}"`);
             }
         }
-        for (const item of staging.replacements) {
+        for (const item of replacements) {
             const existing = (this.replacements.get(item.targetId) ?? []).filter(
                 (r) => r.extensionId !== staging.extensionId,
             );
@@ -413,7 +625,7 @@ class ExtensionRegistry {
         }
         for (const [slotId, list] of nextSlots) nextSlots.set(slotId, sortSlotItems(slotId, list));
 
-        this.removePluginContributions(staging.extensionId);
+        this.removePluginContributions(staging.extensionId, true);
         for (const [slotId, list] of nextSlots) this.slots.set(slotId, list);
         for (const hs of staging.hiddenSlots) {
             const set = new Set(this.hiddenSlots.get(hs.slotId) ?? []);
@@ -426,36 +638,59 @@ class ExtensionRegistry {
         for (const act of staging.actions) {
             this.actions.set(act.id, act);
         }
-        for (const item of staging.replacements) {
+        for (const item of replacements) {
             const list = [...(this.replacements.get(item.targetId) ?? []), item.entry].sort(
                 (a, b) => a.priority - b.priority || a.extensionId.localeCompare(b.extensionId),
             );
             this.replacements.set(item.targetId, list);
         }
-        for (const item of staging.wrappers) {
+        for (const item of wrappers) {
             const list = [...(this.wrappers.get(item.targetId) ?? []), item.entry].sort(
                 (a, b) => a.priority - b.priority || a.extensionId.localeCompare(b.extensionId),
             );
             this.wrappers.set(item.targetId, list);
         }
-        for (const item of staging.propsModifiers) {
+        for (const item of decorators) {
+            const list = [...(this.decorators.get(item.targetId) ?? []), item.entry].sort(
+                (a, b) => a.priority - b.priority || a.extensionId.localeCompare(b.extensionId),
+            );
+            this.decorators.set(item.targetId, list);
+        }
+        for (const item of propsModifiers) {
             const list = [...(this.propsModifiers.get(item.targetId) ?? []), item.entry].sort(
                 (a, b) => a.priority - b.priority || a.extensionId.localeCompare(b.extensionId),
             );
             this.propsModifiers.set(item.targetId, list);
         }
-        for (const item of staging.hides) {
+        for (const item of hides) {
             const list = [...(this.hides.get(item.targetId) ?? []), item.entry];
             this.hides.set(item.targetId, list);
+        }
+        for (const item of disables) {
+            const list = [...(this.disables.get(item.targetId) ?? []), item.entry];
+            this.disables.set(item.targetId, list);
         }
         // 挂载后的组件仍能通过 SDK 注册清理函数，即便 setup 没有创建资源。
         this.resources.set(staging.extensionId, staging.resources);
         this.emit();
+        this.emitUI();
     }
 
-    private removePluginContributions(extensionId: string) {
+    private removePluginContributions(extensionId: string, preserveWarnings = false) {
         this.resources.get(extensionId)?.dispose();
         this.resources.delete(extensionId);
+        if (!preserveWarnings) {
+            let removedWarning = false;
+            for (const [key, warn] of this.targetWarnings.entries()) {
+                if (warn.extensionId === extensionId) {
+                    this.targetWarnings.delete(key);
+                    removedWarning = true;
+                }
+            }
+            if (removedWarning) {
+                this.cachedTargetWarnings = Array.from(this.targetWarnings.values());
+            }
+        }
 
         for (const [slotId, list] of this.slots.entries()) {
             const next = list.filter((item) => item.extensionId !== extensionId);
@@ -479,6 +714,11 @@ class ExtensionRegistry {
             if (next.length > 0) this.wrappers.set(targetId, next);
             else this.wrappers.delete(targetId);
         }
+        for (const [targetId, list] of this.decorators.entries()) {
+            const next = list.filter((d) => d.extensionId !== extensionId);
+            if (next.length > 0) this.decorators.set(targetId, next);
+            else this.decorators.delete(targetId);
+        }
         for (const [targetId, list] of this.propsModifiers.entries()) {
             const next = list.filter((m) => m.extensionId !== extensionId);
             if (next.length > 0) this.propsModifiers.set(targetId, next);
@@ -488,6 +728,11 @@ class ExtensionRegistry {
             const next = list.filter((h) => h.extensionId !== extensionId);
             if (next.length > 0) this.hides.set(targetId, next);
             else this.hides.delete(targetId);
+        }
+        for (const [targetId, list] of this.disables.entries()) {
+            const next = list.filter((d) => d.extensionId !== extensionId);
+            if (next.length > 0) this.disables.set(targetId, next);
+            else this.disables.delete(targetId);
         }
     }
 
@@ -504,6 +749,10 @@ class ExtensionRegistry {
         }
         this.pluginInfos.clear();
         this.hiddenSlots.clear();
+        this.targetWarnings.clear();
+        this.cachedTargetWarnings = [];
+        this.keyBindings.clear();
+        this.syncKeyListener();
         this.menuRequest = null;
         this.inspectorActive = false;
         this.emit();
@@ -536,12 +785,19 @@ class ExtensionRegistry {
 
     isTargetHidden(targetId: string): boolean {
         if (this.safeMode) return false;
-        return (this.hides.get(targetId)?.length ?? 0) > 0;
+        const resolved = this.resolveTargetId(targetId);
+        return (this.hides.get(resolved)?.length ?? 0) > 0;
+    }
+
+    isTargetDisabled(targetId: string): boolean {
+        if (this.safeMode) return false;
+        const resolved = this.resolveTargetId(targetId);
+        return (this.disables.get(resolved)?.length ?? 0) > 0;
     }
 
     /**
-     * 解析目标组件：default -> unique replace -> modifyProps -> wrap (优先级小在外层)。
-     * 仅包装链变更时重建类型。属性修改使用稳定桥接组件，无关修订不会卸载编辑子树。
+     * 解析目标组件：default -> unique replace -> modifyProps (+ disable) -> decorate -> wrap (优先级小在外层)。
+     * 仅包装链变更时重建类型。属性修改与装饰使用稳定桥接组件，无关修订不会卸载编辑子树。
      */
     resolveComponent<P extends object>(
         targetId: string,
@@ -550,27 +806,52 @@ class ExtensionRegistry {
         if (this.safeMode) {
             return { component: defaultComponent, hidden: false };
         }
-        if (this.isTargetHidden(targetId)) {
+        const resolvedId = this.resolveTargetId(targetId);
+        if (this.isTargetHidden(resolvedId)) {
             return { component: null, hidden: true };
         }
-        const repls = this.replacements.get(targetId) ?? [];
-        const wraps = this.wrappers.get(targetId) ?? [];
-        const mods = this.propsModifiers.get(targetId) ?? [];
+        const repls = this.replacements.get(resolvedId) ?? [];
+        const wraps = this.wrappers.get(resolvedId) ?? [];
+        const decs = this.decorators.get(resolvedId) ?? [];
+        const mods = this.propsModifiers.get(resolvedId) ?? [];
+        const dis = this.disables.get(resolvedId) ?? [];
         const baseErased = defaultComponent as unknown as ErasedComponent;
-        const cached = this.resolvedCache.get(targetId);
+        const cached = this.resolvedCache.get(resolvedId);
         const owner = wraps[0] ?? repls[0];
-        const ownership = { ownerId: owner?.extensionId ?? mods[0]?.extensionId, ownerVersion: owner?.extensionVersion };
+        const ownership = {
+            ownerId: owner?.extensionId ?? mods[0]?.extensionId ?? decs[0]?.extensionId ?? dis[0]?.extensionId,
+            ownerVersion: owner?.extensionVersion ?? decs[0]?.extensionVersion,
+            decoratedBy: decs.map((d) => d.extensionId),
+            disabled: dis.length > 0,
+            disabledBy: dis[0]?.extensionId,
+            disabledReason: dis[0]?.reason,
+        };
         if (cached?.base === baseErased && cached.wrappers.length === wraps.length && cached.wrappers.every((entry, i) => entry === wraps[i])) {
             return { ...cached.result, ...ownership } as unknown as ComponentResolution<P>;
         }
 
         const replacements = this.replacements;
         const propsModifiers = this.propsModifiers;
+        const decorators = this.decorators;
+        const disables = this.disables;
         const modified = cached?.base === baseErased ? cached.modified : function PropsModifiedBoundary(props: Record<string, unknown>) {
+            const activeDisables = disables.get(resolvedId) ?? [];
             let nextProps = props;
-            for (const mod of propsModifiers.get(targetId) ?? []) nextProps = mod.mapper(nextProps);
-            const Inner = replacements.get(targetId)?.[0]?.component ?? baseErased;
-            return createElement(Inner, nextProps);
+            if (activeDisables.length > 0) {
+                nextProps = {
+                    ...nextProps,
+                    disabled: true,
+                    extensionDisabledReason: activeDisables[0]?.reason,
+                };
+            }
+            for (const mod of propsModifiers.get(resolvedId) ?? []) nextProps = mod.mapper(nextProps);
+            const Inner = replacements.get(resolvedId)?.[0]?.component ?? baseErased;
+            let element: ReactNode = createElement(Inner, nextProps);
+            const activeDecorators = decorators.get(resolvedId) ?? [];
+            for (let i = activeDecorators.length - 1; i >= 0; i--) {
+                element = activeDecorators[i].decorator(element, nextProps);
+            }
+            return element;
         };
         let Current: ErasedComponent = modified;
 
@@ -588,7 +869,7 @@ class ExtensionRegistry {
         }
 
         const result = { component: Current, hidden: false, failed, ...ownership };
-        this.resolvedCache.set(targetId, { base: baseErased, modified, wrappers: wraps.slice(), result });
+        this.resolvedCache.set(resolvedId, { base: baseErased, modified, wrappers: wraps.slice(), result });
         return result as unknown as ComponentResolution<P>;
     }
 }

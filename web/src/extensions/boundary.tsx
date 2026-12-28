@@ -55,8 +55,17 @@ function BuiltinFallback({ owner, children }: { owner: string; children: ReactNo
     );
 }
 
+function SlotFallback({ owner }: { owner: string }) {
+    const t = useTranslations('extensions');
+    return (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-2 py-1 text-xs text-destructive">
+            {t('slotFallback', { owner })}
+        </div>
+    );
+}
+
 /**
- * 宿主组件边界：支持 L3 replace / wrap / modifyProps / hide / remove，
+ * 宿主组件边界：支持 L3 replace / wrap / decorate / modifyProps / hide / remove / disable，
  * 并在扩展渲染报错时回退到未经包装的内置默认实现。
  */
 export function ExtensionBoundary<P extends object>({
@@ -97,6 +106,19 @@ export function ExtensionBoundary<P extends object>({
         );
     }
 
+    if (resolved.disabled) {
+        content = (
+            <div
+                aria-disabled="true"
+                data-octopus-disabled-by={resolved.disabledBy}
+                title={resolved.disabledReason}
+                className="pointer-events-none select-none opacity-50"
+            >
+                {content}
+            </div>
+        );
+    }
+
     if (!wrapElement) {
         return content;
     }
@@ -134,11 +156,7 @@ export function ExtensionSlot({
                     <ExtensionErrorBoundary
                         key={`${item.extensionId}-${item.id}`}
                         resetKey={`${item.extensionId}-${rev}`}
-                        fallback={
-                            <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-2 py-1 text-xs text-destructive">
-                                {item.extensionId} slot error
-                            </div>
-                        }
+                        fallback={<SlotFallback owner={item.extensionId} />}
                     >
                         <Comp {...context} />
                     </ExtensionErrorBoundary>

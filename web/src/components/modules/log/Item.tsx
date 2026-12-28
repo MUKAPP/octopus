@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown, Code2 } from 'lucide-react';
+import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown, Code2, Play } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { type RelayLog, type ChannelAttempt, useLogDetailStream, useLogRequestBody, useLogResponseBody, useStopAttempt } from '@/api/endpoints/log';
 import { getModelIcon, getSafeBrandColor } from '@/lib/model-icons';
@@ -11,9 +11,13 @@ import { useLiveLogDuration } from './use-live-duration';
 import { LogBodyContent } from './Body';
 import { LogDebugBodyPanel } from './DebugBody';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CopyIconButton } from '@/components/common/CopyButton';
 import { ExtensionBoundary, ExtensionSlot, LogAttemptExtensionDecisionView } from '@/extensions';
+import { LogRequestExtensionDecisionView } from '@/extensions/declarative';
+import { useDryRunIntentStore } from '@/extensions/dryrun-intent';
+import { useNavStore } from '@/components/modules/navbar';
 import {
     MorphingDialog,
     MorphingDialogTrigger,
@@ -65,6 +69,43 @@ export function BuiltinLogDetail({ instanceId, children }: { instanceId: string;
         <div data-octopus-id="core.log.detail" data-octopus-instance={instanceId} className="flex h-full min-h-0 flex-col gap-3">
             {children}
         </div>
+    );
+}
+
+function LogReplayDryRunButton({ log }: { log: RelayLog }) {
+    const t = useTranslations('log.card');
+    const { setIsOpen } = useMorphingDialog();
+    const setActiveItem = useNavStore((s) => s.setActiveItem);
+    const setIntent = useDryRunIntentStore((s) => s.setIntent);
+    const orderedAttempts = sortAttempts(log.attempts ?? []);
+    const lastAttempt = orderedAttempts.length > 0 ? orderedAttempts[orderedAttempts.length - 1] : undefined;
+    const extensionId =
+        lastAttempt?.extension_decision?.extension_id
+        ?? [...orderedAttempts].reverse().find((attempt) => attempt.extension_decision?.extension_id)?.extension_decision?.extension_id
+        ?? undefined;
+
+    return (
+        <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 rounded-lg text-xs"
+            onClick={() => {
+                setIntent({
+                    requestId: log.id,
+                    attemptIndex: lastAttempt ? getAttemptOrder(lastAttempt) : 0,
+                    protocol: log.client_protocol || undefined,
+                    requestModel: log.request_model_name || undefined,
+                    channelId: log.channel > 0 ? log.channel : undefined,
+                    extensionId,
+                });
+                setIsOpen(false);
+                setActiveItem('extensions');
+            }}
+        >
+            <Play className="size-3" />
+            {t('replayInDryRun')}
+        </Button>
     );
 }
 
@@ -1408,7 +1449,13 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                     </div>
                                 </div>
                                 )}
-                                <ExtensionSlot id="log.request.detail" context={{ log }} />
+                                <div className="flex shrink-0 flex-col gap-2">
+                                    <div className="flex items-center justify-end">
+                                        <LogReplayDryRunButton log={log} />
+                                    </div>
+                                    <LogRequestExtensionDecisionView log={log} />
+                                    <ExtensionSlot id="log.request.detail" context={{ log }} />
+                                </div>
                                         </>
                                     ),
                                 }}
