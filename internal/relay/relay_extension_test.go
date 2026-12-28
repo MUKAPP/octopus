@@ -222,6 +222,53 @@ defineExtension({
 	}
 }
 
+func TestRelayExtensionDisabledStartupAndRecovery(t *testing.T) {
+	var hits atomic.Int32
+	fixture := newRelayGatewayHarness(t, llm.APIFormatOpenAIChatCompletion, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"chatcmpl-gate","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	}))
+	dir := t.TempDir()
+	ctx := context.Background()
+	const id = "required-gate"
+	start := func(disabled bool) *extension.Manager {
+		t.Helper()
+		mgr, err := extension.Init(ctx, extension.Options{Dir: dir, DB: db.GetDB(), DisableExtensions: disabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mgr
+	}
+	t.Cleanup(func() { _ = extension.Close() })
+	mgr := start(false)
+	installTempExtension(t, dir, mgr, id, "1.0.0", `apiVersion: octopus.extension/v1
+kind: Extension
+metadata: {id: required-gate, name: Required Gate, version: 1.0.0}
+runtime: {type: javascript, entrypoint: main.js}
+permissions: [route.reject]
+hooks: [beforeDispatch]
+`, `defineExtension({hooks:{beforeDispatch(ctx){return ctx.pass()}}})`, []extension.Permission{extension.PermRouteReject}, true)
+	if _, err := mgr.CreateBinding(ctx, &model.ExtensionBinding{ExtensionID: id, ScopeType: "channel", ScopeID: strconvItoa(fixture.channel.ID), Enabled: true, Required: true, Mode: "enforce", OnMismatch: "reject_request"}); err != nil {
+		t.Fatal(err)
+	}
+	path, body := fixture.nonStreamRequest(t, llm.APIFormatOpenAIChatCompletion)
+	for _, disabled := range []bool{true, false} {
+		if err := extension.Close(); err != nil {
+			t.Fatal(err)
+		}
+		start(disabled)
+		op.RelayLogStoreClear()
+		resp, _ := fixture.request(t, llm.APIFormatOpenAIChatCompletion, path, body)
+		if disabled && (resp.Code != http.StatusServiceUnavailable || hits.Load() != 0 || !strings.Contains(resp.Body.String(), "extensions_globally_disabled")) {
+			t.Fatalf("disabled: status=%d hits=%d body=%s", resp.Code, hits.Load(), resp.Body.String())
+		}
+		if !disabled && (resp.Code != http.StatusOK || hits.Load() != 1) {
+			t.Fatalf("recovered: status=%d hits=%d", resp.Code, hits.Load())
+		}
+	}
+}
+
 func TestRelayExtensionStrictRejectAndQuotaLimit(t *testing.T) {
 	var hits atomic.Int32
 	fixture := newRelayGatewayHarness(t, llm.APIFormatOpenAIChatCompletion, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

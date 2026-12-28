@@ -292,6 +292,94 @@ func TestQuotaExpiredChargedRecoveryAndLateSettlement(t *testing.T) {
 	}
 }
 
+func TestQuotaAcrossProcesses(t *testing.T) {
+	const env = "OCTOPUS_TEST_SHARED_QUOTA_DB"
+	path := os.Getenv(env)
+	child := path != ""
+	if !child {
+		path = filepath.Join(t.TempDir(), "shared.db")
+	}
+	if err := db.InitDB("sqlite", path, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store := NewStateStore(db.GetDB())
+	compete := func() int {
+		wins := 0
+		for i := range 8 {
+			lease, ok, err := store.ReserveQuota(ctx, ReserveQuotaInput{ExtensionID: "guard", QuotaScopeID: "pool", SessionRef: "shared", MaxCalls: 3, DispatchID: fmt.Sprintf("%t-%d", child, i)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ok {
+				continue
+			}
+			if charged, err := store.ChargeQuota(ctx, lease.DispatchID); err != nil || !charged {
+				t.Fatalf("charge=%v err=%v", charged, err)
+			}
+			if err := store.SettleQuota(ctx, lease.DispatchID, QuotaCompleted); err != nil {
+				t.Fatal(err)
+			}
+			wins++
+		}
+		return wins
+	}
+	if child {
+		fmt.Println("ready")
+		var signal string
+		if _, err := fmt.Fscanln(os.Stdin, &signal); err != nil || signal != "go" {
+			t.Fatal("missing start signal")
+		}
+		fmt.Println(compete())
+		return
+	}
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestQuotaAcrossProcesses$")
+	cmd.Env = append(os.Environ(), env+"="+path)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cmd.ProcessState == nil {
+			cancel()
+			_ = cmd.Wait()
+		}
+	}()
+	reader := bufio.NewReader(stdout)
+	var status string
+	if _, err := fmt.Fscanln(reader, &status); err != nil || status != "ready" {
+		t.Fatalf("child readiness: %q, %v", status, err)
+	}
+	if _, err := fmt.Fprintln(stdin, "go"); err != nil {
+		t.Fatal(err)
+	}
+	_ = stdin.Close()
+	wins := compete()
+	var other int
+	if _, err := fmt.Fscanln(reader, &other); err != nil {
+		t.Fatalf("child result: %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	var state model.ExtensionSessionState
+	if err := db.GetDB().Where("session_ref = ?", "shared").First(&state).Error; err != nil {
+		t.Fatal(err)
+	}
+	if wins+other != 3 || state.ChargedCalls != 3 || state.CompletedCalls != 3 || state.ReservedCalls != 0 {
+		t.Fatalf("wins=%d+%d ledger=%+v", wins, other, state)
+	}
+}
+
 func TestManagerStartupRecoversExpiredQuotaAfterCrash(t *testing.T) {
 	const childDBEnv = "OCTOPUS_QUOTA_CRASH_TEST_DB"
 	if dbPath := os.Getenv(childDBEnv); dbPath != "" {
