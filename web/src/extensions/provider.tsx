@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { hashKey, useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'use-intl';
 import { ShieldAlert, RotateCcw } from 'lucide-react';
 import { useAdminUIManifest, type UIManifestItem } from '@/api/extensions';
@@ -123,23 +123,26 @@ export function ExtensionHostProvider({
     const t = useTranslations('extensions');
     const setActiveItem = useNavStore((s) => s.setActiveItem);
     const safeMode = isSafeUIMode();
-    const [ready, setReady] = useState(safeMode || !enabled);
+    const [loadComplete, setLoadComplete] = useState(safeMode || !enabled);
     const importedModule = useRef(false);
     const loadedTrustedSignature = useRef<string | null>(null);
     const loadedTrustedIds = useRef<string[]>([]);
     const releaseHostRef = useRef<(() => void) | undefined>(undefined);
     const [pendingReloadRequired, setPendingReloadRequired] = useState(false);
+    const ready = loadComplete || pendingReloadRequired;
     const registeredHosted = useRef(new Map<string, UIManifestItem>());
     const { data, error, isFetchedAfterMount } = useAdminUIManifest(enabled && !safeMode);
-    // 重新登录时只执行本次挂载后获取的清单，不能从上一身份的缓存启动。
-    const current = isFetchedAfterMount && !error ? data : undefined;
+    // 仅接受本次管理端挂载后成功获取的清单。刷新失败保留现状，成功的空清单仍撤销贡献。
+    const [current, setCurrent] = useState<typeof data>();
+    if (isFetchedAfterMount && !error && data !== current) setCurrent(data);
     const hosted = current?.hosted;
     const trusted = current?.trusted;
     const unavailable = current?.unavailable;
-    const trustedSignature = (trusted ?? [])
-        .map((item) => `${item.id}@${item.version}:${item.asset_digest}`)
-        .sort()
-        .join('|');
+    const trustedSignature = hashKey((trusted ?? []).map((item) => [
+        item.id, item.version, item.asset_digest, item.priority, item.sdk_major_version,
+        item.client_entry_url, item.config ?? {},
+        [...(item.capabilities ?? item.client?.capabilities ?? [])].sort(),
+    ]));
 
     useEffect(() => {
         extensionRegistry.setSafeMode(safeMode);
@@ -201,15 +204,16 @@ export function ExtensionHostProvider({
         // import 一旦开始，模块顶层副作用就无法靠 SDK 清理。保持当前已挂载界面可读，
         // 仅在同页模块发生变更或撤销时显示显式重载提示，由管理员确认后再刷新文档。
         if (importedModule.current) {
-            if (loadedTrustedSignature.current !== null && trustedSignature !== loadedTrustedSignature.current) {
+            // 上一轮在 import/setup 期间被清理时无法再安全执行一遍，先开放工作台供管理员重载。
+            if (trustedSignature !== loadedTrustedSignature.current) {
                 setPendingReloadRequired(true);
+                if (!ready) onReady?.();
             }
             return;
         }
 
         let cancelled = false;
         let pending: ReturnType<typeof extensionRegistry.createStaging> | undefined;
-        const newlyLoadedIds: string[] = [];
 
         (async () => {
             try {
@@ -232,6 +236,7 @@ export function ExtensionHostProvider({
                         }
                         releaseHostRef.current ??= ensureGlobalExtensionHost(queryClient);
                         importedModule.current = true;
+                        loadedTrustedSignature.current = null;
                         onPageModuleImported?.();
                         const mod = (await import(/* @vite-ignore */ resolveAppURL(item.client_entry_url))) as {
                             setup?: (ctx: ReturnType<typeof createExtensionSDKContext>) => void | (() => void) | Promise<void | (() => void)>;
@@ -249,7 +254,7 @@ export function ExtensionHostProvider({
                         if (typeof cleanup === 'function') staging.resources.add(cleanup);
                         if (cancelled) break;
                         extensionRegistry.commitStaging(staging, item.client?.requiredTargets);
-                        newlyLoadedIds.push(item.id);
+                        loadedTrustedIds.current.push(item.id);
                         reportPlugin(item);
                     } catch (err) {
                         staging.resources.dispose();
@@ -263,9 +268,8 @@ export function ExtensionHostProvider({
                 }
             } finally {
                 if (!cancelled) {
-                    loadedTrustedIds.current = newlyLoadedIds;
                     loadedTrustedSignature.current = trustedSignature;
-                    setReady(true);
+                    setLoadComplete(true);
                     onReady?.();
                 }
             }
