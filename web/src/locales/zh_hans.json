@@ -987,7 +987,7 @@
             "imageSaveFailed": "图片保存失败",
             "imageSaveFailedHint": "链接可能已失效，或远程服务器不允许直接下载。可打开原图后保存。",
             "tokensPerSecondUnit": "Token/秒",
-            "replayInDryRun": "在扩展试运行中回放"
+            "replayInDryRun": "用此请求离线测试扩展"
         }
     },
     "channel": {
@@ -1193,6 +1193,17 @@
         "notFound": "此页面不可用"
     },
     "extensions": {
+        "hookNames": {
+            "onRequestReceived": "收到请求时",
+            "onRequestParsed": "解析请求后",
+            "onSessionResolved": "识别会话后",
+            "beforeRoute": "路由前",
+            "beforeCandidate": "评估渠道前",
+            "beforeOutboundTransform": "转换上游请求前",
+            "onOutboundRequest": "生成上游请求时",
+            "beforeDispatch": "发送请求前"
+        },
+        "records": "运行记录",
         "permissionNames": {
             "request_read_raw": "读取原始请求",
             "request_write_raw": "修改原始请求",
@@ -1332,13 +1343,14 @@
             "types": { "layout": "布局", "page": "页面", "component": "组件", "action": "操作", "slot": "插槽" }
         },
         "tabs": {
+            "metrics": "运行指标",
             "installed": "已安装",
             "discover": "安装扩展",
             "bindings": "生效范围",
             "policies": "路由策略",
-            "dryRun": "离线回放",
-            "audits": "审计",
-            "quotas": "配额"
+            "dryRun": "离线测试",
+            "audits": "审计记录",
+            "quotas": "配额使用"
         },
         "status": {
             "available": "可用",
@@ -1510,9 +1522,23 @@
             }
         },
         "dryRun": {
-            "historyLogSelect": "选择历史日志",
-            "historyLogPlaceholder": "选择近期请求日志或手动输入请求体",
-            "manualBodyMode": "手动输入请求体 JSON",
+            "noAction": "扩展未返回处理指令",
+            "details": "查看详细结果和原始数据",
+            "manualOnly": "要测试 onOutboundRequest，请切换到手动输入并提供转换前的请求体。历史快照不支持此阶段。",
+            "logMissing": "找不到该请求或对应的尝试记录。请检查请求 ID 和尝试序号。",
+            "badBody": "请输入完整的 JSON 请求对象。",
+            "badAttempt": "尝试序号必须是 0 或正整数。",
+            "needLog": "请选择历史请求或输入有效的请求 ID。",
+            "needVersion": "测试未安装的扩展时，请在高级设置中填写版本号。",
+            "noLogs": "未找到近期请求。可以改用请求 ID 或手动输入。",
+            "advanced": "高级设置 · 版本对比与请求参数",
+            "byId": "输入请求 ID",
+            "recent": "最近 20 条请求",
+            "source": "请求来源",
+            "hint": "用一条请求测试扩展的处理结果。不会向上游发送请求，也不会扣除配额。",
+            "historyLogSelect": "选择最近的请求",
+            "historyLogPlaceholder": "请选择一条请求",
+            "manualBodyMode": "手动输入请求体",
             "quotaStatuses": {
                 "unknown": "配额未知",
                 "unknown_no_ledger_snapshot": "配额未知（未提供账本快照）",
@@ -1524,20 +1550,20 @@
                 "limit_reached": "已达配额上限",
                 "skipped": "已跳过配额"
             },
-            "extension": "扩展 ID",
+            "extension": "测试扩展",
             "version": "版本（可选）",
             "compareVersion": "对比版本（可选）",
-            "stage": "钩子阶段",
+            "stage": "测试阶段",
             "protocol": "协议",
-            "requestId": "回放日志请求 ID",
+            "requestId": "请求 ID",
             "attemptIndex": "尝试序号",
             "requestModel": "请求模型",
             "channelId": "渠道 ID",
             "quotaSnapshot": "配额快照 JSON",
             "body": "请求体 JSON",
-            "run": "执行回放",
-            "running": "执行中…",
-            "result": "回放结果",
+            "run": "开始测试",
+            "running": "测试中…",
+            "result": "上次测试结果",
             "error": "执行错误",
             "patchError": "补丁错误",
             "compareDiff": "版本对比差异",
@@ -1584,24 +1610,25 @@
             }
         },
         "metrics": {
-            "title": "扩展监控指标与分位数",
-            "subtitle": "决策耗时分位数、异常率、候选耗尽率及配额判卷差异统计。",
+            "title": "扩展运行指标",
+            "subtitle": "查看处理耗时、异常率、候选渠道耗尽率，以及配额扣除与上游记录的差异。",
             "routeEvaluations": "路由评估数",
             "exhaustedRate": "候选耗尽率",
-            "quotaCharged": "配额扣额数",
+            "quotaCharged": "已扣除次数",
             "quotaCompleted": "配额完成数",
             "quotaFailed": "配额失败数",
-            "quotaDiscrepancy": "上游差异数",
+            "quotaDiscrepancy": "与上游记录不符",
             "calls": "调用次数",
             "errorRate": "异常率"
         },
         "quotas": {
+            "active": "使用中",
             "empty": "暂无配额记录。",
             "extension": "扩展",
             "scope": "作用域",
             "session": "会话",
-            "charged": "已计费",
-            "reserved": "预占",
+            "charged": "已扣除",
+            "reserved": "已预留",
             "completed": "已完成",
             "status": "状态"
         },

@@ -987,7 +987,7 @@
             "imageSaveFailed": "圖片儲存失敗",
             "imageSaveFailedHint": "連結可能已失效，或遠端伺服器不允許直接下載。可開啟原圖後儲存。",
             "tokensPerSecondUnit": "Token/秒",
-            "replayInDryRun": "在擴充試執行中重播"
+            "replayInDryRun": "用此請求離線測試擴充套件"
         }
     },
     "channel": {
@@ -1193,6 +1193,17 @@
         "notFound": "此頁面不可用"
     },
     "extensions": {
+        "hookNames": {
+            "onRequestReceived": "收到請求時",
+            "onRequestParsed": "解析請求後",
+            "onSessionResolved": "辨識工作階段後",
+            "beforeRoute": "路由前",
+            "beforeCandidate": "評估供應源前",
+            "beforeOutboundTransform": "轉換上游請求前",
+            "onOutboundRequest": "建立上游請求時",
+            "beforeDispatch": "傳送請求前"
+        },
+        "records": "執行紀錄",
         "permissionNames": {
             "request_read_raw": "讀取原始請求",
             "request_write_raw": "修改原始請求",
@@ -1332,13 +1343,14 @@
             "types": { "layout": "版面", "page": "頁面", "component": "元件", "action": "操作", "slot": "插槽" }
         },
         "tabs": {
+            "metrics": "執行指標",
             "installed": "已安裝",
             "discover": "安裝擴充套件",
             "bindings": "生效範圍",
             "policies": "路由策略",
-            "dryRun": "離線回放",
-            "audits": "稽核",
-            "quotas": "配額"
+            "dryRun": "離線測試",
+            "audits": "稽核紀錄",
+            "quotas": "配額用量"
         },
         "status": {
             "available": "可用",
@@ -1510,9 +1522,23 @@
             }
         },
         "dryRun": {
-            "historyLogSelect": "選擇歷史日誌",
-            "historyLogPlaceholder": "選擇近期請求日誌或手動輸入請求主體",
-            "manualBodyMode": "手動輸入請求主體 JSON",
+            "noAction": "擴充套件未回傳處理指令",
+            "details": "查看詳細結果與原始資料",
+            "manualOnly": "若要測試 onOutboundRequest，請改為手動輸入並提供轉換前的請求內容。歷史快照不支援此階段。",
+            "logMissing": "找不到該請求或對應的嘗試紀錄。請確認請求 ID 和嘗試序號。",
+            "badBody": "請輸入完整的 JSON 請求物件。",
+            "badAttempt": "嘗試序號必須是 0 或正整數。",
+            "needLog": "請選擇歷史請求或輸入有效的請求 ID。",
+            "needVersion": "測試未安裝的擴充套件時，請在進階設定中輸入版本號。",
+            "noLogs": "找不到近期請求。可改用請求 ID 或手動輸入。",
+            "advanced": "進階設定 · 版本比較與請求參數",
+            "byId": "輸入請求 ID",
+            "recent": "最近 20 筆請求",
+            "source": "請求來源",
+            "hint": "用一筆請求測試擴充套件的處理結果。不會向上游傳送請求，也不會扣除配額。",
+            "historyLogSelect": "選擇最近的請求",
+            "historyLogPlaceholder": "請選擇一筆請求",
+            "manualBodyMode": "手動輸入請求內容",
             "quotaStatuses": {
                 "unknown": "配額未知",
                 "unknown_no_ledger_snapshot": "配額未知（未提供帳本快照）",
@@ -1524,20 +1550,20 @@
                 "limit_reached": "已達配額上限",
                 "skipped": "已跳過配額"
             },
-            "extension": "擴充 ID",
+            "extension": "測試擴充套件",
             "version": "版本（可選）",
             "compareVersion": "對比版本（可選）",
-            "stage": "鉤子階段",
+            "stage": "測試階段",
             "protocol": "協定",
-            "requestId": "回放日誌請求 ID",
+            "requestId": "請求 ID",
             "attemptIndex": "嘗試序號",
             "requestModel": "請求模型",
             "channelId": "供應源 ID",
             "quotaSnapshot": "配額快照 JSON",
             "body": "請求主體 JSON",
-            "run": "執行回放",
-            "running": "執行中…",
-            "result": "回放結果",
+            "run": "開始測試",
+            "running": "測試中…",
+            "result": "上次測試結果",
             "error": "執行錯誤",
             "patchError": "修補錯誤",
             "compareDiff": "版本對比差異",
@@ -1584,24 +1610,25 @@
             }
         },
         "metrics": {
-            "title": "擴充監控指標與分位數",
-            "subtitle": "決策耗時分位數、異常率、候選耗盡率及配額判卷差異統計。",
+            "title": "擴充套件執行指標",
+            "subtitle": "查看處理時間、異常率、候選供應源耗盡率，以及配額扣除與上游紀錄的差異。",
             "routeEvaluations": "路由評估數",
             "exhaustedRate": "候選耗盡率",
-            "quotaCharged": "配額扣額數",
+            "quotaCharged": "已扣除次數",
             "quotaCompleted": "配額完成數",
             "quotaFailed": "配額失敗數",
-            "quotaDiscrepancy": "上游差異數",
+            "quotaDiscrepancy": "與上游紀錄不符",
             "calls": "呼叫次數",
             "errorRate": "異常率"
         },
         "quotas": {
+            "active": "使用中",
             "empty": "尚無配額記錄。",
             "extension": "擴充功能",
             "scope": "作用域",
             "session": "工作階段",
-            "charged": "已計費",
-            "reserved": "預佔",
+            "charged": "已扣除",
+            "reserved": "已預留",
             "completed": "已完成",
             "status": "狀態"
         },

@@ -987,7 +987,7 @@
             "imageSaveFailed": "Unable to save image",
             "imageSaveFailedHint": "The link may have expired or the remote server may not allow direct downloads. Open the original image to save it.",
             "tokensPerSecondUnit": "tokens/s",
-            "replayInDryRun": "Replay in Extension Dry-Run"
+            "replayInDryRun": "Test an extension with this request"
         }
     },
     "channel": {
@@ -1193,6 +1193,17 @@
         "notFound": "This page is unavailable"
     },
     "extensions": {
+        "hookNames": {
+            "onRequestReceived": "Request received",
+            "onRequestParsed": "Request parsed",
+            "onSessionResolved": "Session resolved",
+            "beforeRoute": "Before routing",
+            "beforeCandidate": "Before channel evaluation",
+            "beforeOutboundTransform": "Before conversion",
+            "onOutboundRequest": "Outbound request",
+            "beforeDispatch": "Before sending"
+        },
+        "records": "Activity",
         "permissionNames": {
             "request_read_raw": "Read original requests",
             "request_write_raw": "Modify original requests",
@@ -1332,13 +1343,14 @@
             "types": { "layout": "Layout", "page": "Page", "component": "Component", "action": "Action", "slot": "Slot" }
         },
         "tabs": {
+            "metrics": "Metrics",
             "installed": "Installed",
             "discover": "Install",
             "bindings": "Scopes",
             "policies": "Routing Policies",
-            "dryRun": "Dry-Run",
-            "audits": "Audits",
-            "quotas": "Quotas"
+            "dryRun": "Offline test",
+            "audits": "Audit log",
+            "quotas": "Quota usage"
         },
         "status": {
             "available": "Available",
@@ -1510,9 +1522,23 @@
             }
         },
         "dryRun": {
-            "historyLogSelect": "Select historical log",
-            "historyLogPlaceholder": "Choose a recent request log or enter JSON manually",
-            "manualBodyMode": "Manual request body JSON",
+            "noAction": "The extension returned no action",
+            "details": "Details and raw data",
+            "manualOnly": "To test onOutboundRequest, enter a pre-conversion body manually. Stored requests do not support this stage.",
+            "logMissing": "No matching request or attempt. Check the ID and attempt index.",
+            "badBody": "Enter a complete JSON request object.",
+            "badAttempt": "Attempt index must be a non-negative integer.",
+            "needLog": "Select a request or enter a valid request ID.",
+            "needVersion": "Specify the version in advanced settings to test an uninstalled extension.",
+            "noLogs": "No recent requests. Enter an ID or a body instead.",
+            "advanced": "Advanced · Compare versions and set request options",
+            "byId": "Enter request ID",
+            "recent": "Last 20 requests",
+            "source": "Request source",
+            "hint": "Test how an extension handles a request without contacting the upstream service or consuming quota.",
+            "historyLogSelect": "Recent request",
+            "historyLogPlaceholder": "Select a request",
+            "manualBodyMode": "Enter request body",
             "quotaStatuses": {
                 "unknown": "Quota unknown",
                 "unknown_no_ledger_snapshot": "Quota unknown (no ledger snapshot)",
@@ -1524,20 +1550,20 @@
                 "limit_reached": "Quota limit reached",
                 "skipped": "Quota skipped"
             },
-            "extension": "Extension ID",
+            "extension": "Extension to test",
             "version": "Version (optional)",
             "compareVersion": "Compare version (optional)",
-            "stage": "Hook stage",
+            "stage": "Test stage",
             "protocol": "Protocol",
-            "requestId": "Replay log request ID",
+            "requestId": "Request ID",
             "attemptIndex": "Attempt index",
             "requestModel": "Request model",
             "channelId": "Channel ID",
             "quotaSnapshot": "Quota snapshot JSON",
             "body": "Request body JSON",
-            "run": "Run dry-run",
-            "running": "Running...",
-            "result": "Dry-run result",
+            "run": "Run test",
+            "running": "Testing…",
+            "result": "Last test result",
             "error": "Execution error",
             "patchError": "Patch error",
             "compareDiff": "Version comparison diff",
@@ -1584,11 +1610,11 @@
             }
         },
         "metrics": {
-            "title": "Extension Metrics & Percentiles",
-            "subtitle": "Decision latency percentiles, error rates, candidate exhaustion, and quota discrepancies.",
+            "title": "Extension metrics",
+            "subtitle": "Review latency, errors, exhausted routes and discrepancies between charged quota and upstream records.",
             "routeEvaluations": "Route evaluations",
             "exhaustedRate": "Exhausted rate",
-            "quotaCharged": "Quota charged",
+            "quotaCharged": "Charged calls",
             "quotaCompleted": "Quota completed",
             "quotaFailed": "Quota failed",
             "quotaDiscrepancy": "Upstream discrepancies",
@@ -1596,12 +1622,13 @@
             "errorRate": "Error rate"
         },
         "quotas": {
+            "active": "Active",
             "empty": "No quota records yet.",
             "extension": "Extension",
             "scope": "Scope",
             "session": "Session",
-            "charged": "Charged",
-            "reserved": "Reserved",
+            "charged": "Charged calls",
+            "reserved": "Reserved calls",
             "completed": "Completed",
             "status": "Status"
         },

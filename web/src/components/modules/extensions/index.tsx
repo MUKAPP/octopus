@@ -220,7 +220,11 @@ function PermissionLabel({ permission }: { permission: string }) {
         : <code className="break-all">{permission}</code>;
 }
 
-function InstalledExtensionCard({ item, onBind }: { item: ExtensionListItem; onBind: () => void }) {
+function InstalledExtensionCard({ item, onBind, onTest }: {
+    item: ExtensionListItem;
+    onBind: () => void;
+    onTest: () => void;
+}) {
     const t = useTranslations('extensions');
     const tCommon = useTranslations('common');
     const reportError = useManagementError();
@@ -443,9 +447,16 @@ function InstalledExtensionCard({ item, onBind }: { item: ExtensionListItem; onB
                 </div>
             </div>
             {Array.isArray(manifest.hooks) && manifest.hooks.length > 0 && (
-                <Button variant="outline" size="sm" className="h-9 rounded-xl" onClick={onBind}>
-                    <Plus className="size-4" />{t('bindings.createTitle')}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" className="h-9 rounded-xl" onClick={onBind}>
+                        <Plus className="size-4" />{t('bindings.createTitle')}
+                    </Button>
+                    {manifest.hooks.some((hook) => REQUEST_STAGES.includes(hook)) && (
+                        <Button variant="outline" size="sm" className="h-9 rounded-xl" onClick={onTest}>
+                            <Play className="size-4" />{t('tabs.dryRun')}
+                        </Button>
+                    )}
+                </div>
             )}
             <details className="space-y-3">
                 <summary className="cursor-pointer text-sm font-medium text-primary">{t('installed.manage')}</summary>
@@ -1347,7 +1358,18 @@ const DRY_RUN_PROTOCOLS = [
     ChannelType.Anthropic,
 ];
 
-function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
+const REQUEST_STAGES = [
+    'onRequestReceived', 'onRequestParsed', 'onSessionResolved', 'beforeRoute', 'beforeCandidate',
+    'beforeOutboundTransform', 'onOutboundRequest', 'beforeDispatch',
+];
+
+type TestSource = 'manual' | 'history' | 'id';
+
+function DryRunPanel({ extensions, initialId, active }: {
+    extensions: ExtensionListItem[];
+    initialId?: string;
+    active: boolean;
+}) {
     const t = useTranslations('extensions');
     const tLogStatus = useTranslations('log.status');
     const reportError = useManagementError();
@@ -1355,6 +1377,8 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const intent = useDryRunIntentStore((s) => s.intent);
     const clearIntent = useDryRunIntentStore((s) => s.clearIntent);
 
+    const [source, setSource] = useState<TestSource>('manual');
+    const fromLog = source !== 'manual';
     const recentLogsQuery = useQuery({
         queryKey: ['logs', 'dryrun-picker'],
         queryFn: async () => {
@@ -1363,14 +1387,15 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
             });
             return (rows ?? []).map(normalizeRelayLog);
         },
+        enabled: active && source === 'history',
         staleTime: 0,
     });
     const recentLogs = recentLogsQuery.data ?? [];
 
-    const [extensionIdInput, setExtensionIdInput] = useState<string | null>(null);
+    const [extensionIdInput, setExtensionIdInput] = useState<string | null>(initialId ?? null);
     const [version, setVersion] = useState('');
     const [compareVersion, setCompareVersion] = useState('');
-    const [stage, setStage] = useState('beforeDispatch');
+    const [stage, setStage] = useState('');
     const [protocol, setProtocol] = useState<string>(DRY_RUN_PROTOCOLS[0]);
     const [requestId, setRequestId] = useState('');
     const [attemptIndex, setAttemptIndex] = useState('');
@@ -1380,17 +1405,22 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     const [bodyText, setBodyText] = useState('{\n  "model": "gpt-4o",\n  "input": []\n}');
     const [result, setResult] = useState<DryRunResult | null>(null);
     const [appliedIntent, setAppliedIntent] = useState<DryRunIntent | null>(null);
+    const [error, setError] = useState('');
 
     if (intent && intent !== appliedIntent) {
+        setSource('id');
+        setStage('');
+        setResult(null);
+        setError('');
         setAppliedIntent(intent);
         setRequestId(String(intent.requestId));
         setAttemptIndex(intent.attemptIndex != null ? String(intent.attemptIndex) : '0');
         if (intent.protocol && (DRY_RUN_PROTOCOLS as string[]).includes(intent.protocol)) {
             setProtocol(intent.protocol);
         }
-        if (intent.requestModel) setRequestModel(intent.requestModel);
-        if (intent.channelId && intent.channelId > 0) setChannelId(String(intent.channelId));
-        if (intent.extensionId) setExtensionIdInput(intent.extensionId);
+        setRequestModel(intent.requestModel ?? '');
+        setChannelId(intent.channelId && intent.channelId > 0 ? String(intent.channelId) : '');
+        setExtensionIdInput(intent.extensionId ?? null);
     }
 
     useEffect(() => {
@@ -1402,13 +1432,34 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     }, [intent, appliedIntent, clearIntent]);
 
     const extensionId = extensionIdInput ?? (extensions[0]?.extension.id ?? '');
+    const ext = extensions.find((item) => item.extension.id === extensionId)?.extension;
+    const hooks = parseJSONObject(ext?.manifest_json).hooks;
+    const manualOnly = fromLog && Array.isArray(hooks) && hooks.includes('onOutboundRequest');
+    const stages = REQUEST_STAGES.filter((key) => !fromLog || key !== 'onOutboundRequest');
+    const defaultStage = stages.find((key) => Array.isArray(hooks) && hooks.includes(key)) ?? 'beforeDispatch';
+    const selectedStage = stage && stages.includes(stage) ? stage : defaultStage;
+    const selectExtension = (id: string) => {
+        setExtensionIdInput(id);
+        setStage('');
+        setVersion('');
+        setCompareVersion('');
+        setResult(null);
+        setError('');
+    };
+    const switchSource = (value: TestSource) => {
+        setSource(value);
+        setRequestId('');
+        setAttemptIndex('');
+        setRequestModel('');
+        setChannelId('');
+        setStage('');
+        setResult(null);
+        setError('');
+    };
 
     const handleSelectHistoryLog = (value: string) => {
-        if (value === '__manual') {
-            setRequestId('');
-            setAttemptIndex('');
-            return;
-        }
+        setResult(null);
+        setError('');
         const selected = recentLogs.find((item) => String(item.id) === value);
         if (!selected) return;
         setRequestId(String(selected.id));
@@ -1418,7 +1469,7 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
         const extId =
             lastAttempt?.extension_decision?.extension_id
             ?? [...attempts].reverse().find((attempt) => attempt.extension_decision?.extension_id)?.extension_decision?.extension_id;
-        if (extId) setExtensionIdInput(extId);
+        if (extId && extId !== extensionId) selectExtension(extId);
         if (selected.client_protocol && (DRY_RUN_PROTOCOLS as string[]).includes(selected.client_protocol)) {
             setProtocol(selected.client_protocol);
         }
@@ -1427,6 +1478,18 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
     };
 
     const handleRun = () => {
+        setResult(null);
+        setError('');
+        if (!extensionId.trim()) return setError(t('bindings.pickExtension'));
+        if (!ext && !version.trim()) return setError(t('dryRun.needVersion'));
+        if (fromLog && !/^[1-9]\d*$/.test(requestId)) return setError(t('dryRun.needLog'));
+        if (fromLog && attemptIndex && !/^\d+$/.test(attemptIndex)) return setError(t('dryRun.badAttempt'));
+        if (!fromLog) {
+            try {
+                const body = JSON.parse(bodyText);
+                if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
+            } catch { return setError(t('dryRun.badBody')); }
+        }
         let quotaSnapshot: { chargedCalls: number; reservedCalls: number; maxCalls: number } | undefined;
         if (quotaSnapshotText.trim()) {
             try {
@@ -1436,7 +1499,7 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                     maxCalls: number;
                 };
             } catch {
-                toast.error(t('dryRun.invalidJson'));
+                setError(t('dryRun.invalidJson'));
                 return;
             }
         }
@@ -1445,179 +1508,192 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                 extension_id: extensionId.trim(),
                 version: version.trim() || undefined,
                 compare_version: compareVersion.trim() || undefined,
-                stage,
+                stage: selectedStage,
                 protocol,
-                request_id: requestId.trim() ? Number(requestId) : undefined,
-                attempt_index: attemptIndex.trim() ? Number(attemptIndex) : undefined,
+                request_id: fromLog ? Number(requestId) : undefined,
+                attempt_index: fromLog && attemptIndex.trim() ? Number(attemptIndex) : undefined,
                 request_model: requestModel.trim() || undefined,
                 channel_id: channelId.trim() ? Number(channelId) : undefined,
-                body: requestId.trim() ? undefined : bodyText,
+                body: fromLog ? undefined : bodyText,
                 quota_snapshot: quotaSnapshot,
             },
             {
                 onSuccess: (data) => setResult(data),
-                onError: reportError,
+                onError: (err) => {
+                    if (err instanceof ApiError && err.status === 404 && fromLog) setError(t('dryRun.logMissing'));
+                    else reportError(err);
+                },
             },
         );
     };
 
+    const action = result?.decision?.action;
+    const reason = result?.decision?.reason;
     return (
         <div className="space-y-4">
-            <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
-                <div className="space-y-1">
-                    <Label className="text-xs">{t('dryRun.historyLogSelect')}</Label>
-                    <Select
-                        value={requestId && recentLogs.some((l) => String(l.id) === requestId) ? requestId : '__manual'}
-                        onValueChange={handleSelectHistoryLog}
-                    >
-                        <SelectTrigger className="h-9 rounded-xl text-xs">
-                            <SelectValue placeholder={t('dryRun.historyLogPlaceholder')} />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="__manual">{t('dryRun.manualBodyMode')}</SelectItem>
-                            {recentLogs.map((l) => {
-                                const statusKey = l.state ?? (l.error ? 'failed' : 'success');
-                                const statusLabel = tLogStatus.has(statusKey) ? tLogStatus(statusKey) : statusKey;
-                                return (
-                                    <SelectItem key={l.id} value={String(l.id)}>
-                                        #{l.id} · {l.request_model_name} · {l.channel_name} ({statusLabel})
-                                    </SelectItem>
-                                );
-                            })}
-                        </SelectContent>
-                    </Select>
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <fieldset disabled={dryRunMutation.isPending} className="min-w-0 space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                <legend className="sr-only">{t('tabs.dryRun')}</legend>
+                <p className="text-sm text-muted-foreground">{t('dryRun.hint')}</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <ResourcePicker label={t('dryRun.extension')} value={extensionId} onChange={selectExtension}
+                        options={extensions.map(({ extension }) => ({ id: extension.id, name: extension.name }))} />
                     <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.extension')}</Label>
-                        <Input
-                            value={extensionId}
-                            onChange={(e) => setExtensionIdInput(e.target.value)}
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
+                        <Label className="text-xs">{t('dryRun.source')}</Label>
+                        <Select value={source} onValueChange={(v) => switchSource(v as TestSource)}>
+                            <SelectTrigger className="w-full" aria-label={t('dryRun.source')}><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="manual">{t('dryRun.manualBodyMode')}</SelectItem>
+                                <SelectItem value="history">{t('dryRun.historyLogSelect')}</SelectItem>
+                                <SelectItem value="id">{t('dryRun.byId')}</SelectItem>
+                            </SelectContent>
+                        </Select>
                     </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.version')}</Label>
-                        <Input
-                            value={version}
-                            onChange={(e) => setVersion(e.target.value)}
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.compareVersion')}</Label>
-                        <Input
-                            value={compareVersion}
-                            onChange={(e) => setCompareVersion(e.target.value)}
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                    <div className="space-y-1">
+                    {source === 'history' && <div className="min-w-0 space-y-1 sm:col-span-2">
+                        <Label className="text-xs">{t('dryRun.recent')}</Label>
+                        <Select value={requestId} onValueChange={handleSelectHistoryLog}>
+                            <SelectTrigger className="w-full" aria-label={t('dryRun.recent')}>
+                                <SelectValue placeholder={t('dryRun.historyLogPlaceholder')} />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {recentLogs.map((l) => {
+                                    const statusKey = l.state ?? (l.error ? 'failed' : 'success');
+                                    const statusLabel = tLogStatus.has(statusKey) ? tLogStatus(statusKey) : statusKey;
+                                    return (
+                                        <SelectItem key={l.id} value={String(l.id)}>
+                                            #{l.id} · {l.request_model_name} · {l.channel_name} ({statusLabel})
+                                        </SelectItem>
+                                    );
+                                })}
+                            </SelectContent>
+                        </Select>
+                        {!recentLogs.length && <p role="status" className="text-xs text-muted-foreground">
+                            {t(recentLogsQuery.isLoading ? 'bindings.loading' : recentLogsQuery.isError ? 'bindings.loadFailed' : 'dryRun.noLogs')}
+                        </p>}
+                    </div>}
+                    {source === 'id' && <div className="space-y-1">
+                        <Label htmlFor="test-request-id" className="text-xs">{t('dryRun.requestId')}</Label>
+                        <Input id="test-request-id" inputMode="numeric" value={requestId} onChange={(e) => {
+                            setRequestId(e.target.value.trim()); setResult(null); setError('');
+                        }} />
+                    </div>}
+                    <div className="min-w-0 space-y-1">
                         <Label className="text-xs">{t('dryRun.stage')}</Label>
-                        <Select value={stage} onValueChange={setStage}>
-                            <SelectTrigger className="h-9 rounded-xl text-xs">
-                                <SelectValue />
-                            </SelectTrigger>
+                        <Select value={selectedStage} onValueChange={(v) => { setStage(v); setResult(null); }}>
+                            <SelectTrigger className="w-full" aria-label={t('dryRun.stage')}><SelectValue /></SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="onRequestParsed">onRequestParsed</SelectItem>
-                                <SelectItem value="onSessionResolved">onSessionResolved</SelectItem>
-                                <SelectItem value="beforeRoute">beforeRoute</SelectItem>
-                                <SelectItem value="beforeCandidate">beforeCandidate</SelectItem>
-                                <SelectItem value="beforeOutboundTransform">beforeOutboundTransform</SelectItem>
-                                <SelectItem value="onOutboundRequest">onOutboundRequest</SelectItem>
-                                <SelectItem value="beforeDispatch">beforeDispatch</SelectItem>
+                                {stages.map((key) => <SelectItem key={key} value={key}>
+                                    {t(`hookNames.${key}`)} · {key}
+                                </SelectItem>)}
                             </SelectContent>
                         </Select>
                     </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.protocol')}</Label>
-                        <Select value={protocol} onValueChange={setProtocol}>
-                            <SelectTrigger className="h-9 rounded-xl text-xs">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {DRY_RUN_PROTOCOLS.map((id) => (
-                                    <SelectItem key={id} value={id}>{id}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.requestId')}</Label>
-                        <Input
-                            type="number"
-                            value={requestId}
-                            onChange={(e) => setRequestId(e.target.value)}
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.attemptIndex')}</Label>
-                        <Input
-                            type="number"
-                            value={attemptIndex}
-                            onChange={(e) => setAttemptIndex(e.target.value)}
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.requestModel')}</Label>
-                        <Input
-                            value={requestModel}
-                            onChange={(e) => setRequestModel(e.target.value)}
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.channelId')}</Label>
-                        <Input
-                            type="number"
-                            value={channelId}
-                            onChange={(e) => setChannelId(e.target.value)}
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                    <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-                        <Label className="text-xs">{t('dryRun.quotaSnapshot')}</Label>
-                        <Input
-                            value={quotaSnapshotText}
-                            onChange={(e) => setQuotaSnapshotText(e.target.value)}
-                            placeholder='{"chargedCalls":12,"reservedCalls":0,"maxCalls":100}'
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
+                    {!fromLog && (
+                        <div className="space-y-1">
+                            <Label className="text-xs">{t('dryRun.protocol')}</Label>
+                            <Select value={protocol} onValueChange={setProtocol}>
+                                <SelectTrigger aria-label={t('dryRun.protocol')} className="w-full">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {DRY_RUN_PROTOCOLS.map((id) => (
+                                        <SelectItem key={id} value={id}>{id}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    )}
                 </div>
-                {!requestId.trim() && (
+                {manualOnly && <p className="text-sm text-amber-700 dark:text-amber-300">{t('dryRun.manualOnly')}</p>}
+                {!fromLog && (
                     <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.body')}</Label>
+                        <Label htmlFor="test-body" className="text-xs">{t('dryRun.body')}</Label>
                         <textarea
-                            rows={6}
+                            id="test-body" rows={5}
                             value={bodyText}
-                            onChange={(e) => setBodyText(e.target.value)}
+                            onChange={(e) => { setBodyText(e.target.value); setResult(null); }}
                             className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
                         />
                     </div>
                 )}
+                <details open={!!extensionId && !ext} className="space-y-3 rounded-2xl border p-3">
+                    <summary className="cursor-pointer text-sm font-medium">{t('dryRun.advanced')}</summary>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="space-y-1">
+                            <Label htmlFor="test-version" className="text-xs">{t('dryRun.version')}</Label>
+                            <Input id="test-version"
+                                value={version}
+                                onChange={(e) => setVersion(e.target.value)}
+                                className="h-9 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="test-compareVersion" className="text-xs">{t('dryRun.compareVersion')}</Label>
+                            <Input id="test-compareVersion"
+                                value={compareVersion}
+                                onChange={(e) => setCompareVersion(e.target.value)}
+                                className="h-9 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                        {fromLog && (
+                            <div className="space-y-1">
+                                <Label htmlFor="test-attemptIndex" className="text-xs">{t('dryRun.attemptIndex')}</Label>
+                                <Input id="test-attemptIndex"
+                                    type="number"
+                                    value={attemptIndex}
+                                    onChange={(e) => setAttemptIndex(e.target.value)}
+                                    className="h-9 rounded-xl font-mono text-xs"
+                                />
+                            </div>
+                        )}
+                        <div className="space-y-1">
+                            <Label htmlFor="test-requestModel" className="text-xs">{t('dryRun.requestModel')}</Label>
+                            <Input id="test-requestModel"
+                                value={requestModel}
+                                onChange={(e) => setRequestModel(e.target.value)}
+                                className="h-9 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="test-channelId" className="text-xs">{t('dryRun.channelId')}</Label>
+                            <Input id="test-channelId"
+                                type="number"
+                                value={channelId}
+                                onChange={(e) => setChannelId(e.target.value)}
+                                className="h-9 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                        <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+                            <Label htmlFor="test-quotaSnapshot" className="text-xs">{t('dryRun.quotaSnapshot')}</Label>
+                            <Input id="test-quotaSnapshot"
+                                value={quotaSnapshotText}
+                                onChange={(e) => setQuotaSnapshotText(e.target.value)}
+                                placeholder='{"chargedCalls":12,"reservedCalls":0,"maxCalls":100}'
+                                className="h-9 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                    </div>
+                </details>
+                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <div className="flex justify-end">
                     <Button
                         type="button"
                         size="sm"
                         className="h-9 gap-1.5 rounded-xl text-xs"
-                        disabled={!extensionId.trim() || dryRunMutation.isPending}
+                        disabled={dryRunMutation.isPending}
                         onClick={handleRun}
                     >
                         <Play className="size-3.5" />
                         {dryRunMutation.isPending ? t('dryRun.running') : t('dryRun.run')}
                     </Button>
                 </div>
-            </section>
+            </fieldset>
 
             {result && (
                 <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold">{t('dryRun.result')}</span>
                         <Badge variant="outline" className="font-mono text-[10px]">
-                            {result.extension_id}@{result.version}
+                            {result.extension_id}@{result.version} · {result.stage}
                         </Badge>
                         <Badge variant="secondary" className="text-[10px]" title={result.quota_status}>
                             {t.has(`dryRun.quotaStatuses.${result.quota_status}`)
@@ -1625,6 +1701,12 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                                 : result.quota_status}
                         </Badge>
                         <span className="text-muted-foreground">{result.duration_ms}ms</span>
+                    </div>
+                    <div role="status" className="space-y-1 text-sm">
+                        <p className="font-semibold">{result.error || result.patch_error ? t('dryRun.error') : action
+                            ? (t.has(`decisionActions.${action}`) ? t(`decisionActions.${action}`) : action) : t('dryRun.noAction')}</p>
+                        {reason && <p>{t.has(`reasons.${reason}`) ? t(`reasons.${reason}`) : reason}</p>}
+                        {result.decision?.message && <p className="break-words">{result.decision.message}</p>}
                     </div>
                     {result.error && (
                         <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-2 text-destructive">
@@ -1644,34 +1726,37 @@ function DryRunPanel({ extensions }: { extensions: ExtensionListItem[] }) {
                             </pre>
                         </div>
                     )}
-                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                        <div className="space-y-1">
-                            <div className="font-semibold">{t('dryRun.session')}</div>
-                            <pre className="scrollbar max-h-48 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
-                                {JSON.stringify(result.session, null, 2)}
-                            </pre>
-                        </div>
-                        <div className="space-y-1">
-                            <div className="font-semibold">{t('dryRun.decision')}</div>
-                            <pre className="scrollbar max-h-48 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
-                                {JSON.stringify(result.decision ?? null, null, 2)}
-                            </pre>
-                        </div>
-                        <div className="space-y-1 lg:col-span-2">
-                            <div className="font-semibold">{t('dryRun.analysis')}</div>
-                            <pre className="scrollbar max-h-60 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
-                                {JSON.stringify(result.analysis, null, 2)}
-                            </pre>
-                        </div>
-                        {result.patched_body && (
-                            <div className="space-y-1 lg:col-span-2">
-                                <div className="font-semibold">{t('dryRun.patchedBody')}</div>
-                                <pre className="scrollbar max-h-60 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
-                                    {result.patched_body}
+                    <details className="space-y-2">
+                        <summary className="cursor-pointer text-sm font-medium">{t('dryRun.details')}</summary>
+                        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                            <div className="space-y-1">
+                                <div className="font-semibold">{t('dryRun.session')}</div>
+                                <pre className="scrollbar max-h-48 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                    {JSON.stringify(result.session, null, 2)}
                                 </pre>
                             </div>
-                        )}
-                    </div>
+                            <div className="space-y-1">
+                                <div className="font-semibold">{t('dryRun.decision')}</div>
+                                <pre className="scrollbar max-h-48 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                    {JSON.stringify(result.decision ?? null, null, 2)}
+                                </pre>
+                            </div>
+                            <div className="space-y-1 lg:col-span-2">
+                                <div className="font-semibold">{t('dryRun.analysis')}</div>
+                                <pre className="scrollbar max-h-60 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                    {JSON.stringify(result.analysis, null, 2)}
+                                </pre>
+                            </div>
+                            {result.patched_body && (
+                                <div className="space-y-1 lg:col-span-2">
+                                    <div className="font-semibold">{t('dryRun.patchedBody')}</div>
+                                    <pre className="scrollbar max-h-60 overflow-auto rounded-xl bg-muted p-2 font-mono text-[11px]">
+                                        {result.patched_body}
+                                    </pre>
+                                </div>
+                            )}
+                        </div>
+                    </details>
                 </section>
             )}
         </div>
@@ -1972,7 +2057,9 @@ function MetricsSummarySection() {
     const t = useTranslations('extensions');
     const metricsQuery = useExtensionMetrics();
     const metrics = metricsQuery.data;
-    if (!metrics) return null;
+    if (metricsQuery.isError) return <ListRequestError description={t('bindings.loadFailed')}
+        retryLabel={t('refresh')} onRetry={metricsQuery.refetch} />;
+    if (!metrics) return <p role="status">{t('bindings.loading')}</p>;
     const hooks = metrics.hooks ?? metrics.hook_metrics ?? [];
     const routeEvaluations = metrics.route?.evaluations ?? metrics.route_evaluations ?? 0;
     const exhaustedRate = metrics.route?.exhausted_rate ?? metrics.exhausted_rate ?? 0;
@@ -2133,6 +2220,9 @@ export function Extensions() {
         setActiveTab('discover');
         scanMutation.mutate(undefined, { onError: reportError });
     };
+    const [testTarget, setTestTarget] = useState<{ id: string; sequence: number }>();
+    const [recordView, setRecordView] = useState('audits');
+    const [toolsOpen, setToolsOpen] = useState(false);
     const [bindingDraft, setBindingDraft] = useState<BindingDraft | null>(null);
     const hasConflict = providers.some((p) => p.conflict);
 
@@ -2156,9 +2246,11 @@ export function Extensions() {
                         <RefreshCw className="size-3.5" />
                         {t('refresh')}
                     </Button>
-                    <Popover>
+                    <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
                         <PopoverTrigger asChild>
-                            <Button variant="outline" size="sm" className="h-9 rounded-xl">{t('tools')}</Button>
+                            <Button variant={inspectorActive ? 'default' : 'outline'} size="sm" className="h-9 rounded-xl">
+                                {t(inspectorActive ? 'inspectorActive' : 'tools')}
+                            </Button>
                         </PopoverTrigger>
                         <PopoverContent className="flex w-56 flex-col gap-2 p-2">
                             <Button
@@ -2166,7 +2258,10 @@ export function Extensions() {
                                 variant={inspectorActive ? 'default' : 'outline'}
                                 size="sm"
                                 className="h-9 gap-1.5 rounded-xl text-xs"
-                                onClick={() => extensionRegistry.setInspectorActive(!inspectorActive)}
+                                onClick={() => {
+                                    setToolsOpen(false);
+                                    extensionRegistry.setInspectorActive(!inspectorActive);
+                                }}
                             >
                                 <Crosshair className="size-3.5" />
                                 {inspectorActive ? t('inspectorActive') : t('inspectorToggle')}
@@ -2197,8 +2292,7 @@ export function Extensions() {
                     <TabsTrigger value="bindings">{t('tabs.bindings')}</TabsTrigger>
                     <TabsTrigger value="policies">{t('tabs.policies')}</TabsTrigger>
                     <TabsTrigger value="dryrun">{t('tabs.dryRun')}</TabsTrigger>
-                    <TabsTrigger value="audits">{t('tabs.audits')}</TabsTrigger>
-                    <TabsTrigger value="quotas">{t('tabs.quotas')}</TabsTrigger>
+                    <TabsTrigger value="records">{t('records')}</TabsTrigger>
                 </TabsList>
 
                 <TabsContents className="mt-2">
@@ -2242,6 +2336,9 @@ export function Extensions() {
                                 <InstalledExtensionCard key={`${item.extension.id}-${item.extension.revision}`} item={item} onBind={() => {
                                     setBindingDraft({ extensionId: item.extension.id });
                                     setActiveTab('bindings');
+                                }} onTest={() => {
+                                    setTestTarget((prev) => ({ id: item.extension.id, sequence: (prev?.sequence ?? 0) + 1 }));
+                                    setActiveTab('dryrun');
                                 }} />
                             ))
                         )}
@@ -2301,13 +2398,23 @@ export function Extensions() {
                     </TabsContent>
 
                     <TabsContent value="dryrun">
-                        <DryRunPanel extensions={items} />
+                        <DryRunPanel key={testTarget?.sequence} extensions={items} initialId={testTarget?.id} active={activeTab === 'dryrun'} />
                     </TabsContent>
 
-                    <TabsContent value="audits" className="space-y-4">
-                        <MetricsSummarySection />
-                        <section className="rounded-3xl border border-border bg-card p-4">
-                            {(auditsQuery.data ?? []).length === 0 ? (
+                    <TabsContent value="records" className="space-y-4">
+                        <div role="group" aria-label={t('records')} className="flex flex-wrap gap-2">
+                            {(['audits', 'quotas', 'metrics'] as const).map((view) => (
+                                <Button key={view} variant={recordView === view ? 'default' : 'outline'} size="sm"
+                                    className="h-9 rounded-xl" aria-pressed={recordView === view} onClick={() => setRecordView(view)}>
+                                    {t(`tabs.${view}`)}
+                                </Button>
+                            ))}
+                        </div>
+                        {recordView === 'metrics' && <MetricsSummarySection />}
+                        {recordView === 'audits' && <section className="rounded-3xl border border-border bg-card p-4">
+                            {auditsQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : auditsQuery.isError ? (
+                                <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={auditsQuery.refetch} />
+                            ) : (auditsQuery.data ?? []).length === 0 ? (
                                 <p className="py-8 text-center text-xs text-muted-foreground">{t('audits.empty')}</p>
                             ) : (
                                 <Table>
@@ -2332,7 +2439,7 @@ export function Extensions() {
                                                 <TableCell className="font-mono text-xs">
                                                     {a.extension_id}@{a.extension_version}
                                                 </TableCell>
-                                                <TableCell className="font-mono text-xs">{a.hook}</TableCell>
+                                                <TableCell className="font-mono text-xs">{t.has(`hookNames.${a.hook}`) ? t(`hookNames.${a.hook}`) : a.hook}</TableCell>
                                                 <TableCell className="text-xs">
                                                     <Badge variant={a.decision === 'allow' || a.decision === 'pass' ? 'secondary' : 'outline'} className="gap-1 text-[10px]" title={a.decision}>
                                                         {(a.decision === 'allow' || a.decision === 'pass') && <CheckCircle2 className="size-3" />}
@@ -2350,12 +2457,11 @@ export function Extensions() {
                                     </TableBody>
                                 </Table>
                             )}
-                        </section>
-                    </TabsContent>
-
-                    <TabsContent value="quotas">
-                        <section className="rounded-3xl border border-border bg-card p-4">
-                            {(quotasQuery.data ?? []).length === 0 ? (
+                        </section>}
+                        {recordView === 'quotas' && <section className="rounded-3xl border border-border bg-card p-4">
+                            {quotasQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : quotasQuery.isError ? (
+                                <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={quotasQuery.refetch} />
+                            ) : (quotasQuery.data ?? []).length === 0 ? (
                                 <p className="py-8 text-center text-xs text-muted-foreground">{t('quotas.empty')}</p>
                             ) : (
                                 <Table>
@@ -2380,14 +2486,14 @@ export function Extensions() {
                                                 <TableCell className="font-mono text-xs">{q.reserved_calls}</TableCell>
                                                 <TableCell className="font-mono text-xs">{q.completed_calls}</TableCell>
                                                 <TableCell className="text-xs">
-                                                    <Badge variant="outline" className="text-[10px]">{q.status}</Badge>
+                                                    <Badge variant="outline" className="text-[10px]">{q.status === 'active' ? t('quotas.active') : q.status}</Badge>
                                                 </TableCell>
                                             </TableRow>
                                         ))}
                                     </TableBody>
                                 </Table>
                             )}
-                        </section>
+                        </section>}
                     </TabsContent>
                 </TabsContents>
             </Tabs>
