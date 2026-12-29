@@ -409,7 +409,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                                     disabled={isPending || !groupsReady}
                                     aria-pressed={checked}
                                     onClick={() => updateForm({ supported_models: toggleModel(form.supported_models, name) })}
-                                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-w-full rounded-full text-left enabled:hover:ring-2 enabled:hover:ring-primary/25 disabled:opacity-50"
+                                    className="pressable flex self-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-w-full rounded-full text-left enabled:hover:ring-2 enabled:hover:ring-primary/25 disabled:opacity-50"
                                 >
                                     <Badge
                                         variant={unavailable ? 'outline' : checked ? 'default' : 'outline'}
