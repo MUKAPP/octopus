@@ -33,9 +33,9 @@ export const ROUTES: RouteConfig[] = [
     { id: 'analytics', label: 'Analytics', icon: ChartColumnBig, component: Analytics_Module },
     { id: 'channel', label: 'Channel', icon: Radio, component: Channel_Module },
     { id: 'group', label: 'Group', icon: FolderTree, component: Group_Module },
-    { id: 'model', label: 'Model', icon: Sparkles, component: Model_Module },
     { id: 'log', label: 'Log', icon: Logs, component: Log_Module },
     { id: 'extensions', label: 'Extensions', icon: Puzzle, component: Extensions_Module },
+    { id: 'model', label: 'Model', icon: Sparkles, component: Model_Module },
     { id: 'setting', label: 'Setting', icon: Settings, component: Setting_Module },
 ];
 
