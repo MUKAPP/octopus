@@ -1,5 +1,6 @@
 import { Batch } from './Batch';
-import { useMemo, useState } from 'react';
+import { ExtensionRegion } from '@/extensions/boundary';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, SearchX, X } from 'lucide-react';
@@ -12,6 +13,13 @@ import { PageContent } from '@/components/common/PageContent';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListRequestError } from '@/components/common/ListRequestError';
 
+// 与 lg 断点一致。只挂载可见的单价区域，避免一个插件在响应式的两套布局上同时运行。
+const widePriceList = window.matchMedia('(min-width: 64rem)');
+function subscribeWidePriceList(notify: () => void) {
+    widePriceList.addEventListener('change', notify);
+    return () => widePriceList.removeEventListener('change', notify);
+}
+
 export function Model() {
     const { data: models, isLoading, isError, isFetching, refetch } = useModelList();
     const commonT = useTranslations('common');
@@ -19,6 +27,7 @@ export function Model() {
     const pageKey = 'model' as const;
     const searchTerm = useSearchStore((s) => s.getSearchTerm(pageKey));
     const layout = useToolbarViewOptionsStore((s) => s.getLayout(pageKey));
+    const wide = useSyncExternalStore(subscribeWidePriceList, () => widePriceList.matches);
     const sortOrder = useToolbarViewOptionsStore((s) => s.getSortOrder(pageKey));
     const filter = useToolbarViewOptionsStore((s) => s.modelFilter);
 
@@ -131,8 +140,12 @@ export function Model() {
                     )
                 }
                 getItemKey={(model) => `model-${model.name}`}
-                renderItem={(model) => <ModelItem model={model} models={sortedModels} layout={layout} selected={selection?.includes(model.name)}
-                    toggle={selection ? () => setSelection(selection.includes(model.name) ? selection.filter(n => n !== model.name) : [...selection, model.name]) : undefined} />}
+                renderItem={(model) => (
+                    <ExtensionRegion id="core.model.row" instanceId={model.name} context={{ model, active: model.active ?? model, layout }}>
+                        <ModelItem model={model} models={sortedModels} layout={layout} wide={wide} selected={selection?.includes(model.name)}
+                            toggle={selection ? () => setSelection(selection.includes(model.name) ? selection.filter(n => n !== model.name) : [...selection, model.name]) : undefined} />
+                    </ExtensionRegion>
+                )}
             />
         </PageContent>
     );

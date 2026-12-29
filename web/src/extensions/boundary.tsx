@@ -134,6 +134,24 @@ export function ExtensionBoundary<P extends object>({
     );
 }
 
+/** 区域默认只透传子树。original 与实际渲染使用同一实现，不回调边界自身。 */
+export function BuiltinRegion({ children }: { children: ReactNode }) {
+    return <>{children}</>;
+}
+
+export function ExtensionRegion({ id, instanceId, context, children, className = 'contents' }: {
+    id: string;
+    className?: string;
+    instanceId?: string;
+    context?: Record<string, unknown>;
+    children: ReactNode;
+}) {
+    return (
+        <ExtensionBoundary id={id} instanceId={instanceId} wrapElement wrapperClassName={className}
+            defaultComponent={BuiltinRegion} componentProps={{ ...context, children }} />
+    );
+}
+
 /** L1/L2 插槽渲染器：每个扩展贡献项都带独立错误边界。 */
 export function ExtensionSlot({
     id,

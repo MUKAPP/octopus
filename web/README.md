@@ -34,7 +34,8 @@ pnpm build
 - [SDK 类型](src/extensions/sdk.ts)定义公共接口。同页模块通过 `ctx` 共享宿主的 React、React DOM、JSX runtime、主题、图标及组件。使用 [esbuild 适配器](extension-sdk/host-plugin.mjs)时按[同页模块说明](../docs/extensions/ui.md#同页-react-模块)构建，不引用宿主私有的 `@/` 路径。样式按扩展优先级和 ID 排列，卸载只清理本扩展资源。
 - `ctx.ui.openDialog` 返回幂等关闭函数。弹窗通过 Portal 渲染，卸载、初始化失败或关闭时清理并恢复焦点。嵌套弹窗需登记父层，让父层让出外点和键盘处理。`Select`、`Popover` 等继续通过 body Portal 渲染并继承浮层层级。
 - `app.routes` 渲染在内置页面容器内，独立路由用 `ui.page`。分组插槽传递 `GroupEditorValues` 草稿和整体更新回调；分析插槽接收筛选条件和现有查询对象，不改变统计口径。
-- `ui.listTargets()` 与界面检查器共享目标版本、操作、属性结构和贡献顺序，不采集表单值。注册时检查目标、重复贡献、替换冲突及排序循环，失败时保留旧贡献。缓存按默认实现和包装链复用，修改属性不重建表单；替换实现或移除包装层会改变相应子树。
+- `ui.listTargets()` 与[界面检查器](../docs/extensions/ui.md#用界面检查器定位目标)共享目标版本、操作、属性结构和贡献顺序，不采集表单值。检查器按注册表列出未挂载的目标，只有单次点选时拦截页面点击，按 DOM 边界从内向外定位。注册时检查目标、重复贡献、替换冲突及排序循环，失败时保留旧贡献。缓存按默认实现和包装链复用，修改属性不重建表单；替换实现或移除包装层会改变相应子树。
+- [局部组件与相邻插槽](../docs/extensions/ui.md#局部组件与相邻插槽)在扩展初始化之前注册。区域以 `children` 透传原渲染内容，公开参数与插槽关联在 [metadata.ts](src/extensions/metadata.ts) 维护；检查器仅预览公开类型和实例标识。
 
 ## 滚动与浮层布局
 

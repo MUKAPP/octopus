@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CopyIconButton } from '@/components/common/CopyButton';
 import { ExtensionBoundary, ExtensionSlot, LogAttemptExtensionDecisionView } from '@/extensions';
+import { ExtensionRegion } from '@/extensions/boundary';
 import { LogRequestExtensionDecisionView } from '@/extensions/declarative';
 import { useDryRunIntentStore } from '@/extensions/dryrun-intent';
 import { useNavStore } from '@/components/modules/navbar';
@@ -1149,6 +1150,22 @@ function LegacyResponseBody({ log }: { log: RelayLog }) {
     );
 }
 
+function LogModel({ log, kind, state }: { log: RelayLog; kind: 'request' | 'upstream'; state: string }) {
+    const model = kind === 'request' ? log.request_model_name : log.upstream_model_name || log.actual_model_name;
+    const context = { logId: log.id, kind, model, channelId: log.channel, state };
+    return (
+        <>
+            <ExtensionSlot id="log.model.before" className="contents" context={context} />
+            <ExtensionRegion id="core.log.model" instanceId={`${log.id}:${kind}`} context={context}>
+                <span className={cn('min-w-0 break-words', kind === 'request' ? 'font-semibold text-card-foreground' : 'text-muted-foreground')} title={model}>
+                    {model}
+                </span>
+            </ExtensionRegion>
+            <ExtensionSlot id="log.model.after" className="contents" context={context} />
+        </>
+    );
+}
+
 export function BuiltinLogCard({ log }: { log: RelayLog }) {
     const t = useTranslations('log.card');
     const locale = useLocale();
@@ -1192,9 +1209,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                         <ModelIcon aria-hidden="true" className={iconClassName} width={40} height={40} />
                         <div className="min-w-0 flex flex-col gap-3">
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                                <span className="min-w-0 break-words font-semibold text-card-foreground" title={log.request_model_name}>
-                                    {log.request_model_name}
-                                </span>
+                                <LogModel log={log} kind="request" state={requestState} />
                                 {reasoningEffort && <span className="min-w-0 max-w-full break-words text-xs font-normal text-muted-foreground">{reasoningEffort}</span>}
                                 <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/50" />
                                 {hasMultipleAttempts ? (
@@ -1217,9 +1232,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                     </Badge>
                                 )}
                                 <ChannelKeyLabel attempt={lastUsedKeyAttempt} nameOnly />
-                                <span className="min-w-0 break-words text-muted-foreground" title={log.upstream_model_name || log.actual_model_name}>
-                                    {log.upstream_model_name || log.actual_model_name}
-                                </span>
+                                <LogModel log={log} kind="upstream" state={requestState} />
                                 <ModelMismatchBadge log={log} />
                                 {log.is_overview && log.state && (
                                     <Badge variant="outline" className="shrink-0 text-[10px] uppercase">
@@ -1231,50 +1244,54 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                     <Pin className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                                 )}
                             </div>
-                            <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs leading-5 tabular-nums text-muted-foreground sm:grid-cols-3 lg:grid-cols-5 [&_svg]:translate-y-px">
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <Clock className="size-3.5 shrink-0" style={{ color: brandColor }} />
-                                    <span className="min-w-0 truncate" title={formatTime(log.time, locale)}>{formatTime(log.time, locale)}</span>
-                                </div>
-                                {requestAPIKeyName && (
+                            <ExtensionRegion id="core.log.metrics" instanceId={String(log.id)} context={{
+                                logId: log.id, inputTokens: log.input_tokens, outputTokens: log.output_tokens, cost: log.cost, durationMs: liveDuration,
+                            }}>
+                                <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs leading-5 tabular-nums text-muted-foreground sm:grid-cols-3 lg:grid-cols-5 [&_svg]:translate-y-px">
                                     <div className="flex min-w-0 items-center gap-1.5">
-                                        <KeyRound className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                                        <span className="min-w-0 truncate" title={requestAPIKeyName}>{requestAPIKeyName}</span>
+                                        <Clock className="size-3.5 shrink-0" style={{ color: brandColor }} />
+                                        <span className="min-w-0 truncate" title={formatTime(log.time, locale)}>{formatTime(log.time, locale)}</span>
                                     </div>
-                                )}
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <Zap className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                                    <span className="min-w-0 truncate" title={`${t('firstToken')} ${firstTokenDuration}`}>{t('firstToken')} {firstTokenDuration}</span>
+                                    {requestAPIKeyName && (
+                                        <div className="flex min-w-0 items-center gap-1.5">
+                                            <KeyRound className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                                            <span className="min-w-0 truncate" title={requestAPIKeyName}>{requestAPIKeyName}</span>
+                                        </div>
+                                    )}
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <Zap className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                                        <span className="min-w-0 truncate" title={`${t('firstToken')} ${firstTokenDuration}`}>{t('firstToken')} {firstTokenDuration}</span>
+                                    </div>
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <Cpu className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                                        <span className="min-w-0 truncate" title={`${t('totalTime')} ${formatDuration(liveDuration)}`}>{t('totalTime')} {formatDuration(liveDuration)}</span>
+                                    </div>
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <ArrowDownToLine className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                        <span className="min-w-0 truncate" title={`${t('input')} ${log.input_tokens.toLocaleString()}`}>{t('input')} {log.input_tokens.toLocaleString()}</span>
+                                    </div>
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <ArrowUpFromLine className="size-3.5 shrink-0 text-purple-600 dark:text-purple-400" />
+                                        <span className="min-w-0 truncate" title={`${t('output')} ${log.output_tokens.toLocaleString()}`}>{t('output')} {log.output_tokens.toLocaleString()}</span>
+                                    </div>
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
+                                        <span className="min-w-0 truncate" title={`${t('cacheTokens')} ${log.cached_tokens?.toLocaleString() ?? '—'}`}>{t('cacheTokens')} {log.cached_tokens?.toLocaleString() ?? '—'}</span>
+                                    </div>
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
+                                        <span className="min-w-0 truncate" title={`${t('cacheRate')} ${formatCacheRate(log.cached_tokens, log.input_tokens, locale)}`}>{t('cacheRate')} {formatCacheRate(log.cached_tokens, log.input_tokens, locale)}</span>
+                                    </div>
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <Gauge className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+                                        <span className="min-w-0 truncate" title={`${t('outputSpeed')} ${formatOutputSpeed(log.output_tokens, liveDuration, log.ftut, locale, t('tokensPerSecondUnit'))}`}>{t('outputSpeed')} {formatOutputSpeed(log.output_tokens, liveDuration, log.ftut, locale, t('tokensPerSecondUnit'))}</span>
+                                    </div>
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                        <DollarSign className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                        <span className="min-w-0 truncate font-medium text-emerald-600 dark:text-emerald-400" title={`${t('cost')} ${Number(log.cost).toFixed(6)}`}>{t('cost')} {Number(log.cost).toFixed(6)}</span>
+                                    </div>
                                 </div>
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <Cpu className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
-                                    <span className="min-w-0 truncate" title={`${t('totalTime')} ${formatDuration(liveDuration)}`}>{t('totalTime')} {formatDuration(liveDuration)}</span>
-                                </div>
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArrowDownToLine className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                                    <span className="min-w-0 truncate" title={`${t('input')} ${log.input_tokens.toLocaleString()}`}>{t('input')} {log.input_tokens.toLocaleString()}</span>
-                                </div>
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArrowUpFromLine className="size-3.5 shrink-0 text-purple-600 dark:text-purple-400" />
-                                    <span className="min-w-0 truncate" title={`${t('output')} ${log.output_tokens.toLocaleString()}`}>{t('output')} {log.output_tokens.toLocaleString()}</span>
-                                </div>
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
-                                    <span className="min-w-0 truncate" title={`${t('cacheTokens')} ${log.cached_tokens?.toLocaleString() ?? '—'}`}>{t('cacheTokens')} {log.cached_tokens?.toLocaleString() ?? '—'}</span>
-                                </div>
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
-                                    <span className="min-w-0 truncate" title={`${t('cacheRate')} ${formatCacheRate(log.cached_tokens, log.input_tokens, locale)}`}>{t('cacheRate')} {formatCacheRate(log.cached_tokens, log.input_tokens, locale)}</span>
-                                </div>
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <Gauge className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
-                                    <span className="min-w-0 truncate" title={`${t('outputSpeed')} ${formatOutputSpeed(log.output_tokens, liveDuration, log.ftut, locale, t('tokensPerSecondUnit'))}`}>{t('outputSpeed')} {formatOutputSpeed(log.output_tokens, liveDuration, log.ftut, locale, t('tokensPerSecondUnit'))}</span>
-                                </div>
-                                <div className="flex min-w-0 items-center gap-1.5">
-                                    <DollarSign className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                                    <span className="min-w-0 truncate font-medium text-emerald-600 dark:text-emerald-400" title={`${t('cost')} ${Number(log.cost).toFixed(6)}`}>{t('cost')} {Number(log.cost).toFixed(6)}</span>
-                                </div>
-                            </div>
+                            </ExtensionRegion>
                             {hasError && (
                                 <div className="p-2.5 rounded-xl bg-destructive/10 border border-destructive/20 overflow-hidden">
                                     <p className="text-xs text-destructive line-clamp-2">{log.error}</p>

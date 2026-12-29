@@ -347,8 +347,9 @@ function MorphingDialogContent({
         setIsOpen(false);
       }
     },
-    () => {
-      // 只让出给“自己内部”打开的浮层或确认弹窗；不使用全局任意浮层的判定
+    (event) => {
+      // 操作检查器时保留正在检查的弹窗和编辑草稿。
+      if (event.target instanceof Element && event.target.closest('[data-octopus-inspector]')) return true;
       return (
         layerContext.isAnyOpen() ||
         hasOwnedFloatingLayer(containerRef.current) ||

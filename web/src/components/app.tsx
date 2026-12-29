@@ -31,7 +31,8 @@ import {
 } from '@/api/queries';
 import { useQueryClient } from '@tanstack/react-query';
 import { logger } from '@/lib/logger';
-import { CORE_SLOTS, CORE_TARGET_PROPS } from '@/extensions/metadata';
+import { CORE_SLOTS, CORE_TARGET_PROPS, REGION_PROPS } from '@/extensions/metadata';
+import { BuiltinRegion } from '@/extensions/boundary';
 
 function timeout(ms: number) {
     return new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -89,6 +90,12 @@ registerCoreTarget('core.log.request', 'component', lazy(() =>
     import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogBody }))));
 registerCoreTarget('core.log.response', 'component', lazy(() =>
     import('@/components/modules/log/Item').then(m => ({ default: m.BuiltinLogBody }))));
+for (const [id, props] of Object.entries(REGION_PROPS)) {
+    extensionRegistry.registerTarget({
+        id, type: 'component', propsVersion: 1, propsSchema: { ...props, children: 'ReactNode' },
+        allowedOps: ['wrap', 'decorate', 'replace', 'hide', 'remove', 'disable'],
+    }, BuiltinRegion);
+}
 for (const slot of CORE_SLOTS) extensionRegistry.registerSlot(slot);
 
 interface RootBoundaryState {

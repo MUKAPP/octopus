@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { ExtensionRegion, ExtensionSlot } from '@/extensions/boundary';
 import { Layers, GripVertical, X, Trash2, ArrowUpFromLine, ArrowDownToLine } from 'lucide-react';
 import {
     DragDropContext,
@@ -203,6 +204,7 @@ type MemberItemDnd = {
 };
 
 function MemberItem({
+    groupId,
     member,
     onRemove,
     onWeightChange,
@@ -219,6 +221,7 @@ function MemberItem({
     dnd,
     isDragging,
 }: {
+    groupId?: number;
     member: SelectedMember;
     onRemove: (id: string) => void;
     onWeightChange?: (id: string, weight: number) => void;
@@ -241,6 +244,12 @@ function MemberItem({
     const [weightDraft, setWeightDraft] = useState<string | null>(null);
     const deleteMorph = useSharedMorph(confirmDelete, showConfirmDelete);
     const isDisabled = member.enabled === false;
+    const context = {
+        member, index, groupId,
+        onWeightChange: showWeight && onWeightChange && !isDragging && !isRemoving ? (weight: number) => {
+            if (Number.isSafeInteger(weight) && weight > 0) onWeightChange(member.id, weight);
+        } : undefined,
+    };
 
     return (
         <div
@@ -281,20 +290,27 @@ function MemberItem({
                     <GripVertical className="size-4 sm:size-3.5 text-muted-foreground" />
                 </div>
 
-                <span className={cn(isDisabled && 'opacity-70')}>
-                    <ModelIcon aria-hidden="true" className={iconClassName} width={18} height={18} />
-                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
+                    <ExtensionRegion id="core.group.member.model" instanceId={String(member.item_id ?? member.id)} context={context}>
+                        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                            <span className={cn('shrink-0', isDisabled && 'opacity-70')}>
+                                <ModelIcon aria-hidden="true" className={iconClassName} width={18} height={18} />
+                            </span>
 
-                <div className="flex flex-col min-w-0 flex-1">
-                    <Tooltip side="top" sideOffset={10} align="start">
-                        <TooltipTrigger className={cn( 'text-sm font-medium truncate leading-tight',
-                            isDisabled && 'text-muted-foreground'
-                        )}>
-                            {member.name}
-                        </TooltipTrigger>
-                        <TooltipContent key={member.name}>{member.name}</TooltipContent>
-                    </Tooltip>
-                    <span className="text-[10px] text-muted-foreground truncate leading-tight">{member.channel_name}</span>
+                            <div className="flex flex-col min-w-0 flex-1">
+                                <Tooltip side="top" sideOffset={10} align="start">
+                                    <TooltipTrigger className={cn( 'text-sm font-medium truncate leading-tight',
+                                        isDisabled && 'text-muted-foreground'
+                                    )}>
+                                        {member.name}
+                                    </TooltipTrigger>
+                                    <TooltipContent key={member.name}>{member.name}</TooltipContent>
+                                </Tooltip>
+                                <span className="text-[10px] text-muted-foreground truncate leading-tight">{member.channel_name}</span>
+                            </div>
+                        </div>
+                    </ExtensionRegion>
+                    <ExtensionSlot id="group.member.actions" context={context} className="flex min-w-0 flex-wrap items-center gap-1" />
                 </div>
 
                 {showRate && (
@@ -406,6 +422,7 @@ function MemberItem({
 }
 
 export interface MemberListProps {
+    groupId?: number;
     members: SelectedMember[];
     onReorder: (members: SelectedMember[]) => void;
     onRemove: (id: string) => void;
@@ -440,6 +457,7 @@ export interface MemberListProps {
 }
 
 export function MemberList({
+    groupId,
     members,
     onReorder,
     onRemove,
@@ -539,6 +557,7 @@ export function MemberList({
                         droppableId={`members-${layoutScope}`}
                         renderClone={(draggableProvided, snapshot, rubric) => (
                             <MemberItem
+                                groupId={groupId}
                                 member={members[rubric.source.index]}
                                 onRemove={onRemove}
                                 onWeightChange={onWeightChange}
@@ -576,6 +595,7 @@ export function MemberList({
                                     >
                                         {(draggableProvided, snapshot) => (
                                             <MemberItem
+                                                groupId={groupId}
                                                 member={member}
                                                 onRemove={onRemove}
                                                 onWeightChange={onWeightChange}

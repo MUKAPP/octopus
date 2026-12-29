@@ -1,148 +1,142 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { ChevronDown, ChevronRight, ChevronUp, Crosshair, Puzzle, Search, X } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import { extensionRegistry, type TargetRuntimeInfo } from './registry';
 import { useExtensionRevision } from './use-revision';
+import { TargetDetails } from './target-details';
+import { TargetPicker, type TargetHit } from './target-picker';
 
-interface InspectedInfo {
-    targetId: string;
-    instanceId?: string;
-    slotId?: string;
+function extensionsFor(meta: TargetRuntimeInfo) {
+    return [meta.replacedBy, meta.hiddenBy, meta.disabledBy, ...meta.wrappedBy, ...meta.modifiedBy,
+        ...meta.decoratedBy, ...meta.contributors.map(item => item.extensionId)].filter(Boolean);
 }
 
-function MetadataView({ meta }: { meta: TargetRuntimeInfo }) {
+function InspectorPanel() {
+    'use no memo'; // 与注册表的修订号同步，不缓存外部状态读取。
     const t = useTranslations('extensions.inspector');
-    return (
-        <div className="space-y-2 border-t border-border pt-2">
-            <code className="block break-all font-mono font-semibold">{meta.id}</code>
-            <div className="flex flex-wrap gap-1">
-                <Badge variant="outline" className="text-[10px]">{t(`types.${meta.type}`)}</Badge>
-                <Badge variant="outline" className="text-[10px]">{t('propsVersion', { version: meta.propsVersion })}</Badge>
-                {meta.hiddenBy && <Badge variant="destructive" className="text-[10px]">{t('hidden')}: {meta.hiddenBy}</Badge>}
-            </div>
-            <div>{t('provider')}: <code>{meta.currentProvider === 'core' ? t('builtin') : meta.currentProvider}</code></div>
-            <div className="text-muted-foreground">{t('defaultProvider')}: {t('builtin')} · {t('fallbackProvider')}: {t('builtin')}</div>
-            {meta.wrappedBy.length > 0 && <div>{t('wrappers')}: <code>{meta.wrappedBy.join(' → ')}</code></div>}
-            {meta.modifiedBy.length > 0 && <div>{t('modifiers')}: <code>{meta.modifiedBy.join(' → ')}</code></div>}
-            {meta.contributors.length > 0 && <div>{t('contributors')}: <ul className="mt-1 space-y-1">{meta.contributors.map((item) => (
-                <li key={`${item.extensionId}:${item.id}`} className="break-all font-mono">{item.extensionId}@{item.extensionVersion} · {item.id} · {t('priority')}: {item.priority}</li>
-            ))}</ul></div>}
-            <div>{t('operations')}: <code>{meta.allowedOps.join(', ')}</code></div>
-            <div>{t('propsSchema')}: {Object.keys(meta.propsSchema).length === 0 ? t('emptyProps') : (
-                <dl className="mt-1 space-y-1 font-mono">{Object.entries(meta.propsSchema).map(([key, type]) => <div key={key}><dt>{key}</dt><dd className="break-words pl-2 text-muted-foreground">{type}</dd></div>)}</dl>
-            )}</div>
-        </div>
-    );
-}
-
-/** 界面检查器：点选页面元素查看最近组件边界 ID、提供者与包装顺序，不读取表单值。 */
-export function UITargetInspector() {
-    const t = useTranslations('extensions');
-    const active = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.isInspectorActive);
-    useExtensionRevision();
-    const [selected, setSelected] = useState<InspectedInfo | null>(null);
-    const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
+    const nav = useTranslations('navbar');
+    const revision = useExtensionRevision();
+    const targets = useMemo(() => {
+        void revision;
+        return extensionRegistry.listTargets();
+    }, [revision]);
+    const [query, setQuery] = useState('');
+    const [filter, setFilter] = useState<'all' | 'slots' | 'affected'>('all');
+    const [path, setPath] = useState<TargetHit[]>([]);
+    const [index, setIndex] = useState(0);
+    const [collapsed, setCollapsed] = useState(false);
+    const [picking, setPicking] = useState(false);
+    const select = useCallback((hits: TargetHit[]) => {
+        setPath(hits);
+        setIndex(0);
+        setPicking(false);
+        setCollapsed(false);
+    }, []);
 
     useEffect(() => {
-        if (!active) return;
-
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+            if (!picking && event.target instanceof Element && event.target.closest('[role="dialog"],[role="alertdialog"],[role="listbox"]')) return;
             event.preventDefault();
             event.stopPropagation();
-            extensionRegistry.setInspectorActive(false);
+            if (picking) setPicking(false);
+            else extensionRegistry.setInspectorActive(false);
         };
-
-        const onMouseMove = (event: MouseEvent) => {
-            const el = event.target instanceof Element ? event.target.closest('[data-octopus-id],[data-octopus-slot]') : null;
-            if (!el || el.closest('[data-octopus-inspector="true"]')) {
-                setHoverRect(null);
-                return;
-            }
-            setHoverRect(el.getBoundingClientRect());
-        };
-
-        const onClick = (event: MouseEvent) => {
-            const target = event.target instanceof Element ? event.target : null;
-            if (!target || target.closest('[data-octopus-inspector="true"]')) return;
-            const el = target.closest('[data-octopus-id],[data-octopus-slot]');
-            if (!el) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const component = target.closest('[data-octopus-id]');
-            const slot = target.closest('[data-octopus-slot]');
-            const targetId = component?.getAttribute('data-octopus-id') ?? '';
-            const instanceId = component?.getAttribute('data-octopus-instance') ?? undefined;
-            const slotId = slot?.getAttribute('data-octopus-slot') ?? undefined;
-            setSelected({ targetId: targetId || slotId || '', instanceId, slotId });
-        };
-
         window.addEventListener('keydown', onKeyDown, true);
-        window.addEventListener('mousemove', onMouseMove, true);
-        window.addEventListener('click', onClick, true);
-        return () => {
-            window.removeEventListener('keydown', onKeyDown, true);
-            window.removeEventListener('mousemove', onMouseMove, true);
-            window.removeEventListener('click', onClick, true);
-            setSelected(null);
-            setHoverRect(null);
-        };
-    }, [active]);
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [picking]);
 
-    if (!active) return null;
-    const selectedMetadata = extensionRegistry.listTargets().filter((meta) => meta.id === selected?.targetId || meta.id === selected?.slotId);
+    function label(id: string) {
+        if (id.startsWith('core.page.')) {
+            const route = id.slice('core.page.'.length);
+            if (nav.has(route)) return nav(route);
+        }
+        const key = 'targets.' + id.replaceAll('.', '_');
+        return t.has(key) ? t(key) : id;
+    }
+
+    const term = query.trim().toLowerCase();
+    const results = targets.filter(meta => {
+        if (filter === 'slots' && meta.type !== 'slot') return false;
+        const owners = extensionsFor(meta);
+        if (filter === 'affected' && !owners.length) return false;
+        return !term || [meta.id, label(meta.id), ...owners].join(' ').toLowerCase().includes(term);
+    });
 
     return (
-        <>
-            {hoverRect && (
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none fixed z-[9990] rounded-lg border-2 border-primary bg-primary/10 transition-all duration-75"
-                    style={{
-                        top: hoverRect.top,
-                        left: hoverRect.left,
-                        width: hoverRect.width,
-                        height: hoverRect.height,
-                    }}
-                />
-            )}
-            <aside
-                data-octopus-inspector="true"
-                className="scrollbar fixed bottom-4 right-4 z-[9991] max-h-[70dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-border bg-card/95 p-4 text-card-foreground shadow-xl backdrop-blur"
-            >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">{t('inspector.title')}</span>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 rounded-lg"
-                        onClick={() => extensionRegistry.setInspectorActive(false)}
-                        aria-label={t('inspector.close')}
-                    >
-                        <X className="size-4" />
-                    </Button>
-                </div>
-                {!selected ? (
-                    <p className="text-xs text-muted-foreground">{t('inspector.hint')}</p>
+        <aside data-octopus-inspector="true" aria-label={t('title')}
+            className={cn('pointer-events-auto fixed right-(--overlay-right) bottom-(--nav-clearance) z-[9991] flex max-h-[min(65dvh,calc(100dvh-var(--nav-clearance)-var(--overlay-top)))] max-w-(--overlay-width) flex-col rounded-2xl border bg-card text-card-foreground shadow-xl md:bottom-(--overlay-bottom) md:max-h-[min(78dvh,var(--overlay-height))]',
+                !collapsed && !picking && 'w-96')}>
+            <div className="flex shrink-0 items-center gap-1 px-2 py-2">
+                {picking ? (
+                    <>
+                        <Crosshair className="mx-1.5 size-4 shrink-0 text-primary" />
+                        <TargetPicker onPick={select} />
+                        <Button type="button" size="sm" variant="secondary" className="ml-2 text-xs" onClick={() => setPicking(false)}>{t('cancel')}</Button>
+                    </>
                 ) : (
-                    <div className="space-y-2 text-xs">
-                        <div>
-                            <span className="text-muted-foreground">{t('inspector.target')}: </span>
-                            <code className="font-mono font-semibold">{selected.targetId}</code>
-                        </div>
-                        {selected.instanceId && (
-                            <div>
-                                <span className="text-muted-foreground">{t('inspector.instance')}: </span>
-                                <code className="font-mono">{selected.instanceId}</code>
-                            </div>
-                        )}
-                        {selectedMetadata.map((meta) => <MetadataView key={meta.id} meta={meta} />)}
-                    </div>
+                    <>
+                        {!collapsed && <h2 className="mr-auto min-w-0 truncate pl-2 text-sm font-semibold">{t('title')}</h2>}
+                        <Button type="button" size="sm" className="text-xs" onClick={() => setPicking(true)}>
+                            <Crosshair className="size-3.5" />{t('pick')}
+                        </Button>
+                        <Button type="button" size="icon-sm" variant="ghost" aria-expanded={!collapsed}
+                            title={t(collapsed ? 'expand' : 'collapse')} aria-label={t(collapsed ? 'expand' : 'collapse')}
+                            onClick={() => setCollapsed(!collapsed)}>
+                            {collapsed ? <ChevronUp /> : <ChevronDown />}
+                        </Button>
+                        <Button type="button" size="icon-sm" variant="ghost" aria-label={t('close')} title={t('close')}
+                            onClick={() => extensionRegistry.setInspectorActive(false)}><X /></Button>
+                    </>
                 )}
-            </aside>
-        </>
+            </div>
+            {!picking && !collapsed && (path.length ? (
+                <TargetDetails path={path} index={index} targets={targets} label={label} onSelect={setIndex}
+                    onSlot={id => select([{ id }, ...path.slice(index)])} onBack={() => select([])} />
+            ) : (
+                <>
+                    <div className="space-y-2 border-b px-3 pb-2">
+                        <p className="text-xs leading-relaxed text-muted-foreground">{t('hint')}</p>
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <Input type="search" className="pl-9" placeholder={t('search')} aria-label={t('search')}
+                                value={query} onChange={event => setQuery(event.target.value)} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                            {(['all', 'slots', 'affected'] as const).map(key => (
+                                <Button key={key} type="button" variant={filter === key ? 'secondary' : 'ghost'} size="sm"
+                                    className="h-7 rounded-lg px-2 text-xs" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                                    {t(key)}
+                                </Button>
+                            ))}
+                            <span role="status" className="ml-auto text-xs text-muted-foreground tabular-nums">{results.length} / {targets.length}</span>
+                        </div>
+                    </div>
+                    <div key={filter + ':' + term} className="scrollbar min-h-0 max-h-80 overflow-y-auto overscroll-contain p-1.5">
+                        {!results.length && <p className="p-4 text-center text-xs text-muted-foreground">{t('noResults')}</p>}
+                        {results.map(meta => (
+                            <button key={meta.id} type="button" onClick={() => select([{ id: meta.id }])}
+                                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                                <span className="min-w-0 flex-1">
+                                    <span className="block font-medium">{label(meta.id)}</span>
+                                    <code className="mt-0.5 block break-all text-[11px] text-muted-foreground">{meta.id}</code>
+                                </span>
+                                {extensionsFor(meta).length > 0 && <Puzzle className="size-3.5 text-primary" aria-label={t('affected')} />}
+                                <span className="text-muted-foreground">{t('types.' + meta.type)}</span>
+                                <ChevronRight className="size-3.5 text-muted-foreground" />
+                            </button>
+                        ))}
+                    </div>
+                </>
+            ))}
+        </aside>
     );
+}
+
+export function UITargetInspector() {
+    const active = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.isInspectorActive);
+    return active ? <InspectorPanel /> : null;
 }

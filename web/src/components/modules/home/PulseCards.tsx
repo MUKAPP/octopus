@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ExtensionRegion } from '@/extensions/boundary';
 import { Activity, DollarSign, Loader2, Radio, Zap } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { useAPIKeyList } from '@/api/apikey';
@@ -144,160 +145,168 @@ export function PulseCards({ activeCount }: PulseCardsProps) {
             )}
 
             {/* 1. 今日请求 */}
-            <section
-                className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
-            >
-                <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-medium text-muted-foreground">{t('todayRequests')}</span>
-                    <Activity className="size-4 shrink-0 text-primary/75" aria-hidden="true" />
-                </div>
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
-                        <AnimatedNumber value={requestsFormatted.value} />
-                        {requestsFormatted.unit && (
-                            <span className="ml-0.5 text-sm font-medium text-muted-foreground">{requestsFormatted.unit}</span>
+            <ExtensionRegion id="core.home.metric" instanceId="requests" context={{ metric: 'requests', value: totalRequestsToday }}>
+                <section
+                    className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
+                >
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-muted-foreground">{t('todayRequests')}</span>
+                        <Activity className="size-4 shrink-0 text-primary/75" aria-hidden="true" />
+                    </div>
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
+                            <AnimatedNumber value={requestsFormatted.value} />
+                            {requestsFormatted.unit && (
+                                <span className="ml-0.5 text-sm font-medium text-muted-foreground">{requestsFormatted.unit}</span>
+                            )}
+                        </span>
+                        {successRate !== null && (
+                            <Badge variant="outline" className={cn('h-5 px-1.5 text-[11px] font-medium tabular-nums', rateBadgeClass)}>
+                                {successRate.toFixed(1)}%
+                            </Badge>
                         )}
-                    </span>
-                    {successRate !== null && (
-                        <Badge variant="outline" className={cn('h-5 px-1.5 text-[11px] font-medium tabular-nums', rateBadgeClass)}>
-                            {successRate.toFixed(1)}%
-                        </Badge>
-                    )}
-                </div>
-                <div className="truncate text-xs text-muted-foreground tabular-nums">
-                    {totalRequestsToday === 0 ? (
-                        <span>{t('noRequestsToday')}</span>
-                    ) : (
-                        <>
-                            <span>{t('success', { count: formatExactOrCompactCount(successCount, locale) })}</span>
-                            <span className="mx-1.5 text-border">·</span>
-                            <span className={failedCount > 0 ? 'font-medium text-destructive' : undefined}>
-                                {t('failed', { count: formatExactOrCompactCount(failedCount, locale) })}
-                            </span>
-                        </>
-                    )}
-                </div>
-            </section>
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground tabular-nums">
+                        {totalRequestsToday === 0 ? (
+                            <span>{t('noRequestsToday')}</span>
+                        ) : (
+                            <>
+                                <span>{t('success', { count: formatExactOrCompactCount(successCount, locale) })}</span>
+                                <span className="mx-1.5 text-border">·</span>
+                                <span className={failedCount > 0 ? 'font-medium text-destructive' : undefined}>
+                                    {t('failed', { count: formatExactOrCompactCount(failedCount, locale) })}
+                                </span>
+                            </>
+                        )}
+                    </div>
+                </section>
+            </ExtensionRegion>
 
             {/* 2. 今日消耗 */}
-            <section
-                className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
-            >
-                <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-medium text-muted-foreground">{t('todaySpend')}</span>
-                    <DollarSign className="size-4 shrink-0 text-chart-2" aria-hidden="true" />
-                </div>
-                <div className="flex items-baseline gap-1 min-w-0">
-                    {todayCostDisplay.animValue !== undefined ? (
-                        <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
-                            {todayCostDisplay.prefixDollar && <span className="mr-0.5 font-semibold text-foreground/85">$</span>}
-                            <AnimatedNumber value={todayCostDisplay.animValue} />
-                            {todayCostDisplay.unitSuffix && (
-                                <span className="ml-0.5 text-sm font-medium text-muted-foreground">{todayCostDisplay.unitSuffix}</span>
-                            )}
-                        </span>
-                    ) : (
-                        <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
-                            {todayCostDisplay.text}
-                        </span>
-                    )}
-                </div>
-                <div className="truncate text-xs text-muted-foreground tabular-nums">
-                    <span>{t('todayTokens', { value: `${todayTokensCompact.value}${todayTokensCompact.unit}` })}</span>
-                    {totalQuery.data && (
-                        <>
-                            <span className="mx-1.5 text-border">·</span>
-                            <span>{t('allTimeCost', { value: allTimeCostDisplay.text })}</span>
-                        </>
-                    )}
-                </div>
-            </section>
+            <ExtensionRegion id="core.home.metric" instanceId="cost" context={{ metric: 'cost', value: todayCost }}>
+                <section
+                    className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
+                >
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-muted-foreground">{t('todaySpend')}</span>
+                        <DollarSign className="size-4 shrink-0 text-chart-2" aria-hidden="true" />
+                    </div>
+                    <div className="flex items-baseline gap-1 min-w-0">
+                        {todayCostDisplay.animValue !== undefined ? (
+                            <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
+                                {todayCostDisplay.prefixDollar && <span className="mr-0.5 font-semibold text-foreground/85">$</span>}
+                                <AnimatedNumber value={todayCostDisplay.animValue} />
+                                {todayCostDisplay.unitSuffix && (
+                                    <span className="ml-0.5 text-sm font-medium text-muted-foreground">{todayCostDisplay.unitSuffix}</span>
+                                )}
+                            </span>
+                        ) : (
+                            <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
+                                {todayCostDisplay.text}
+                            </span>
+                        )}
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground tabular-nums">
+                        <span>{t('todayTokens', { value: `${todayTokensCompact.value}${todayTokensCompact.unit}` })}</span>
+                        {totalQuery.data && (
+                            <>
+                                <span className="mx-1.5 text-border">·</span>
+                                <span>{t('allTimeCost', { value: allTimeCostDisplay.text })}</span>
+                            </>
+                        )}
+                    </div>
+                </section>
+            </ExtensionRegion>
 
             {/* 3. 实时并发 */}
-            <section
-                className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
-            >
-                <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-medium text-muted-foreground">{t('liveConcurrency')}</span>
-                    <Zap className="size-4 shrink-0 text-chart-3" aria-hidden="true" />
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <div className="flex items-baseline gap-1">
-                        <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
-                            <AnimatedNumber value={activeCount} />
-                        </span>
-                        <span className="text-xs sm:text-sm font-medium text-muted-foreground">{t('concurrencyUnit')}</span>
+            <ExtensionRegion id="core.home.metric" instanceId="concurrency" context={{ metric: 'concurrency', value: activeCount }}>
+                <section
+                    className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
+                >
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-muted-foreground">{t('liveConcurrency')}</span>
+                        <Zap className="size-4 shrink-0 text-chart-3" aria-hidden="true" />
                     </div>
-                    <Badge
-                        variant="outline"
-                        className={cn(
-                            'h-5 px-1.5 text-[11px] font-medium gap-1',
-                            activeCount > 0
-                                ? 'bg-primary/15 text-primary border-primary/25'
-                                : 'bg-muted text-muted-foreground border-border',
-                        )}
-                    >
-                        {activeCount > 0 && (
-                            <span className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-                        )}
-                        {activeCount > 0 ? t('running') : t('idle')}
-                    </Badge>
-                </div>
-                <div className="truncate text-xs text-muted-foreground tabular-nums">
-                    {avgLatencyMs !== null
-                        ? t('avgLatencyToday', { value: formatDuration(avgLatencyMs) })
-                        : activeCount > 0
-                            ? t('processingLatency')
-                            : t('noLatencyToday')}
-                </div>
-            </section>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <div className="flex items-baseline gap-1">
+                            <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
+                                <AnimatedNumber value={activeCount} />
+                            </span>
+                            <span className="text-xs sm:text-sm font-medium text-muted-foreground">{t('concurrencyUnit')}</span>
+                        </div>
+                        <Badge
+                            variant="outline"
+                            className={cn(
+                                'h-5 px-1.5 text-[11px] font-medium gap-1',
+                                activeCount > 0
+                                    ? 'bg-primary/15 text-primary border-primary/25'
+                                    : 'bg-muted text-muted-foreground border-border',
+                            )}
+                        >
+                            {activeCount > 0 && (
+                                <span className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+                            )}
+                            {activeCount > 0 ? t('running') : t('idle')}
+                        </Badge>
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground tabular-nums">
+                        {avgLatencyMs !== null
+                            ? t('avgLatencyToday', { value: formatDuration(avgLatencyMs) })
+                            : activeCount > 0
+                                ? t('processingLatency')
+                                : t('noLatencyToday')}
+                    </div>
+                </section>
+            </ExtensionRegion>
 
             {/* 4. 网关状态 */}
-            <section
-                className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
-            >
-                <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-xs font-medium text-muted-foreground">{t('gatewayStatus')}</span>
-                    <Radio className="size-4 shrink-0 text-chart-4" aria-hidden="true" />
-                </div>
-                {gatewayHasError ? (
-                    <div role="alert" className="flex flex-1 flex-col items-start justify-center gap-2 text-xs text-muted-foreground">
-                        <span>{tHome('feedback.loadFailed')}</span>
-                        <InlineRetry
-                            onRetry={retryGatewayQueries}
-                            isRetrying={gatewayQueries.some((query) => query.isFetching)}
-                            label={tHome('feedback.retry')}
-                        />
+            <ExtensionRegion id="core.home.metric" instanceId="gateway" context={{ metric: 'gateway', value: gatewayHasError || gatewayIsLoading ? null : opsSummary.enabledChannels }}>
+                <section
+                    className="flex min-w-0 flex-col justify-between gap-2 rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground"
+                >
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-muted-foreground">{t('gatewayStatus')}</span>
+                        <Radio className="size-4 shrink-0 text-chart-4" aria-hidden="true" />
                     </div>
-                ) : gatewayIsLoading ? (
-                    <div className="flex flex-1 items-center justify-center py-3 text-muted-foreground">
-                        <Loader2 className="size-5 animate-spin motion-reduce:animate-none" role="status" aria-label={tHome('feedback.loading')} />
-                    </div>
-                ) : (
-                    <>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
-                                <AnimatedNumber value={opsSummary.enabledChannels} />
-                                <span className="mx-1 text-base sm:text-lg font-normal text-muted-foreground">/</span>
-                                <span className="text-lg sm:text-xl font-semibold text-muted-foreground">{opsSummary.totalChannels}</span>
-                            </span>
-                            <Badge variant="outline" className={cn('h-5 px-1.5 text-[11px] font-medium gap-1', gatewayBadge.className)}>
-                                <span className={cn('size-1.5 rounded-full shrink-0', gatewayBadge.dotClassName)} aria-hidden="true" />
-                                <span>{gatewayBadge.label}</span>
-                            </Badge>
+                    {gatewayHasError ? (
+                        <div role="alert" className="flex flex-1 flex-col items-start justify-center gap-2 text-xs text-muted-foreground">
+                            <span>{tHome('feedback.loadFailed')}</span>
+                            <InlineRetry
+                                onRetry={retryGatewayQueries}
+                                isRetrying={gatewayQueries.some((query) => query.isFetching)}
+                                label={tHome('feedback.retry')}
+                            />
                         </div>
-                        <div className="truncate text-xs text-muted-foreground tabular-nums">
-                            <span>{t('activeKeys', { count: opsSummary.enabledApiKeys })}</span>
-                            {modelQuery.data && (
-                                <>
-                                    <span className="mx-1.5 text-border">·</span>
-                                    <span>{t('pricedModels', { count: pricedModelsCount })}</span>
-                                </>
-                            )}
+                    ) : gatewayIsLoading ? (
+                        <div className="flex flex-1 items-center justify-center py-3 text-muted-foreground">
+                            <Loader2 className="size-5 animate-spin motion-reduce:animate-none" role="status" aria-label={tHome('feedback.loading')} />
                         </div>
-                    </>
-                )}
-            </section>
+                    ) : (
+                        <>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
+                                    <AnimatedNumber value={opsSummary.enabledChannels} />
+                                    <span className="mx-1 text-base sm:text-lg font-normal text-muted-foreground">/</span>
+                                    <span className="text-lg sm:text-xl font-semibold text-muted-foreground">{opsSummary.totalChannels}</span>
+                                </span>
+                                <Badge variant="outline" className={cn('h-5 px-1.5 text-[11px] font-medium gap-1', gatewayBadge.className)}>
+                                    <span className={cn('size-1.5 rounded-full shrink-0', gatewayBadge.dotClassName)} aria-hidden="true" />
+                                    <span>{gatewayBadge.label}</span>
+                                </Badge>
+                            </div>
+                            <div className="truncate text-xs text-muted-foreground tabular-nums">
+                                <span>{t('activeKeys', { count: opsSummary.enabledApiKeys })}</span>
+                                {modelQuery.data && (
+                                    <>
+                                        <span className="mx-1.5 text-border">·</span>
+                                        <span>{t('pricedModels', { count: pricedModelsCount })}</span>
+                                    </>
+                                )}
+                            </div>
+                        </>
+                    )}
+                </section>
+            </ExtensionRegion>
         </div>
     );
 }

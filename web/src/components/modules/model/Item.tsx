@@ -1,4 +1,6 @@
 import { memo, useMemo, useState } from 'react';
+import { ExtensionRegion, ExtensionSlot } from '@/extensions/boundary';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { Pencil, Trash2, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useLocale, useTranslations } from 'use-intl';
@@ -20,8 +22,15 @@ interface ModelItemProps {
     model: LLMInfo;
     models: LLMInfo[];
     layout?: 'grid' | 'list';
+    wide: boolean;
     selected?: boolean;
     toggle?: () => void;
+}
+
+function ModelRowActions({ model, layout }: Pick<ModelItemProps, 'model' | 'layout'>) {
+    const { setIsOpen } = useMorphingDialog();
+    return <ExtensionSlot id="model.row.actions" className="flex min-w-0 flex-wrap items-center gap-1"
+        context={{ model, active: model.active ?? model, layout, openEditor: () => setIsOpen(true) }} />;
 }
 
 function formatModelPrice(price: number, locale: string): string {
@@ -34,16 +43,17 @@ function formatModelPrice(price: number, locale: string): string {
     });
 }
 
-export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid', selected, toggle }: ModelItemProps) {
+export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid', wide, selected, toggle }: ModelItemProps) {
     const t = useTranslations('model');
     const locale = useLocale();
-    const isListLayout = layout === 'list';
+    const isListLayout = layout === 'list' && wide;
     const [confirmDelete, setConfirmDelete] = useState(false);
     const deleteMorph = useSharedMorph(confirmDelete);
     const deleteModel = useDeleteModel();
 
     const { Icon: ModelIcon, className: iconClassName } = useMemo(() => getModelIcon(model.name), [model.name]);
     const active = model.active ?? model;
+    const row = { model, active, layout };
     const ruleCount = model.price_schedule?.rules.length ?? 0;
 
     const source = model.price_source ?? 'manual';
@@ -102,10 +112,14 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
                                 <Clock className="size-3" />{t('current', { count: ruleCount })}
                             </span>}
                         </div>
+                        {!toggle && <ModelRowActions model={model} layout={layout} />}
                     </div>
-                    {isListLayout && rateKeys.map(k => <span key={k} className="hidden text-right text-sm font-medium tabular-nums [overflow-wrap:anywhere] lg:block">
-                        {unpriced ? '—' : '$' + formatModelPrice(active[k], locale)}
-                    </span>)}
+                    {isListLayout && rateKeys.map(rateKey => (
+                        <ExtensionRegion key={rateKey} id="core.model.rate" instanceId={rateKey} context={{ ...row, rateKey, price: unpriced ? null : active[rateKey] }}
+                            className="hidden text-right text-sm font-medium tabular-nums [overflow-wrap:anywhere] lg:block">
+                            {unpriced ? '—' : '$' + formatModelPrice(active[rateKey], locale)}
+                        </ExtensionRegion>
+                    ))}
                 </div>
                 {!toggle && <div className={cn('flex shrink-0 items-center gap-1', confirmDelete && 'invisible pointer-events-none')}>
                     <Tooltip side="top" sideOffset={8} align="center">
@@ -137,16 +151,22 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
                         </Tooltip>
                     )}
                 </div>}
-                <div className={cn('w-full self-end border-t border-border/60 pt-3', isListLayout && 'lg:hidden')}>
-                    {unpriced ? <p className="text-sm text-muted-foreground">{t('noPreset')}</p> : (
-                        <dl className="grid grid-cols-2 gap-x-3 gap-y-2 @min-[360px]:grid-cols-4">
-                            {rateKeys.map((key, i) => <div key={key} className="min-w-0">
-                                <dt className="text-xs text-muted-foreground">{t('overlay.' + labels[i])}</dt>
-                                <dd className="mt-0.5 text-sm font-semibold tabular-nums [overflow-wrap:anywhere]">{'$' + formatModelPrice(active[key], locale)}</dd>
-                            </div>)}
-                        </dl>
-                    )}
-                </div>
+                {!isListLayout && (
+                    <div className="w-full self-end border-t border-border/60 pt-3">
+                        {unpriced ? <p className="text-sm text-muted-foreground">{t('noPreset')}</p> : (
+                            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 @min-[360px]:grid-cols-4">
+                                {rateKeys.map((rateKey, i) => (
+                                    <ExtensionRegion key={rateKey} id="core.model.rate" instanceId={rateKey} context={{ ...row, rateKey, price: active[rateKey] }}>
+                                        <div className="min-w-0">
+                                            <dt className="text-xs text-muted-foreground">{t('overlay.' + labels[i])}</dt>
+                                            <dd className="mt-0.5 text-sm font-semibold tabular-nums [overflow-wrap:anywhere]">{'$' + formatModelPrice(active[rateKey], locale)}</dd>
+                                        </div>
+                                    </ExtensionRegion>
+                                ))}
+                            </dl>
+                        )}
+                    </div>
+                )}
                 <AnimatePresence>
                     {confirmDelete && (
                         <ModelDeleteOverlay

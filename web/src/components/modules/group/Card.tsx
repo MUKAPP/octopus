@@ -387,6 +387,7 @@ export function GroupCard({ group, modelChannels }: { group: Group; modelChannel
 
             <section className="relative flex min-h-36 max-h-101 flex-1 flex-col overflow-hidden rounded-xl border border-border/50 bg-muted/30">
                 <MemberList
+                    groupId={group.id}
                     members={members}
                     onReorder={setMembers}
                     onRemove={handleRemoveMember}

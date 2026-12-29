@@ -1,4 +1,5 @@
 import { MessageSquare, Bot, DollarSign, Gauge, Loader2 } from 'lucide-react';
+import { ExtensionRegion } from '@/extensions/boundary';
 import { useTranslations } from 'use-intl';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { AnimatedNumber } from '@/components/common/AnimatedNumber';
@@ -40,6 +41,7 @@ export function SummaryCards({ query }: SummaryCardsProps) {
     const costParts = summary ? formatMoneyParts(summary.total_cost) : null;
     const cards = [
         {
+            metric: 'request_count', raw: summary?.request_count.raw,
             title: t('requests'),
             icon: MessageSquare,
             color: 'text-primary',
@@ -49,6 +51,7 @@ export function SummaryCards({ query }: SummaryCardsProps) {
             unit: summary?.request_count.formatted.unit,
         },
         {
+            metric: 'total_token', raw: summary?.total_token.raw,
             title: t('totalTokens'),
             icon: Bot,
             color: 'text-primary',
@@ -58,6 +61,7 @@ export function SummaryCards({ query }: SummaryCardsProps) {
             unit: summary?.total_token.formatted.unit,
         },
         {
+            metric: 'total_cost', raw: summary?.total_cost.raw,
             title: t('totalCost'),
             icon: DollarSign,
             color: 'text-primary',
@@ -67,6 +71,7 @@ export function SummaryCards({ query }: SummaryCardsProps) {
             unit: costParts?.suffix,
         },
         {
+            metric: 'success_rate', raw: summary?.success_rate.raw,
             title: t('successRate'),
             icon: Gauge,
             color: 'text-primary',
@@ -86,31 +91,32 @@ export function SummaryCards({ query }: SummaryCardsProps) {
                 </div>
             )}
             {cards.map((card) => (
-                <section
-                    key={card.title}
-                    className="flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card p-3 text-card-foreground sm:flex-row sm:items-center sm:gap-4 sm:p-5"
-                >
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${card.bgColor} ${card.color}`}>
-                        <card.icon className="w-5 h-5" />
-                    </div>
-                    <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-xs text-muted-foreground">{card.title}</span>
-                        <div className="flex flex-wrap items-baseline gap-x-1">
-                            <span className="text-lg font-medium tabular-nums sm:text-xl">
-                                {card.prefix && <span className="mr-0.5 text-sm text-muted-foreground">{card.prefix}</span>}
-                                {card.value === undefined ? ( '—'
-                                ) : card.unit === undefined ? (
-                                    card.value
-                                ) : (
-                                    <AnimatedNumber value={card.value} />
-                                )}
-                            </span>
-                            {card.unit && (
-                                <span className="text-xs text-muted-foreground sm:text-sm">{card.unit}</span>
-                            )}
+                <ExtensionRegion key={card.metric} id="core.analytics.metric" instanceId={card.metric} context={{ metric: card.metric, value: card.raw }}>
+                    <section
+                        className="flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card p-3 text-card-foreground sm:flex-row sm:items-center sm:gap-4 sm:p-5"
+                    >
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${card.bgColor} ${card.color}`}>
+                            <card.icon className="w-5 h-5" />
                         </div>
-                    </div>
-                </section>
+                        <div className="flex min-w-0 flex-col">
+                            <span className="truncate text-xs text-muted-foreground">{card.title}</span>
+                            <div className="flex flex-wrap items-baseline gap-x-1">
+                                <span className="text-lg font-medium tabular-nums sm:text-xl">
+                                    {card.prefix && <span className="mr-0.5 text-sm text-muted-foreground">{card.prefix}</span>}
+                                    {card.value === undefined ? ( '—'
+                                    ) : card.unit === undefined ? (
+                                        card.value
+                                    ) : (
+                                        <AnimatedNumber value={card.value} />
+                                    )}
+                                </span>
+                                {card.unit && (
+                                    <span className="text-xs text-muted-foreground sm:text-sm">{card.unit}</span>
+                                )}
+                            </div>
+                        </div>
+                    </section>
+                </ExtensionRegion>
             ))}
         </div>
     );

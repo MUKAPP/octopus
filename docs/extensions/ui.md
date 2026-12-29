@@ -109,13 +109,48 @@ export function setup(ctx) {
 
 - 想添加内容，优先使用 `ctx.ui.add(slotId, {id, component, order, before, after})`。`before` 和 `after` 指向同一插槽的贡献 ID。忽略缺失引用；满足依赖后按 `order`（默认 100）、扩展优先级和 ID 升序排列。循环依赖会拒绝本次整批注册。
 - 想添加独立路由，使用 `ctx.ui.page({id, label, component})`。页面和 `ctx.ui.action` 的 ID 自动加上扩展 ID 前缀。`app.routes` 只是现有页面容器内的插槽。
-- 需要改变内置组件时，先在扩展中心打开「界面检查器」，点击目标查看 ID、公开属性、允许操作和当前提供者。也可用 `ctx.ui.listTargets()` 或 `ctx.ui.has(id)`。`requiredTargets` 缺失时不会加载模块；可选目标先判存在再注册。
+- 需要改变内置组件时，用[界面检查器](#用界面检查器定位目标)或 `ctx.ui.listTargets()` 查找目标。`requiredTargets` 缺失时不会加载模块；注册可选目标前用 `ctx.ui.has(id)` 判断。
 - 按需选择 `modifyProps`、`wrap`、`decorate` 或 `replace`。`wrap` 的工厂参数 `Next` 是链上的下一层；`ctx.ui.original(id)` 获取未经包装的原组件。插槽没有原组件。替换 `core.layout.shell` 需要 `shell` 能力，`contentMode: custom` 会让外壳自行负责内容与操作区。
 - 常用插槽有 `channel.form`、`channel.card.footer`、`group.form`、`log.attempt.detail`、`toolbar.actions`、`analytics.dimensions`。查看[插槽与属性定义](../../web/src/extensions/metadata.ts)了解每个组件会收到什么。
 
 样式注入 `ctx.ui.injectCSS` 需要 `globalStyle`，SDK 的 DOM 监听、观察和快捷键需要 `dom`。只声明实际用到的能力。对话框可用 `ctx.ui.openDialog({title, content})`，返回关闭函数。
 
 大型 TSX 项目可在现有 esbuild 构建中加入[宿主模块适配器](../../web/extension-sdk/host-plugin.mjs)的 `octopusHostPlugin()`，设置 `platform: "browser"`、`bundle: true`、`format: "esm"` 和 `jsx: "automatic"`。适配器将 React、React DOM、JSX runtime 和 `@octopus/extension-sdk` 接到宿主共享模块。发布编译后的 ESM 和样式，不要打包第二份 React、引用宿主私有的 `@/` 模块或依赖宿主扫描扩展的 Tailwind 类名。
+
+### 用界面检查器定位目标
+
+在「扩展 → 更多工具 → 界面检查器」打开目录。可以切换页面、打开弹窗，面板挡住内容时先收起。
+
+- **从页面查**：点「点选目标」，再点想检查的区域。这一次点击只选择最近的边界，随后恢复正常操作。点选时按 Esc 取消。详情顶部可切换到外层组件，区分卡片、所在页面和管理端外壳。
+- **从目录查**：按目标名称、ID 或扩展 ID 搜索。「插槽」包括尚无内容的插槽，例如 `channel.card.footer`；「有扩展参与」可查找被隐藏、禁用、包装或替换的目标，以及已有贡献的插槽。目录列出所有已注册目标，不限于当前页面。
+- **用于开发**：复制目标 ID，或选择操作并复制示例到同页模块的 `setup(ctx)` 中。示例是起点，按公开属性结构填入业务逻辑。切换操作只预览代码，不会改动页面。
+
+在点选详情中，点「可添加内容的位置」可直接进入相关插槽，即使当前没有扩展贡献。提示「外层」时，表示该控件没有独立目标，此时替换、隐藏等操作会影响列出的整个区域。
+
+### 局部组件与相邻插槽
+
+以下目标用于同页模块。区域组件的 `children` 是宿主原有内容，`ctx.ui.original(id)` 透传该子树。要保留原有交互，优先使用插槽或 `wrap` 并向 `Next` 传入完整属性。使用 `replace` 时自行决定是否保留 `children`。区域内的业务属性是渲染时的上下文，不直接修改对象；这些区域不提供 `modifyProps`。注册作用于同一 ID 的所有实例，需要时在组件内按上下文筛选。
+
+| 位置 | 目标与用法 |
+| --- | --- |
+| 价格 | `core.model.row` 提供 `model`、当前价格 `active` 和 `layout`。`core.model.rate` 另有 `rateKey` 和 `price`（未定价时可为空）。非批选模式下 `model.row.actions` 可通过 `openEditor()` 打开该行编辑器。 |
+| 分组 | `core.group.member.model` 只覆盖成员的图标、模型和渠道名，拖动手柄与删除确认由宿主管理。`group.member.actions` 在旁边插入操作。两者都有 `member`、从 0 起的 `index`、卡片上的 `groupId` 以及加权模式可用的 `onWeightChange(weight)`。正整数权重在卡片上自动保存，在编辑器内只更新草稿。 |
+| 日志 | `core.log.model`、`log.model.before` 和 `log.model.after` 分别对应名称、名称前后。用 `kind` 区分 `request` 和 `upstream`，另有 `logId`、`model`、`channelId`、`state`。`core.log.metrics` 公开用量、费用与耗时，不传日志正文。 |
+| 设置 | `core.settings.*` 按卡片开放，主题和语言还有独立的 `core.settings.theme`、`core.settings.language`，提供 `value` 与 `onChange`。 |
+| 概览 | `core.home.metric` 和 `core.analytics.metric` 提供 `metric` 与原始 `value`。主页的 `gateway` 取启用渠道数，加载或错误时为 `null`；分析的 `success_rate` 以百分数表示。 |
+
+例如只在请求模型旁边显示状态，不改上游模型或整张日志卡片：
+
+```js
+export function setup(ctx) {
+  ctx.ui.add("log.model.after", {
+    id: ctx.extension.id + ".status",
+    component: ({ kind, state }) => kind === "request"
+      ? ctx.react.createElement("span", null, state)
+      : null
+  });
+}
+```
 
 ## 更新与恢复
 
