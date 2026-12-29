@@ -41,7 +41,7 @@ go run main.go start
 在仓库根目录运行 `bash scripts/build.sh release`。除 Go、Node.js 和 pnpm 外，需 Bash、Git、`python3`、`curl`、`unzip`、`tar`、`zip` 和 `md5sum`（macOS 可用 `md5`）。脚本会：
 
 1. 执行 `go mod tidy` 和 `pnpm install`，可能改动依赖文件；重新构建内嵌前端。
-2. 通过 [updatePrice.py](../scripts/updatePrice.py) 联网读取 [models.dev](https://models.dev/api.json)，重写受版本控制的 `internal/price/presets.go`。请先保存本地改动。
+2. 通过 [updatePrice.py](../scripts/updatePrice.py) 联网读取 [models.dev](https://models.dev/api.json)，将有效报价合并到受版本控制的 `internal/price/presets.go`，并用 `gofmt` 格式化。上游下架或缺少输入、输出单价的型号保留原有预设，避免误用其他型号的价格。请先保存本地改动。
 3. 交叉编译并将二进制及校验清单写入 `build/bin/`，ZIP 写入 `build/archives/`，镜像输入写入 `build/docker/`。`md5.txt` 对应未压缩的二进制，不是 ZIP。包内附[双语启动说明](binary.md)和许可证；CI 打包时将在线指南链接指向本次构建的提交。
 
 [二进制工作流](../.github/workflows/binaries.yml)还会先解析 AxonHub 的 `unstable` 版本；同一提交的本地构建与 CI 可能使用不同依赖。

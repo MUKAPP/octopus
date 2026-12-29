@@ -5,6 +5,8 @@
 """
 
 import json
+import math
+import subprocess
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +17,7 @@ LLM_PRICE_URL = "https://models.dev/api.json"
 DEVELOPERS: dict[str, tuple[str, ...]] = {
     "openai": ("gpt", "o"),
     "anthropic": ("claude",),
-    "google": ("gemini", "gemma", "lyria", "veo"),
+    "google": ("gemini", "gemma", "lyria", "veo", "nano-banana"),
     "deepseek": ("deepseek",),
     "xai": ("grok",),
     "alibaba": ("qwen", "qvq"),
@@ -24,7 +26,20 @@ DEVELOPERS: dict[str, tuple[str, ...]] = {
     "moonshotai": ("kimi",),
     "v0": ("v0",),
     "xiaomi": ("mimo",),
+    "mistral": ("mistral", "ministral", "magistral", "codestral", "voxtral"),
+    "cohere": ("command", "north-", "aya"),
+    "meta": ("muse-",),
+    "stepfun": ("step",),
+    "volcengine": ("seed",),
+    "perplexity": ("sonar",),
+    "longcat": ("longcat",),
+    "tencent-tokenhub": ("hy", "hunyuan"),
+    "zai": ("glm",),
+    "alibaba-cn": ("qwen",),
 }
+
+# 地区站只补主站没有的模型 ID，同名模型不跨地区替换价格。
+PRIMARY_PROVIDERS = {"zai": "zhipuai", "alibaba-cn": "alibaba"}
 
 PRESETS_GO_TEMPLATE = '''package price
 
@@ -75,17 +90,31 @@ def generate_entry(model_id: str, cost: dict) -> str:
     cache_read = format_price(cost.get("cache_read"))
     cache_write = format_price(cost.get("cache_write"))
     
-    return f'\t"{model_id}": {{Input: {input_price}, Output: {output_price}, CacheRead: {cache_read}, CacheWrite: {cache_write}}},'
+    return f'\t{json.dumps(model_id, ensure_ascii=False)}: {{Input: {input_price}, Output: {output_price}, CacheRead: {cache_read}, CacheWrite: {cache_write}}},'
+
+
+def existing_entries(path: Path) -> dict[str, str]:
+    """保留上次生成的精确报价，避免下架型号退回匹配更短的模型名。"""
+    if not path.exists():
+        return {}
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    start = lines.index("var llmPrice = map[string]model.LLMPrice{") + 1
+    entries = {}
+    decoder = json.JSONDecoder()
+    for line in lines[start:lines.index("}", start)]:
+        model_id, _ = decoder.raw_decode(line.lstrip())
+        entries[model_id] = line
+    return entries
 
 
 def main():
     print(f"Fetching price data from {LLM_PRICE_URL}...")
     raw_price = fetch_price_data()
-    
-    entries = []
-    emitted_model_ids = set()
-    model_count = 0
-    
+
+    output_path = Path(__file__).parent.parent / "internal" / "price" / "presets.go"
+    entries = existing_entries(output_path)
+    updates = {}
 
     for provider, family_prefixes in DEVELOPERS.items():
         if provider not in raw_price:
@@ -94,12 +123,23 @@ def main():
 
         models = raw_price[provider].get("models", {})
         provider_count = 0
+        primary_ids = set()
+        if primary := PRIMARY_PROVIDERS.get(provider):
+            primary_models = raw_price.get(primary, {}).get("models", {})
+            if not primary_models:
+                continue
+            primary_ids = {m.get("id", "").lower() for m in primary_models.values()}
 
         for model_data in models.values():
             model_id = model_data.get("id", "").lower()
-            model_family = model_data.get("family", "").lower()
+            if model_id in primary_ids:
+                continue
+            model_family = (model_data.get("family") or "").lower()
+            # models.dev 的部分 Qwen-MT 条目没有 family。
+            if not model_family and provider == "alibaba" and model_id.startswith("qwen-mt-"):
+                model_family = "qwen"
             output_modalities = model_data.get("modalities", {}).get("output", [])
-            cost = model_data.get("cost", {})
+            cost = model_data.get("cost")
 
             if (
                 not model_id
@@ -107,33 +147,38 @@ def main():
                 or "text" not in output_modalities
                 or "embed" in model_id
                 or "embed" in model_family
+                or not cost
+                or cost.get("input") is None
+                or cost.get("output") is None
             ):
                 continue
 
-            if model_id in emitted_model_ids:
+            prices = (cost["input"], cost["output"], cost.get("cache_read"), cost.get("cache_write"))
+            if any(price is not None and (not math.isfinite(price) or price < 0) for price in prices):
+                continue
+            if model_id in updates:
                 raise ValueError(f"Duplicate model ID after developer filtering: {model_id}")
 
-            entries.append(generate_entry(model_id, cost))
-            emitted_model_ids.add(model_id)
+            updates[model_id] = generate_entry(model_id, cost)
             provider_count += 1
         print(f"  {provider}: {provider_count} models")
-        model_count += provider_count
-    
+
+    if not updates:
+        raise ValueError("No usable model prices received")
+    entries.update(sorted(updates.items()))
+
     # 生成 Go 文件内容
     update_time = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     content = PRESETS_GO_TEMPLATE.format(
         update_time=update_time,
-        entries="\n".join(entries),
+        entries="\n".join(entries.values()),
     )
-    
-    # 写入文件
-    script_dir = Path(__file__).parent
-    output_path = script_dir.parent / "internal" / "price" / "presets.go"
-    
-    output_path.write_text(content, encoding="utf-8")
-    print(f"\nGenerated {output_path} with {model_count} models")
+    formatted = subprocess.run(
+        ["gofmt"], input=content, encoding="utf-8", stdout=subprocess.PIPE, check=True
+    )
+    output_path.write_text(formatted.stdout, encoding="utf-8")
+    print(f"\nGenerated {output_path} with {len(entries)} models ({len(updates)} from models.dev)")
 
 
 if __name__ == "__main__":
     main()
-

@@ -22,18 +22,31 @@ const llmPriceUrl = "https://models.dev/api.json"
 
 // developerFamilies 定义研发商及其自研模型系列前缀。
 var developerFamilies = map[string][]string{
-	"openai":     {"gpt", "o"},
-	"anthropic":  {"claude"},
-	"google":     {"gemini", "gemma", "lyria", "veo"},
-	"deepseek":   {"deepseek"},
-	"xai":        {"grok"},
-	"alibaba":    {"qwen", "qvq"},
-	"zhipuai":    {"glm"},
-	"minimax":    {"minimax"},
-	"moonshotai": {"kimi"},
-	"v0":         {"v0"},
-	"xiaomi":     {"mimo"},
+	"openai":           {"gpt", "o"},
+	"anthropic":        {"claude"},
+	"google":           {"gemini", "gemma", "lyria", "veo", "nano-banana"},
+	"deepseek":         {"deepseek"},
+	"xai":              {"grok"},
+	"alibaba":          {"qwen", "qvq"},
+	"zhipuai":          {"glm"},
+	"minimax":          {"minimax"},
+	"moonshotai":       {"kimi"},
+	"v0":               {"v0"},
+	"xiaomi":           {"mimo"},
+	"mistral":          {"mistral", "ministral", "magistral", "codestral", "voxtral"},
+	"cohere":           {"command", "north-", "aya"},
+	"meta":             {"muse-"},
+	"stepfun":          {"step"},
+	"volcengine":       {"seed"},
+	"perplexity":       {"sonar"},
+	"longcat":          {"longcat"},
+	"tencent-tokenhub": {"hy", "hunyuan"},
+	"zai":              {"glm"},
+	"alibaba-cn":       {"qwen"},
 }
+
+// 地区站只补主站没有的模型 ID，同名模型不跨地区替换价格。
+var primaryProviders = map[string]string{"zai": "zhipuai", "alibaba-cn": "alibaba"}
 
 var syncPrices sync.Mutex
 
@@ -101,7 +114,12 @@ func UpdateLLMPrice(ctx context.Context) error {
 			Modalities struct {
 				Output []string `json:"output"`
 			} `json:"modalities"`
-			Cost *model.LLMPrice `json:"cost"`
+			Cost *struct {
+				Input      *float64 `json:"input"`
+				Output     *float64 `json:"output"`
+				CacheRead  float64  `json:"cache_read"`
+				CacheWrite float64  `json:"cache_write"`
+			} `json:"cost"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(body, &rawPrice); err != nil {
@@ -110,9 +128,27 @@ func UpdateLLMPrice(ctx context.Context) error {
 
 	updatedPrices := make(map[string]model.LLMPrice)
 	for provider, familyPrefixes := range developerFamilies {
+		var primaryIDs map[string]bool
+		if primary, ok := primaryProviders[provider]; ok {
+			models := rawPrice[primary].Models
+			if len(models) == 0 {
+				continue
+			}
+			primaryIDs = make(map[string]bool, len(models))
+			for _, m := range models {
+				primaryIDs[strings.ToLower(m.ID)] = true
+			}
+		}
 		for _, priceModel := range rawPrice[provider].Models {
 			modelID := strings.ToLower(priceModel.ID)
+			if primaryIDs[modelID] {
+				continue
+			}
 			modelFamily := strings.ToLower(priceModel.Family)
+			// models.dev 的部分 Qwen-MT 条目没有 family。
+			if modelFamily == "" && provider == "alibaba" && strings.HasPrefix(modelID, "qwen-mt-") {
+				modelFamily = "qwen"
+			}
 
 			// 仅保留包含文本输出的非嵌入模型。
 			if modelID == "" || !slices.Contains(priceModel.Modalities.Output, "text") || strings.Contains(modelID, "embed") || strings.Contains(modelFamily, "embed") {
@@ -131,8 +167,13 @@ func UpdateLLMPrice(ctx context.Context) error {
 				continue
 			}
 
-			if cost := priceModel.Cost; cost != nil && cost.Validate() == nil {
-				updatedPrices[modelID] = model.LLMPrice{Input: cost.Input, Output: cost.Output, CacheRead: cost.CacheRead, CacheWrite: cost.CacheWrite}
+			cost := priceModel.Cost
+			if cost == nil || cost.Input == nil || cost.Output == nil {
+				continue
+			}
+			price := model.LLMPrice{Input: *cost.Input, Output: *cost.Output, CacheRead: cost.CacheRead, CacheWrite: cost.CacheWrite}
+			if price.Validate() == nil {
+				updatedPrices[modelID] = price
 			}
 		}
 	}
