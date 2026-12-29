@@ -271,11 +271,14 @@ type TabsContentsProps = HTMLMotionProps<'div'> & {
   transition?: Transition;
   /** Fill the available height when panels manage their own scrolling. */
   fill?: boolean;
+  /** Follow the active panel's own height animation without a second transition. */
+  autoHeight?: boolean;
 };
 
 function TabsContents({
   children,
   fill = false,
+  autoHeight = false,
   transition = {
     type: 'spring',
     stiffness: 300,
@@ -300,6 +303,7 @@ function TabsContents({
   const [height, setHeight] = React.useState<number | undefined>(undefined);
   const roRef = React.useRef<ResizeObserver | null>(null);
   const shouldReduceMotion = useReducedMotion() ?? false;
+  const animateHeight = !fill && !autoHeight;
 
   const measure = React.useCallback((index: number, observedBlockSize?: number) => {
     const pane = itemRefs.current[index];
@@ -329,7 +333,7 @@ function TabsContents({
   }, []);
 
   React.useEffect(() => {
-    if (fill) return;
+    if (!animateHeight) return;
     if (roRef.current) {
       roRef.current.disconnect();
       roRef.current = null;
@@ -365,7 +369,7 @@ function TabsContents({
       ro.disconnect();
       roRef.current = null;
     };
-  }, [activeIndex, childrenArray.length, measure, fill]);
+  }, [activeIndex, childrenArray.length, measure, animateHeight]);
 
   const effectiveTransition = shouldReduceMotion ? { duration: 0.12 } : transition;
 
@@ -374,7 +378,7 @@ function TabsContents({
       ref={containerRef}
       data-slot="tabs-contents"
       style={{ position: 'relative', overflow: 'clip' }}
-      animate={!fill && height !== undefined ? { height } : undefined}
+      animate={animateHeight && height !== undefined ? { height } : undefined}
       transition={effectiveTransition}
       {...props}
     >
@@ -389,6 +393,7 @@ function TabsContents({
             ref={(el) => {
               itemRefs.current[index] = el;
             }}
+            style={autoHeight && index !== activeIndex ? { height: 0 } : undefined}
             className="w-full shrink-0 px-2"
           >
             {child}

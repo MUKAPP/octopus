@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
 import {
@@ -90,7 +91,7 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Accordion, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import {
     MorphingDialog,
     MorphingDialogClose,
@@ -135,6 +136,7 @@ import {
 } from '@/extensions';
 import { invalidConfigField } from '@/extensions/declarative-config';
 import { useDryRunIntentStore, type DryRunIntent } from '@/extensions/dryrun-intent';
+import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 
 function useManagementError() {
     const t = useTranslations('extensions');
@@ -149,8 +151,17 @@ function ExtensionSection({ title, icon: Icon, expanded = false, inset = false, 
     inset?: boolean;
     children: ReactNode;
 }) {
+    const reduceMotion = useReducedMotion();
+    const [open, setOpen] = useState(expanded);
+    const [previousExpanded, setPreviousExpanded] = useState(expanded);
+    if (previousExpanded !== expanded) {
+        setPreviousExpanded(expanded);
+        setOpen(expanded);
+    }
+
+    const collapsed = reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0, filter: 'blur(4px)' };
     return (
-        <Accordion type="single" collapsible key={String(expanded)} defaultValue={expanded ? 'details' : undefined}
+        <Accordion type="single" collapsible value={open ? 'details' : ''} onValueChange={(value) => setOpen(!!value)}
             className={inset ? 'rounded-2xl border border-border' : 'rounded-3xl border border-border bg-card'}>
             <AccordionItem value="details">
                 <AccordionTrigger className={inset
@@ -160,9 +171,23 @@ function ExtensionSection({ title, icon: Icon, expanded = false, inset = false, 
                         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{title}
                     </span>
                 </AccordionTrigger>
-                <AccordionContent className={inset ? 'space-y-3 px-3 pb-3 pt-1' : 'space-y-3 px-4 pb-4 pt-1'}>
-                    {children}
-                </AccordionContent>
+                <AccordionPrimitive.Content forceMount inert={!open} data-slot="accordion-content" className="text-sm">
+                    <AnimatePresence initial={false}>
+                        {open && (
+                            <motion.div
+                                initial={collapsed}
+                                animate={reduceMotion ? { opacity: 1 } : { height: 'auto', opacity: 1, filter: 'blur(0px)' }}
+                                exit={collapsed}
+                                transition={reduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.24, ease: EASING.easeOutCubic }}
+                                className="overflow-hidden"
+                            >
+                                <div className={inset ? 'space-y-3 px-3 pb-3 pt-1' : 'space-y-3 px-4 pb-4 pt-1'}>
+                                    {children}
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </AccordionPrimitive.Content>
             </AccordionItem>
         </Accordion>
     );
@@ -2320,7 +2345,7 @@ export function Extensions() {
                     </div>
                 </div>
 
-                <TabsContents>
+                <TabsContents autoHeight>
                     <TabsContent value="installed" className="space-y-4">
                         {unavailableUI.length > 0 && (
                             <div role="alert" className="space-y-1 rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
