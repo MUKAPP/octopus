@@ -101,6 +101,7 @@ import {
     MorphingDialogTitle,
     MorphingDialogTrigger,
 } from '@/components/ui/morphing-dialog';
+import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -291,6 +292,30 @@ function PermissionLabel({ permission }: { permission: string }) {
         : <code className="break-all">{permission}</code>;
 }
 
+// 整卡提供形变边界，管理入口、开关和快捷操作仍是独立的交互控件。
+function InstalledExtensionSurface({ children }: { children: ReactNode }) {
+    const { isOpen, uniqueId } = useMorphingDialog();
+    const card = useRef<HTMLElement>(null);
+    const className = 'relative flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card transition-colors motion-reduce:transition-none hover:has-[>[role=button]:hover]:border-primary/50 has-[>[role=button]:active]:bg-primary/10 p-4 text-card-foreground';
+
+    if (isOpen) {
+        return <article inert className={cn(className, 'invisible')}>{children}</article>;
+    }
+
+    return (
+        <motion.article
+            ref={card}
+            className={className}
+            layoutId={`dialog-${uniqueId}`}
+            layoutDependency={isOpen}
+            onLayoutAnimationStart={() => card.current?.classList.add('will-change-transform')}
+            onLayoutAnimationComplete={() => card.current?.classList.remove('will-change-transform')}
+        >
+            {children}
+        </motion.article>
+    );
+}
+
 function InstalledExtensionCard({ item, onBind, onTest }: {
     item: ExtensionListItem;
     onBind: () => void;
@@ -467,8 +492,8 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
 
     return (
         <MorphingDialog>
-            <article className="relative flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card transition-colors motion-reduce:transition-none hover:has-[>[role=button]:hover]:border-primary/50 has-[>[role=button]:active]:bg-primary/10 p-4 text-card-foreground">
-                <MorphingDialogTrigger className="group/card flex flex-1 flex-col gap-2 rounded-xl"
+            <InstalledExtensionSurface>
+                <MorphingDialogTrigger disableLayoutAnimation className="group/card static flex flex-1 flex-col gap-2 rounded-xl after:absolute after:inset-0 after:rounded-3xl"
                     ariaLabel={`${t('installed.manage')}: ${ext.name || ext.id}`}>
                     <header className="flex min-h-7 items-center gap-2 pr-12">
                         <h3 className="min-w-0 truncate text-lg font-bold" title={ext.name || ext.id}>{ext.name || ext.id}</h3>
@@ -525,7 +550,7 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
                     />
                 </Label>
                 {Array.isArray(manifest.hooks) && manifest.hooks.length > 0 && (
-                    <div className="flex flex-wrap gap-2 border-t pt-3">
+                    <div className="relative flex flex-wrap gap-2 border-t pt-3">
                         <Button variant="secondary" size="sm" className="flex-1" onClick={onBind}>
                             <Plus />{t('bindings.createTitle')}
                         </Button>
@@ -536,9 +561,9 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
                         )}
                     </div>
                 )}
-            </article>
+            </InstalledExtensionSurface>
             <MorphingDialogContainer>
-                <MorphingDialogContent className="flex max-h-full w-full flex-col rounded-3xl bg-card px-4 py-5 text-card-foreground sm:px-6 md:max-w-2xl">
+                <MorphingDialogContent className="flex max-h-full w-full flex-col rounded-3xl bg-card px-4 pt-5 text-card-foreground motion-safe:will-change-transform sm:px-6 md:max-w-2xl">
                     <MorphingDialogTitle className="mb-4 flex shrink-0 items-start justify-between gap-2">
                         <div className="min-w-0">
                             <h2 className="truncate text-2xl font-bold" title={ext.name || ext.id}>{ext.name || ext.id}</h2>
@@ -546,7 +571,7 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
                         </div>
                         <MorphingDialogClose className="relative top-0 right-0 shrink-0" />
                     </MorphingDialogTitle>
-                    <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-1 [overflow-wrap:anywhere]">
+                    <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-6 [overflow-wrap:anywhere]">
                         {description && <p className="text-sm text-muted-foreground">{description}</p>}
                         <div className="break-all font-mono text-xs text-muted-foreground">{ext.id}@{ext.version}</div>
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -607,7 +632,7 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
                                             return (
                                                 <label
                                                     key={perm}
-                                                    className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs motion-safe:active:scale-[0.98] transition-[background-color,border-color,scale] ease-emphasized hover:border-primary/50 hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
+                                                    className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs press-label motion-safe:pressed:scale-[0.98] hover:border-primary/50 hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
                                                 >
                                                     <input
                                                         type="checkbox" className="size-3.5 shrink-0 accent-primary"
@@ -960,7 +985,7 @@ function DiscoveredPackageCard({ pkg, installed, onInstalled }: {
                                 return (
                                     <label
                                         key={perm}
-                                        className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs motion-safe:active:scale-[0.98] transition-[background-color,border-color,scale] ease-emphasized hover:border-primary/50 hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
+                                        className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs press-label motion-safe:pressed:scale-[0.98] hover:border-primary/50 hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
                                     >
                                         <input
                                             type="checkbox" className="size-3.5 shrink-0 accent-primary"
@@ -2306,9 +2331,8 @@ export function Extensions() {
         >
             <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 flex-1 gap-4">
                 <div className="flex min-w-0 flex-col-reverse gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    {/* 触屏上避开文档右侧的拖动热区，页签本身保留原生横滑。 */}
                     <TabsList ref={tabListRef} aria-label={t('title')}
-                        className={cn(tabListClassName, 'min-w-0 pointer-coarse:max-sm:mx-3 pointer-coarse:max-sm:w-auto')}>
+                        className={cn(tabListClassName, 'min-w-0 max-sm:w-full')}>
                         <TabsTrigger value="installed">{t('tabs.installed')}</TabsTrigger>
                         <TabsTrigger value="discover">{t('tabs.discover')}</TabsTrigger>
                         <TabsTrigger value="bindings">{t('tabs.bindings')}</TabsTrigger>
