@@ -1,19 +1,15 @@
-# 贡献指南 | Contribution Guidelines
+# 参与开发 / Contributing
 
-感谢您为项目做出贡献，请遵循以下规范。 | Thank you for contributing to the project. Please follow these guidelines.
+向本 fork 的 `dev` 分支提交 PR。一次只处理一个主题，说明改动原因和验证结果。提交前人工审查所有 AI 辅助改动，不提交构建产物、本地数据或凭据。
 
-## PR 范围 | PR Scope
+- **Go**：首次编译前先[构建前端](docs/deployment.md#从源码运行)。用 `gofmt` 格式化，运行受影响包的测试，行为变化应有对应测试。跨包或涉及路由、配置、模型时，在根目录运行 `go test ./...`。
+- **[Web](web/README.md)**：在 `web/` 运行 `pnpm lint` 和 `pnpm build`。界面改动在浏览器中验证，新增文案同步三种语言。
+- **文档**：核对链接、示例命令和中英文说明。
 
-- 每个 PR 只允许包含一个变更主题（一个新增功能或一个BUG修复）。 | Each PR may contain only one change topic (one new feature or one bug fix).
-- 若存在多个变更主题，请拆分为多个独立 PR 提交。 | If there are multiple change topics, please split them into separate PRs.
+## English
 
-## AI 使用规范 | AI Usage Guidelines
+Target `dev` in this fork. Keep each PR focused on one change and describe why it is needed and how you verified it. Review AI-assisted changes manually. Exclude generated files, local data and credentials.
 
-- 允许使用 AI 辅助。 | AI assistance is permitted.
-- 提交者对最终内容负责，提交前必须完成人工审查。 | Contributors are responsible for the final content and must complete a manual review before submission.
-
-## 提交前检查 | Pre-submission Checklist
-
-- [ ] 本次 PR 仅包含一个变更主题 | This PR contains only one change topic
-- [ ] 本次 PR 不包含测试文件 | This PR contains no test files
-- [ ] AI 参与的内容已完成人工审查 | AI-assisted content has been manually reviewed
+- **Go:** [Build the frontend first](docs/guide.en.md#start-and-configure-the-gateway). Format with `gofmt` and test affected packages, covering changed behavior. Run `go test ./...` for cross-package, routing, configuration or model changes.
+- **Web:** Run `pnpm lint` and `pnpm build` in `web/`. Verify UI changes in a browser and update all three locales for new copy.
+- **Docs:** Check links, example commands and both language versions.

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head><meta charset="utf-8"><title>Package Info</title></head>
+<body>
+  <p id="info">…</p>
+  <script>
+    const requestId = "info-1";
+    window.addEventListener("message", (event) => {
+      if (event.source !== window.parent) return;
+      const msg = event.data;
+      if (!msg || msg.type !== "octopus.ext.rpc.result" || msg.id !== requestId) return;
+      document.getElementById("info").textContent = msg.ok
+        ? msg.data.name + " · " + msg.data.version
+        : msg.error;
+    });
+    window.parent.postMessage({
+      type: "octopus.ext.rpc", id: requestId, op: "meta.get"
+    }, "*");
+  </script>
+</body>
+</html>

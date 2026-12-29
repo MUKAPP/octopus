@@ -1,0 +1,10 @@
+apiVersion: octopus.extension/v1
+kind: Extension
+metadata: {id: package-info, name: Package Info, version: 1.0.0}
+runtime: {type: ui-only}
+ui:
+  client:
+    apiVersion: 1
+    trust: isolated
+    surfaces: [admin]
+    entrypoint: ui/index.html

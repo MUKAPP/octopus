@@ -297,8 +297,13 @@ create_archives() {
 
     local archives_dir="${OUTPUT_DIR}/archives"
 
-    # Copy documentation files to archives directory
-    cp README.md LICENSE "${archives_dir}/" 2>/dev/null || log_info "Documentation files not found, skipping"
+    # The repository README links to files that are not in a binary archive.
+    local docs_ref="${GITHUB_SHA:-dev}"
+    if ! sed "s|github.com/MUKAPP/octopus/blob/dev/|github.com/MUKAPP/octopus/blob/${docs_ref}/|g" \
+        docs/binary.md >"${archives_dir}/README.md" || ! cp LICENSE "${archives_dir}/"; then
+        log_error "Failed to prepare the binary quick start and license"
+        return 1
+    fi
 
     # Archive all binaries (zip format for all platforms)
     while IFS= read -r -d '' file; do
