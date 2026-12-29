@@ -416,7 +416,8 @@ export function installOverlayScrollbars(): () => void {
         || bodyStyle.overflowY === 'hidden' || bodyStyle.overflowY === 'clip';
       const xLocked = style.overflowX === 'hidden' || style.overflowX === 'clip'
         || bodyStyle.overflowX === 'hidden' || bodyStyle.overflowX === 'clip';
-      const showX = docVisible && !xLocked && xRange > 0;
+      // 移动端视口取整时，文档宽度可能比可视宽度多 1px，纵向滚动时不应显示横条。
+      const showX = docVisible && !xLocked && xRange > 1;
       const showY = docVisible && !scrollLocked && yRange > 0;
       const verticalLength = Math.max(0, height - 2 * inset - (showX ? HIT_SIZE : 0));
       const horizontalLength = Math.max(0, width - 2 * inset - (showY ? HIT_SIZE : 0));
