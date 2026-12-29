@@ -15,6 +15,8 @@
 - `main.go`、`cmd/`：Cobra 命令入口；服务通过 `go run main.go start` 启动。
 - `internal/`：后端领域实现。`server/` 提供 HTTP 路由和中间件，`relay/` 处理上游 API 转发，`op/` 编排业务操作，`model/` 定义持久化模型，`db/` 管理数据库，`conf/` 管理运行配置。
 - `web/`：React 19、TypeScript、Vite 前端；`src/api/` 为 API 客户端，`src/components/` 为界面，`src/locales/` 为所有用户可见文本的翻译。
+- `internal/extension/`、`web/src/extensions/`：服务端扩展运行时与管理端界面 SDK。开发指南见 [docs/extensions/README.md](docs/extensions/README.md)，可加载示例在 `examples/extensions/`。
+- `README.md` / `README_zh.md`：英文、中文快速开始；使用与运维细节见 [接入与路由](docs/usage.md)、[部署与维护](docs/deployment.md) 和 [英文指南](docs/guide.en.md)。
 - `static/out/`：前端构建产物。由 `static/static.go` 通过 `go:embed` 嵌入；不得手工修改。
 - `data/`：默认运行配置和 SQLite 数据库；包含本地状态，除非任务明确要求，不要重置、替换或提交其中的数据。
 - `scripts/build.sh`：发布构建脚本；`docker-compose.yaml`：容器部署示例。
@@ -30,7 +32,7 @@
 - 后端常用命令：
   - `go test ./...`：运行后端测试。
   - `go run main.go start`：以默认 `data/config.json` 启动服务；可使用 `--config <path>` 指定配置。
-- 前端依赖后端 API。联调时先启动后端，再在 `web/` 使用 `VITE_PROXY_TARGET="http://127.0.0.1:8080" pnpm dev`。改动嵌入式前端前，先运行 `pnpm build`。
+- 联调时先启动后端，再在 `web/` 使用 `pnpm dev`。默认仅代理 `/api` 到 `http://127.0.0.1:8080`，仓库 Compose 的宿主机端口为 `20001`。验证内嵌前端时，先运行 `pnpm build` 再重新编译并启动后端。
 
 ## 上游同步边界
 
