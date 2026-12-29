@@ -19,9 +19,11 @@ import { useTranslations } from 'use-intl';
 import { toast } from '@/components/common/Toast';
 import { PriceScheduleEditor } from './PriceScheduleEditor';
 import { fromScheduleDraft, type PriceScheduleDraft } from './price-schedule';
+import { usePriceDialogHeight } from './usePriceDialogHeight';
 
 export function CreateDialogContent() {
     const { setIsOpen } = useMorphingDialog();
+    const bodyRef = usePriceDialogHeight();
     const t = useTranslations('model.create');
     const pricing = useTranslations('model');
     const [source, setSource] = useState<'manual' | 'auto' | 'free'>('manual');
@@ -86,7 +88,7 @@ export function CreateDialogContent() {
             </MorphingDialogTitle>
             <form onSubmit={handleSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
-                    <FieldGroup className="gap-4">
+                    <FieldGroup ref={bodyRef} className="gap-4">
                         <Field>
                             <FieldLabel htmlFor="model-name">{t('name')}</FieldLabel>
                             <Input
