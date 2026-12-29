@@ -92,7 +92,7 @@ export function SettingLog() {
                                 <button
                                     type="button"
                                     aria-label={t('log.debug.details')}
-                                    className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                    className="pressable -m-1 rounded-md p-1 text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                 >
                                     <HelpCircle className="size-4 cursor-help" />
                                 </button>

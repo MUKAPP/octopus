@@ -277,7 +277,7 @@ export function GroupCard({ group, modelChannels }: { group: Group; modelChannel
                         <Tooltip side="top" sideOffset={10} align="center">
                             <TooltipTrigger>
                                 <MorphingDialogTrigger
-                                    className="inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    className="pressable inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                     ariaLabel={t('detail.actions.edit')}
                                 >
                                     <Pencil className="size-4" />
@@ -302,7 +302,7 @@ export function GroupCard({ group, modelChannels }: { group: Group; modelChannel
                         <TooltipTrigger>
                             <CopyIconButton
                                 text={group.name}
-                                className="inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                                className="inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
                                 copyIconClassName="size-4"
                                 checkIconClassName="size-4 text-primary"
                             />
@@ -317,7 +317,7 @@ export function GroupCard({ group, modelChannels }: { group: Group; modelChannel
                                     type="button"
                                     aria-label={t('detail.actions.delete')}
                                     onClick={() => setConfirmDelete(true)}
-                                    className="inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    className="pressable inline-flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                 >
                                     <Trash2 className="size-4" />
                                 </motion.button>
@@ -333,7 +333,7 @@ export function GroupCard({ group, modelChannels }: { group: Group; modelChannel
                             {...deleteMorph}
                             className="absolute inset-0 flex items-center justify-center gap-2 bg-destructive p-2 rounded-xl"
                         >
-                            <button type="button" aria-label={t('detail.actions.cancel')} onClick={() => setConfirmDelete(false)} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-7 w-7 items-center justify-center rounded-lg bg-destructive-foreground/20 text-destructive-foreground transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-95 motion-reduce:transform-none">
+                            <button type="button" aria-label={t('detail.actions.cancel')} onClick={() => setConfirmDelete(false)} className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-7 w-7 items-center justify-center rounded-lg bg-destructive-foreground/20 text-destructive-foreground hover:bg-destructive-foreground/30 ">
                                 <X className="size-4" />
                             </button>
                             <button
@@ -343,7 +343,7 @@ export function GroupCard({ group, modelChannels }: { group: Group; modelChannel
                                     onError: (error) => toast.error(t('toast.deleteFailed'), { description: error.message }),
                                 })}
                                 disabled={deleteGroup.isPending}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-7 flex items-center justify-center gap-2 rounded-lg bg-destructive-foreground text-destructive text-sm font-semibold transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/90 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-7 flex items-center justify-center gap-2 rounded-lg bg-destructive-foreground text-destructive text-sm font-semibold enabled:hover:bg-destructive-foreground/90 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 <Trash2 className="size-3.5" />
                                 {t('detail.actions.confirmDelete')}
@@ -367,7 +367,7 @@ export function GroupCard({ group, modelChannels }: { group: Group; modelChannel
                             updateGroup.mutate({ id: group.id!, mode: m }, { onSuccess, onError });
                         }}
                         className={cn(
-                            'relative flex-auto min-w-0 rounded-lg bg-muted px-1.5 py-1 text-center text-[11px] whitespace-nowrap transition-colors motion-reduce:transition-none hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs',
+                            'pressable relative flex-auto min-w-0 rounded-lg bg-muted px-1.5 py-1 text-center text-[11px] whitespace-nowrap not-aria-disabled:hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs',
                             group.mode === m && 'text-primary-foreground',
                             // Keep visuals stable (no opacity/disabled flicker) while still preventing double-submit via onClick guard.
                             (!group.id) && 'cursor-not-allowed opacity-50'

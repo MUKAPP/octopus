@@ -79,7 +79,7 @@ function DebugHeadersSection({
                     type="button"
                     aria-expanded={open}
                     onClick={() => setOpen((value) => !value)}
-                    className="flex min-w-0 items-center gap-1.5 rounded-md text-xs font-medium text-foreground transition-colors hover:text-foreground/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="pressable flex min-w-0 items-center gap-1.5 rounded-md text-xs font-medium text-foreground hover:text-foreground/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                     <ChevronDown
                         className={cn(
@@ -100,7 +100,7 @@ function DebugHeadersSection({
                     disabled={headers.length === 0}
                     aria-label={t('debug.copyHeaders')}
                     title={t('debug.copyHeaders')}
-                    className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                    className="pressable flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                 >
                     {copied ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : <Copy className="size-3.5 shrink-0" aria-hidden="true" />}
                     <span>{t('debug.copyHeaders')}</span>

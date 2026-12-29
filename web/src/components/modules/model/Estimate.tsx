@@ -30,7 +30,7 @@ export function Estimate({ model }: { model: LLMInfo }) {
     const current = JSON.stringify(request) === JSON.stringify(estimate.variables);
     const result = current && estimate.data;
     return <details className="price-disclosure group/estimate rounded-2xl border bg-muted/25 p-3 text-sm">
-        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 font-medium">
+        <summary className="action-row flex min-h-8 cursor-pointer list-none items-center gap-2 font-medium">
             <Calculator className="size-4 text-muted-foreground" />{t('estimate')}
             <ChevronDown className="ml-auto size-4 transition-transform duration-200 ease-emphasized motion-reduce:transition-none group-open/estimate:rotate-180" />
         </summary>

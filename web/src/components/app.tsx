@@ -164,14 +164,14 @@ class RootExtensionErrorBoundary extends Component<{ children: ReactNode }, Root
                         <button
                             type="button"
                             onClick={enterSafeUIMode}
-                            className="inline-flex h-9 items-center justify-center rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                            className="pressable inline-flex h-9 items-center justify-center rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary/90"
                         >
                             {copy.safeMode}
                         </button>
                         <button
                             type="button"
                             onClick={() => window.location.reload()}
-                            className="inline-flex h-9 items-center justify-center rounded-xl border border-border bg-background px-4 text-xs font-medium hover:bg-accent"
+                            className="pressable inline-flex h-9 items-center justify-center rounded-xl border border-border bg-background px-4 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
                         >
                             {copy.reload}
                         </button>
@@ -187,6 +187,35 @@ export function AppContainer() {
     const queryClient = useQueryClient();
     const [pageModuleImported, setPageModuleImported] = useState(false);
     const onPageModuleImported = useCallback(() => setPageModuleImported(true), []);
+
+    // 触屏浏览器可能到合成 click 时才匹配 :active；滚动接管手势时用 pointercancel 复原。
+    useEffect(() => {
+        let pressed: HTMLElement | null = null;
+        const clear = () => {
+            pressed?.removeAttribute('data-touch-pressed');
+            pressed = null;
+        };
+        const onPointer = (event: PointerEvent) => {
+            if (event.pointerType !== 'touch' || !event.isPrimary) return;
+            clear();
+            if (event.type !== 'pointerdown' || !(event.target instanceof Element)) return;
+            const control = event.target.closest<HTMLElement>('.pressable, .action-row, .select-control, [data-slot="switch"]');
+            if (!control || control.matches(':disabled, [aria-disabled="true"]')) return;
+            pressed = control;
+            pressed.setAttribute('data-touch-pressed', '');
+        };
+
+        const events = new AbortController();
+        const options = { capture: true, passive: true, signal: events.signal };
+        document.addEventListener('pointerdown', onPointer, options);
+        document.addEventListener('pointerup', onPointer, options);
+        document.addEventListener('pointercancel', onPointer, options);
+        window.addEventListener('blur', clear, options);
+        return () => {
+            events.abort();
+            clear();
+        };
+    }, []);
 
     // 首屏最早的 server-rendered loader：一旦客户端开始渲染，就淡出移除
     useEffect(() => {

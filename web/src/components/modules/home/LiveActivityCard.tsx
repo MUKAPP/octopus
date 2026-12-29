@@ -26,7 +26,7 @@ function ActiveActivityRow({ log, onOpenLogs }: { log: RelayLog; onOpenLogs: () 
         <button
             type="button"
             onClick={onOpenLogs}
-            className="flex w-full items-center gap-2.5 rounded-2xl border border-primary/25 bg-primary/8 px-3 py-2.5 text-left transition-colors motion-reduce:transition-none hover:bg-primary/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="action-row flex w-full items-center gap-2.5 rounded-2xl border border-primary/25 bg-primary/8 px-3 py-2.5 text-left hover:bg-primary/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
             <Badge variant="outline" className="h-5 shrink-0 gap-1.5 border-primary/30 bg-card/80 px-2 text-[11px] font-medium text-primary">
                 <span className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none" aria-hidden="true" />
@@ -104,7 +104,7 @@ function RecentActivityRow({
         <button
             type="button"
             onClick={onOpenLogs}
-            className="flex w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-left transition-colors motion-reduce:transition-none hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="action-row flex w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-left hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             title={log.error || `${log.request_model_name} → ${log.channel_name}`}
         >
             <Badge
@@ -168,7 +168,7 @@ export function LiveActivityCard({ activeLogs, recentLogs, status }: LiveActivit
                 <button
                     type="button"
                     onClick={() => setActiveItem('log')}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="pressable inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                     <span>{t('allLogs')}</span>
                     <ArrowRight className="size-3.5" aria-hidden="true" />

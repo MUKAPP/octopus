@@ -109,7 +109,7 @@ function ModelPickerSection({
                 <button
                     type="button"
                     onClick={onAutoAdd}
-                    className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-colors motion-reduce:transition-none md:justify-self-end',
+                    className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium md:justify-self-end',
                         autoAddDisabled
                             ? 'text-muted-foreground/50 cursor-not-allowed'
                             : 'hover:bg-muted text-muted-foreground hover:text-foreground'
@@ -160,7 +160,7 @@ function ModelPickerSection({
                                                     type="button"
                                                     onClick={() => !isSelected && onAdd(m)}
                                                     disabled={isSelected}
-                                                    className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'w-full flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background px-2.5 py-2 text-left transition-colors',
+                                                    className={cn("action-row focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'w-full flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background px-2.5 py-2 text-left',
                                                         isSelected ? 'opacity-60 cursor-not-allowed' : 'hover:bg-muted'
                                                     )}
                                                 >
@@ -228,7 +228,7 @@ function SortSection({
                         <button
                             type="button"
                             disabled={members.length === 0}
-                            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-colors motion-reduce:transition-none',
+                            className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium',
                                 members.length === 0
                                     ? 'text-muted-foreground/50 cursor-not-allowed'
                                     : 'hover:bg-muted text-muted-foreground hover:text-foreground'
@@ -440,7 +440,7 @@ export function GroupEditor({
                             <button
                                 type="button"
                                 aria-label={t('form.firstTokenTimeOutHint')}
-                                className="inline-flex rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                className="pressable inline-flex rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                             >
                                 <HelpCircle className="size-4" />
                             </button>
@@ -482,7 +482,7 @@ export function GroupEditor({
                             <button
                                 type="button"
                                 aria-label={t('form.sessionKeepTimeHint')}
-                                className="inline-flex rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                className="pressable inline-flex rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                             >
                                 <HelpCircle className="size-4" />
                             </button>
@@ -552,7 +552,7 @@ export function GroupEditor({
                                     type="button"
                                     aria-expanded={showMobileAdvanced}
                                     onClick={() => setMobileAdvancedOpen((prev) => !prev)}
-                                    className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
+                                    className="pressable inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
                                 >
                                     <span>{t('form.advanced')}</span>
                                     {mobileAdvancedBadgeCount > 0 && !showMobileAdvanced && (
@@ -622,7 +622,7 @@ export function GroupEditor({
                                 aria-pressed={mode === m}
                                 onClick={() => setMode(m)}
                                 className={cn(
-                                    'relative flex-auto min-w-0 rounded-lg bg-muted px-1.5 py-1.5 text-center text-[11px] whitespace-nowrap transition-colors motion-reduce:transition-none hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs md:py-1',
+                                    'pressable relative flex-auto min-w-0 rounded-lg bg-muted px-1.5 py-1.5 text-center text-[11px] whitespace-nowrap hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs md:py-1',
                                     mode === m && 'text-primary-foreground'
                                 )}
                             >

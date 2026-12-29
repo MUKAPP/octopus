@@ -151,7 +151,7 @@ export function SettingInfo() {
                                 </code>
                                 <CopyIconButton
                                     text={t('info.dockerPullCommand')}
-                                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-background/60 hover:text-foreground"
+                                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-background/60 hover:text-foreground"
                                     copyIconClassName="size-3.5"
                                     checkIconClassName="size-3.5 text-primary"
                                 />

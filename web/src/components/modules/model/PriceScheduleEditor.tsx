@@ -140,7 +140,7 @@ export function ScheduleTimeField({
                         <button
                             type="button"
                             aria-label={t('pickTime', { label })}
-                            className="focus-visible:outline-2 focus-visible:outline-ring absolute right-1 inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                            className="pressable focus-visible:outline-2 focus-visible:outline-ring absolute right-1 inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
                         >
                             <Clock className="size-4" aria-hidden="true" />
                         </button>
@@ -182,7 +182,7 @@ export function ScheduleTimeField({
                                             setOpen(false);
                                         }}
                                         className={cn(
-                                            'rounded-lg border px-2 py-1 text-xs tabular-nums transition-[color,background-color,transform] motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-ring',
+                                            'pressable rounded-lg border px-2 py-1 text-xs tabular-nums focus-visible:outline-2 focus-visible:outline-ring',
                                             isActive
                                                 ? 'border-primary/30 bg-primary/10 font-medium text-primary'
                                                 : 'border-border/70 bg-muted/30 text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -207,7 +207,7 @@ export function ScheduleTimeField({
                                                 type="button"
                                                 onClick={() => handleSelectHour(hour)}
                                                 className={cn(
-                                                    'flex h-7 w-full items-center justify-center rounded-lg text-xs tabular-nums transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-ring',
+                                                    'pressable flex h-7 w-full items-center justify-center rounded-lg text-xs tabular-nums focus-visible:outline-2 focus-visible:outline-ring',
                                                     selected
                                                         ? 'bg-primary text-primary-foreground font-medium'
                                                         : 'text-foreground hover:bg-muted'
@@ -233,7 +233,7 @@ export function ScheduleTimeField({
                                                 disabled={disabled}
                                                 onClick={() => handleSelectMinute(minute)}
                                                 className={cn(
-                                                    'flex h-7 w-full items-center justify-center rounded-lg text-xs tabular-nums transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-ring',
+                                                    'pressable flex h-7 w-full items-center justify-center rounded-lg text-xs tabular-nums focus-visible:outline-2 focus-visible:outline-ring',
                                                     selected
                                                         ? 'bg-primary text-primary-foreground font-medium'
                                                         : 'text-foreground hover:bg-muted',
@@ -332,7 +332,7 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                                 onCloseAutoFocus={event => { if (document.activeElement === timezoneInput.current) event.preventDefault(); }}
                                 onInteractOutside={event => { if (event.target === timezoneInput.current) event.preventDefault(); }}>
                                 {matchingZones.map(zone => (
-                                    <button key={zone} type="button" className="block w-full rounded-lg px-2 py-2 text-left text-sm break-all transition-colors motion-reduce:transition-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground aria-pressed:bg-muted"
+                                    <button key={zone} type="button" className="action-row block w-full rounded-lg px-2 py-2 text-left text-sm break-all hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground aria-pressed:bg-muted"
                                         aria-pressed={zone === value.timezone} onClick={() => { onChange({ ...value, timezone: zone }); setZonesOpen(false); }}>
                                         {zone}
                                     </button>
@@ -354,7 +354,7 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                     </div>
                     <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
                         <ExcludedDatePicker add={addDates} />
-                        {dates.map(date => <button key={date} type="button" className="rounded-full bg-muted px-2 py-1 text-xs transition-colors motion-reduce:transition-none hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" onClick={() => onChange({ ...value, excludedDates: dates.filter(d => d !== date).join(', ') })}>{date} ×</button>)}
+                        {dates.map(date => <button key={date} type="button" className="pressable rounded-full bg-muted px-2 py-1 text-xs hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" onClick={() => onChange({ ...value, excludedDates: dates.filter(d => d !== date).join(',') })}>{date} ×</button>)}
                     </div>
                     <p className="sm:col-span-2 text-xs leading-relaxed text-muted-foreground">{t('datesHint')}</p>
                 </div>
@@ -406,7 +406,7 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                             {week.map(day => {
                                 const selected = !rule.weekdays?.length || rule.weekdays.includes(day);
                                 return <button key={day} type="button" aria-pressed={selected}
-                                    className={'rounded-lg border px-2.5 py-1.5 text-xs transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-ring ' + (selected ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15' : 'border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground')}
+                                    className={'pressable rounded-lg border px-2.5 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-ring ' + (selected ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15' : 'border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground')}
                                     onClick={() => {
                                         const days = rule.weekdays?.length ? rule.weekdays : [0, 1, 2, 3, 4, 5, 6];
                                         if (selected && days.length === 1) return;
@@ -421,7 +421,7 @@ export function PriceScheduleEditor({ value, basePrice, onChange }: Props) {
                             onChange={mode => updateRule(index, { multiplier: mode === 'fixed' ? undefined : 1 })} />
                         {rule.multiplier !== undefined && <>
                             <Input type="number" className="w-24 rounded-xl" aria-label={t('ratio')} required min="0" step="any" value={rule.multiplier} onChange={e => updateRule(index, { multiplier: e.target.value === '' ? '' : Number(e.target.value) })} />
-                            {[0.5, 0.7, 0.8, 0.9, 2].map(m => <button type="button" className="rounded-lg border border-border px-2 py-1 text-xs transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" key={m} onClick={() => updateRule(index, { multiplier: m })}>{m}×</button>)}
+                            {[0.5, 0.7, 0.8, 0.9, 2].map(m => <button type="button" className="pressable rounded-lg border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" key={m} onClick={() => updateRule(index, { multiplier: m })}>{m}×</button>)}
                         </>}
                     </div>
                     <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-4">

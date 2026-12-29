@@ -73,7 +73,7 @@ function LogLossNotice({ preview, truncated }: { preview?: LogContentPreview; tr
             </div>
             <p className="min-w-0 break-words text-muted-foreground">{t('partialContentHint')}</p>
             <details className="min-w-0 text-muted-foreground">
-                <summary className="cursor-pointer rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{t('previewDetails')}</summary>
+                <summary className="action-row cursor-pointer rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{t('previewDetails')}</summary>
                 <p className="mt-1.5 min-w-0 break-words tabular-nums text-muted-foreground">
                     {t('originalSize')} {formatBytes(preview.original_bytes, locale)}
                     {' · '}
@@ -183,7 +183,7 @@ function GeneratedImage({ src, number }: { src: string; number: number }) {
                 target="_blank"
                 rel="noopener noreferrer"
                 referrerPolicy="no-referrer"
-                className="flex min-h-11 touch-manipulation select-none items-center justify-center gap-1.5 rounded-xl bg-muted px-4 text-sm font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.98] motion-reduce:transform-none"
+                className="pressable flex min-h-11 touch-manipulation select-none items-center justify-center gap-1.5 rounded-xl bg-muted px-4 text-sm font-medium text-muted-foreground hover:bg-muted/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
                 <ExternalLink className="size-4" aria-hidden="true" />
                 {t('openOriginalImage')}
@@ -193,7 +193,7 @@ function GeneratedImage({ src, number }: { src: string; number: number }) {
                 onClick={() => void handleSave()}
                 disabled={saving || failed}
                 aria-busy={saving}
-                className="flex min-h-11 touch-manipulation select-none items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-[background-color,transform] duration-150 hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.98] motion-reduce:transform-none disabled:pointer-events-none disabled:opacity-50"
+                className="pressable flex min-h-11 touch-manipulation select-none items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
             >
                 {saving ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
                 {t('saveImage')}
@@ -220,7 +220,7 @@ function GeneratedImage({ src, number }: { src: string; number: number }) {
                         setViewerOpen(true);
                     }}
                     style={{ visibility: viewerOpen ? 'hidden' : 'visible', pointerEvents: viewerOpen ? 'none' : undefined }}
-                    className="block w-full cursor-zoom-in touch-manipulation overflow-hidden rounded-2xl border border-border/70 bg-muted/20 focus-visible:outline-2 focus-visible:outline-ring"
+                    className="block w-full cursor-zoom-in transition-[border-color,opacity] motion-reduce:transition-none hover:border-primary/60 active:opacity-80 touch-manipulation overflow-hidden rounded-2xl border border-border/70 bg-muted/20 focus-visible:outline-2 focus-visible:outline-ring"
                 >
                     <motion.img
                         layoutId={`${viewerId}-image`}
@@ -269,7 +269,7 @@ function GeneratedImage({ src, number }: { src: string; number: number }) {
                                         type="button"
                                         onClick={(event) => closeViewer(event.detail === 0)}
                                         aria-label={t('closeImage')}
-                                        className="flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-[background-color,color,transform] duration-150 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:scale-95 motion-reduce:transition-none motion-reduce:transform-none"
+                                        className="pressable flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                                     >
                                         <X className="size-4" aria-hidden="true" />
                                     </button>
@@ -323,7 +323,7 @@ function LogImagePreview({ images }: { images: readonly LogResponseImage[] }) {
                 aria-controls={panelId}
                 aria-label={expanded ? t('collapseImages') : t('expandImages')}
                 onClick={() => setExpanded((value) => !value)}
-                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex w-full min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-left transition-colors motion-reduce:transition-none hover:bg-muted md:px-4"
+                className="action-row focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex w-full min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-muted md:px-4"
             >
                 <span className="min-w-0 text-xs font-medium text-foreground">
                     {t('generatedImages', { count: images.length })}
@@ -490,7 +490,7 @@ export function LogBodyContent({
                                 aria-pressed={activeView === 'tree'}
                                 aria-label={t('viewTree')}
                                 onClick={() => setView('tree')}
-                                className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors motion-reduce:transition-none',
+                                className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px]',
                                     activeView === 'tree'
                                         ? 'bg-primary/10 text-foreground'
                                         : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -504,7 +504,7 @@ export function LogBodyContent({
                                 aria-pressed={activeView === 'text'}
                                 aria-label={t('viewText')}
                                 onClick={() => setView('text')}
-                                className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors motion-reduce:transition-none',
+                                className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px]',
                                     activeView === 'text'
                                         ? 'bg-primary/10 text-foreground'
                                         : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -523,7 +523,7 @@ export function LogBodyContent({
                                 onClick={() => void handleCopy()}
                                 aria-label={t('copyContent')}
                                 title={t('copyContent')}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
                             >
                                 <AnimatePresence mode="wait" initial={false}>
                                     {copied ? (
@@ -543,7 +543,7 @@ export function LogBodyContent({
                                 onClick={handleDownload}
                                 aria-label={t('downloadContent')}
                                 title={t('downloadContent')}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
                             >
                                 <Download className="size-3.5 shrink-0" aria-hidden="true" />
                                 {t('downloadContent')}

@@ -160,7 +160,7 @@ export function Toolbar() {
                             type="button"
                             aria-label={t('search')}
                             onClick={() => setExpandedPage(toolbarItem)}
-                            className={buttonVariants({ variant: "ghost", size: "icon", className: "absolute inset-0 rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground" })}
+                            className={buttonVariants({ variant: "ghost", size: "icon", className: "absolute inset-0 rounded-xl hover:bg-primary/10 text-muted-foreground hover:text-foreground" })}
                         >
                             <motion.span layout={shouldReduceMotion ? false : "position"} layoutDependency={false}><Search className="size-4 transition-colors duration-300 motion-reduce:transition-none" aria-hidden="true" /></motion.span>
                         </motion.button>
@@ -195,7 +195,7 @@ export function Toolbar() {
                                     setSearchTerm(toolbarItem, '');
                                     setExpandedPage(null);
                                 }}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring -mr-1 inline-flex size-7 items-center justify-center rounded-lg shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors motion-reduce:transition-none"
+                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring -mr-1 inline-flex size-7 items-center justify-center rounded-lg shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
                             >
                                 <X className="size-3.5" aria-hidden="true" />
                             </motion.button>
@@ -211,7 +211,7 @@ export function Toolbar() {
                             className={buttonVariants({
                                 variant: 'ghost',
                                 size: 'icon',
-                                className: 'rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground',
+                                className: 'rounded-xl hover:bg-primary/10 text-muted-foreground hover:text-foreground',
                             })}
                         >
                             <SlidersHorizontal className="size-4 transition-colors duration-300 motion-reduce:transition-none" aria-hidden="true" />
@@ -232,7 +232,7 @@ export function Toolbar() {
                                             type="button"
                                             aria-pressed={layout === 'grid'}
                                             onClick={() => setLayout(toolbarItem, 'grid')}
-                                            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
+                                            className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5',
                                                 layout === 'grid'
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
                                                     : 'border-border bg-muted/50 text-foreground hover:bg-muted'
@@ -245,7 +245,7 @@ export function Toolbar() {
                                             type="button"
                                             aria-pressed={layout === 'list'}
                                             onClick={() => setLayout(toolbarItem, 'list')}
-                                            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
+                                            className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5',
                                                 layout === 'list'
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
                                                     : 'border-border bg-muted/50 text-foreground hover:bg-muted'
@@ -272,7 +272,7 @@ export function Toolbar() {
                                                         setSortConfig(toolbarItem, option.field, option.order);
                                                     }
                                                 }}
-                                                className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
+                                                className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5',
                                                     sortField === option.field && sortOrder === option.order
                                                         ? 'border-primary/30 bg-primary text-primary-foreground'
                                                         : 'border-border bg-muted/50 text-foreground hover:bg-muted'
@@ -293,7 +293,7 @@ export function Toolbar() {
                                             type="button"
                                             aria-pressed={sortOrder === 'asc'}
                                             onClick={() => setSortOrder(toolbarItem, 'asc')}
-                                            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
+                                            className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5',
                                                 sortOrder === 'asc'
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
                                                     : 'border-border bg-muted/50 text-foreground hover:bg-muted'
@@ -306,7 +306,7 @@ export function Toolbar() {
                                             type="button"
                                             aria-pressed={sortOrder === 'desc'}
                                             onClick={() => setSortOrder(toolbarItem, 'desc')}
-                                            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors motion-reduce:transition-none',
+                                            className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5',
                                                 sortOrder === 'desc'
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
                                                     : 'border-border bg-muted/50 text-foreground hover:bg-muted'
@@ -328,7 +328,7 @@ export function Toolbar() {
                                             type="button"
                                             aria-pressed={activeFilter === option.value}
                                             onClick={() => handleFilterChange(option.value)}
-                                            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border px-2 text-xs font-medium text-left transition-colors motion-reduce:transition-none',
+                                            className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 sm:h-8 rounded-lg border px-2 text-xs font-medium text-left',
                                                 activeFilter === option.value
                                                     ? 'border-primary/30 bg-primary text-primary-foreground'
                                                     : 'border-border bg-muted/50 text-foreground hover:bg-muted'
@@ -345,7 +345,7 @@ export function Toolbar() {
 
                 {/* 创建按钮 */}
                 <MorphingDialog>
-                    <MorphingDialogTrigger className={buttonVariants({ variant: "ghost", size: "icon", className: "rounded-xl transition-none hover:bg-transparent text-muted-foreground hover:text-foreground" })}>
+                    <MorphingDialogTrigger className={buttonVariants({ variant: "ghost", size: "icon", className: "rounded-xl hover:bg-primary/10 text-muted-foreground hover:text-foreground" })}>
                         <Plus className="size-4 transition-colors duration-300 motion-reduce:transition-none" aria-hidden="true" />
                         <span className="sr-only">{t('create')}</span>
                     </MorphingDialogTrigger>

@@ -415,7 +415,7 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
                 type="button"
                 aria-expanded={mobileExpanded}
                 onClick={() => setMobileExpanded((expanded) => !expanded)}
-                className="flex w-full items-center justify-between gap-2 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
+                className="action-row flex w-full items-center justify-between gap-2 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
             >
                 <span className="flex min-w-0 items-center gap-2.5 truncate tabular-nums">
                     <span className="inline-flex shrink-0 items-center gap-1">
@@ -560,7 +560,7 @@ function AttemptPillStrip({ attempts, selectedAttempt, onSelect, debugOnly = fal
                         aria-pressed={selected}
                         onClick={() => onSelect(attemptIndex)}
                         className={cn(
-                            'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            'pressable inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                             selected
                                 ? 'border-primary/40 bg-primary/10 font-medium text-foreground ring-1 ring-primary/20'
                                 : 'border-border bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -745,7 +745,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                     <div className="min-h-0 flex-1">
                         {selectedError && (
                             <div className="relative border-b border-destructive/20 bg-destructive/5 p-3">
-                                <CopyIconButton text={selectedError} className="absolute right-2 top-2 rounded-md p-1 text-destructive/60 transition-colors hover:bg-destructive/10 hover:text-destructive" copyIconClassName="size-4" checkIconClassName="size-4" />
+                                <CopyIconButton text={selectedError} className="absolute right-2 top-2 rounded-md p-1 text-destructive/60 hover:bg-destructive/10 hover:text-destructive" copyIconClassName="size-4" checkIconClassName="size-4" />
                                 <p className="whitespace-pre-wrap wrap-break-word pr-8 text-sm leading-relaxed text-destructive">{selectedError}</p>
                             </div>
                         )}
@@ -775,7 +775,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                 <div className="min-h-0 flex-1">
                     {log.error && (
                         <div className="relative border-b border-destructive/20 bg-destructive/5 p-3">
-                            <CopyIconButton text={log.error} className="absolute right-2 top-2 rounded-md p-1 text-destructive/60 transition-colors hover:bg-destructive/10 hover:text-destructive" copyIconClassName="size-4" checkIconClassName="size-4" />
+                            <CopyIconButton text={log.error} className="absolute right-2 top-2 rounded-md p-1 text-destructive/60 hover:bg-destructive/10 hover:text-destructive" copyIconClassName="size-4" checkIconClassName="size-4" />
                             <p className="whitespace-pre-wrap wrap-break-word pr-8 text-sm leading-relaxed text-destructive">{log.error}</p>
                         </div>
                     )}
@@ -809,7 +809,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                                 if (switchToResponseOnSelect) setMobileNormalTab('response');
                             }}
                             className={cn(
-                                'flex w-full min-w-0 flex-col gap-1.5 rounded-xl border p-2.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                'action-row flex w-full min-w-0 flex-col gap-1.5 rounded-xl border p-2.5 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                 selected
                                     ? 'border-primary/40 bg-primary/10 ring-1 ring-primary/20'
                                     : attempt.status === 'success'
@@ -877,7 +877,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                             type="button"
                             onClick={() => void handleStop()}
                             disabled={stopAttempt.isPending}
-                            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-destructive transition-colors motion-reduce:transition-none hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                            className="pressable ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-destructive enabled:hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                         >
                             {stopAttempt.isPending ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Square className="size-3.5" />}
                             {t('stopAttempt')}
@@ -1076,7 +1076,7 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                                     aria-expanded={requestExpanded}
                                     aria-label={t('requestContent')}
                                     onClick={handleRequestToggle}
-                                    className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-border bg-muted/50 px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    className="action-row flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-border bg-muted/50 px-4 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                 >
                                     <Send className="size-4 shrink-0 text-green-500" />
                                     <span className="min-w-0 text-sm font-medium text-card-foreground">{t('requestContent')}</span>
@@ -1201,8 +1201,8 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
         <MorphingDialog>
                 <MorphingDialogTrigger
                     className={cn(
-                        "rounded-3xl border bg-card w-full text-left",
-                        hasError ? "border-destructive/40" : "border-border",
+                        "rounded-3xl border bg-card transition-colors motion-reduce:transition-none active:bg-primary/10 w-full text-left",
+                        hasError ? "border-destructive/40 hover:border-destructive/65" : "border-border hover:border-primary/50",
                     )}
                 >
                     <div data-octopus-id="core.log.item" data-octopus-instance={String(log.id)} className={cn("p-4 grid grid-cols-[auto_1fr] gap-4", hasError ? "items-start" : "items-center")}>
@@ -1302,7 +1302,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                 </MorphingDialogTrigger>
                 <MorphingDialogContainer>
                     <MorphingDialogContent className="relative flex h-full max-h-full w-full max-w-full flex-col overflow-hidden rounded-3xl bg-card px-4 py-5 text-card-foreground sm:px-6 md:w-[80vw]">
-                        <MorphingDialogClose className="top-4 right-5 text-muted-foreground hover:text-foreground transition-colors motion-reduce:transition-none" />
+                        <MorphingDialogClose className="top-4 right-5 text-muted-foreground hover:text-foreground " />
                         <MorphingDialogTitle className="scrollbar mb-3 flex max-h-[40%] min-w-0 shrink-0 flex-wrap items-center gap-2 overflow-y-auto pl-2 pr-12 text-sm md:mb-4">
                             <ModelIcon aria-hidden="true" className={cn(iconClassName, "shrink-0")} width={28} height={28} />
                             <span className="min-w-0 max-w-full break-words font-semibold text-card-foreground">{log.request_model_name}</span>
@@ -1451,7 +1451,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                                     <div className="relative border-b border-destructive/20 bg-destructive/5 p-3">
                                                         <CopyIconButton
                                                             text={log.error}
-                                                            className="absolute right-2 top-2 rounded-md p-1 text-destructive/60 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                                            className="absolute right-2 top-2 rounded-md p-1 text-destructive/60 hover:bg-destructive/10 hover:text-destructive"
                                                             copyIconClassName="size-4"
                                                             checkIconClassName="size-4"
                                                         />

@@ -65,7 +65,7 @@ export function CopyIconButton({
             type="button"
             onClick={handleClick}
             aria-label={t('copy')}
-            className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring transition-[color,background-color,transform] motion-safe:active:scale-[0.95] motion-reduce:transition-none", className)}
+            className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", className)}
         >
             <AnimatePresence mode="wait" initial={false}>
                 {copied ? (
@@ -93,4 +93,3 @@ export function CopyIconButton({
         </button>
     );
 }
-

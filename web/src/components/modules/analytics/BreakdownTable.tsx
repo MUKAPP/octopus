@@ -135,7 +135,7 @@ export function BreakdownTable({ query }: BreakdownTableProps) {
                     type="button"
                     onClick={() => setSortMetric(column)}
                     className={cn(
-                        'inline-flex items-center justify-end gap-1 font-medium transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                        'pressable inline-flex items-center justify-end gap-1 font-medium hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                         isActive ? 'text-foreground' : 'text-muted-foreground',
                     )}
                 >
@@ -238,7 +238,7 @@ export function BreakdownTable({ query }: BreakdownTableProps) {
                                                         aria-expanded={isExpanded}
                                                         onClick={() => toggleRow(row.key)}
                                                         className={cn(
-                                                            '-ml-1.5 inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-normal transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                                            'pressable -ml-1.5 inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                                             isExpanded
                                                                 ? 'bg-background/80 text-foreground'
                                                                 : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
@@ -336,7 +336,7 @@ export function BreakdownTable({ query }: BreakdownTableProps) {
                                                 type="button"
                                                 aria-expanded={isExpanded}
                                                 onClick={() => toggleRow(row.key)}
-                                                className="inline-flex items-center gap-0.5 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                                className="pressable inline-flex items-center gap-0.5 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                             >
                                                 <ChevronRight
                                                     className={cn(

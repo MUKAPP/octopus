@@ -112,7 +112,7 @@ export function APIKeyDashboard() {
             key={model}
             variant="secondary"
             size="sm"
-            className="h-8 rounded-lg px-3 text-sm transition-colors hover:bg-primary hover:text-primary-foreground"
+            className="h-8 rounded-lg px-3 text-sm hover:bg-primary hover:text-primary-foreground"
             onClick={() => void copyWithToast(model, model)}
         >
             {model}
@@ -184,7 +184,7 @@ export function APIKeyDashboard() {
                                     </code>
                                     <CopyIconButton
                                         text={info.api_key}
-                                        className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-primary hover:text-primary-foreground active:scale-95 motion-reduce:active:scale-100"
+                                        className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground"
                                         copyIconClassName="size-4"
                                         checkIconClassName="size-4"
                                     />

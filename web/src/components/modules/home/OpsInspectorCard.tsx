@@ -142,7 +142,7 @@ export function OpsInspectorCard() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveItem('channel')}
-                    className="group flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left transition-colors motion-reduce:transition-none hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="action-row group flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <span className={cn('size-2 rounded-full shrink-0', dotClass)} aria-hidden="true" />
@@ -186,7 +186,7 @@ export function OpsInspectorCard() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveItem('setting')}
-                    className="group flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left transition-colors motion-reduce:transition-none hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="action-row group flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <span className={cn('size-2 rounded-full shrink-0', dotClass)} aria-hidden="true" />
@@ -254,7 +254,7 @@ export function OpsInspectorCard() {
                         <button
                             type="button"
                             onClick={() => setActiveItem('channel')}
-                            className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            className="action-row flex min-w-0 flex-1 items-start gap-2.5 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         >
                             <span className={cn('size-2 rounded-full shrink-0 mt-1.5', dotClass)} aria-hidden="true" />
                             <span className="min-w-0 flex-1">
@@ -423,7 +423,7 @@ export function OpsInspectorCard() {
                     onClick={() => handleOpenAnalyticsForChannel(item.channel.id, item.channel.name)}
                     aria-label={t('viewChannelAnalytics', { name: item.channel.name })}
                     title={t('viewChannelAnalytics', { name: item.channel.name })}
-                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="pressable inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                     <BarChart3 className="size-3.5" aria-hidden="true" />
                 </button>
@@ -440,7 +440,7 @@ export function OpsInspectorCard() {
                 <button
                     type="button"
                     onClick={() => setActiveItem('channel')}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="pressable inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                     <span>{t('manage')}</span>
                     <ArrowRight className="size-3.5" aria-hidden="true" />

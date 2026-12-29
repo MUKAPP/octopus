@@ -175,7 +175,7 @@ export function SettingSystem() {
                             <button
                                 type="button"
                                 aria-label={t('statsSaveInterval.hint')}
-                                className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                className="pressable -m-1 rounded-md p-1 text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                             >
                                 <HelpCircle className="size-4 cursor-help" />
                             </button>
@@ -209,7 +209,7 @@ export function SettingSystem() {
                             <button
                                 type="button"
                                 aria-label={t('modelFilter.hint')}
-                                className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                className="pressable -m-1 rounded-md p-1 text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                             >
                                 <HelpCircle className="size-4 cursor-help" />
                             </button>
@@ -240,7 +240,7 @@ export function SettingSystem() {
                             <button
                                 type="button"
                                 aria-label={`${t('corsAllowOrigins.hint')} ${t('corsAllowOrigins.example')}`}
-                                className="-m-1 rounded-md p-1 text-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                className="pressable -m-1 rounded-md p-1 text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                             >
                                 <HelpCircle className="size-4 cursor-help" />
                             </button>
@@ -258,7 +258,7 @@ export function SettingSystem() {
                             type="button"
                             disabled={controlsDisabled}
                             aria-label={t('corsAllowOrigins.label')}
-                            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full sm:w-48 h-9 rounded-xl border bg-transparent dark:bg-background/50 px-3 py-1 text-left text-sm shadow-xs transition-[color,box-shadow] motion-reduce:transition-none outline-hidden focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
+                            className="action-row border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full sm:w-48 h-9 rounded-xl border bg-transparent dark:bg-background/50 px-3 py-1 text-left text-sm shadow-xs enabled:hover:border-primary/55 enabled:hover:bg-primary/5 outline-hidden focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
                             title={corsAllowOriginsDisplay}
                         >
                             <span className={`block overflow-hidden text-ellipsis whitespace-nowrap ${corsAllowOriginsList.length === 0 ? 'text-muted-foreground' : ''}`}>
@@ -300,7 +300,7 @@ export function SettingSystem() {
                                         <button
                                             type="button"
                                             onClick={() => handleRemoveCorsOrigin(origin)}
-                                            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring size-7 flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors motion-reduce:transition-none hover:text-destructive"
+                                            className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring size-7 flex shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-destructive"
                                             aria-label={t('corsAllowOrigins.removeOrigin', { origin })}
                                         >
                                             <X className="size-4" />

@@ -88,7 +88,7 @@ function ContextMenuPortal() {
                     key={action.id}
                     type="button"
                     role="menuitem"
-                    className="flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground"
+                    className="action-row flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground"
                     onClick={() => {
                         extensionRegistry.closeMenu();
                         void action.run(menu.context);

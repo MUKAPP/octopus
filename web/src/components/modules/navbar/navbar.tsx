@@ -112,7 +112,7 @@ export function NavBar() {
                                     onFocus={() => { if (!isMore) preload(route.id); }}
                                     onTouchStart={() => { if (!isMore) preload(route.id); }}
                                     className={cn(
-                                        "relative z-20 flex size-10 items-center justify-center rounded-[11px] p-2 transition-[color,scale] duration-150 ease-emphasized motion-reduce:transition-none hover:z-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 md:size-12 md:p-3",
+                                        "relative z-20 flex size-10 items-center justify-center rounded-[11px] p-2 transition-[color,scale] duration-150 ease-emphasized motion-reduce:transition-none hover:z-30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:[@media(hover:hover)_and_(pointer:fine)]:hover:scale-110 md:size-12 md:p-3",
                                         isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground/75"
                                     )}
                                     initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.8 }}
@@ -140,7 +140,7 @@ export function NavBar() {
                                     {overflowRoutes.map((overflow) => (
                                         <button key={overflow.id} type="button"
                                             aria-current={activeItem === overflow.id ? 'page' : undefined}
-                                            className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring', activeItem === overflow.id ? 'bg-accent text-accent-foreground' : 'hover:bg-accent')}
+                                            className={cn('action-row flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring', activeItem === overflow.id ? 'bg-accent text-accent-foreground' : 'hover:bg-primary/10')}
                                             onClick={() => {
                                                 preload(overflow.id);
                                                 setActiveItem(overflow.id);

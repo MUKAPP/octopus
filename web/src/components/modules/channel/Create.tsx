@@ -154,7 +154,7 @@ export function CreateDialogContent() {
                                             disabled={createChannel.isPending}
                                             onClick={() => applyPreset(preset)}
                                             className={cn(
-                                                'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
+                                                'action-row flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
                                                 selected
                                                     ? 'border-primary bg-primary/10 ring-1 ring-primary/20'
                                                     : 'border-border/80 bg-muted/30 hover:border-primary/40 hover:bg-muted/65',

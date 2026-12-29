@@ -384,7 +384,7 @@ function MemberItem({
                         type="button"
                         aria-label={t('detail.actions.delete')}
                         onClick={() => showConfirmDelete ? setConfirmDelete(true) : onRemove(member.id)}
-                        className="inline-flex size-7 sm:size-6 shrink-0 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="pressable inline-flex size-7 sm:size-6 shrink-0 items-center justify-center rounded hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         style={{ pointerEvents: 'auto' }}
                     >
                         <X className="size-3" />
@@ -401,7 +401,7 @@ function MemberItem({
                                 type="button"
                                 aria-label={t('detail.actions.cancel')}
                                 onClick={() => setConfirmDelete(false)}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-6 w-6 items-center justify-center rounded-md bg-destructive-foreground/20 text-destructive-foreground transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-95 motion-reduce:transform-none"
+                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex h-6 w-6 items-center justify-center rounded-md bg-destructive-foreground/20 text-destructive-foreground hover:bg-destructive-foreground/30"
                             >
                                 <X className="h-3 w-3" />
                             </button>
@@ -409,7 +409,7 @@ function MemberItem({
                                 type="button"
                                 aria-label={t('detail.actions.confirmDelete')}
                                 onClick={() => onRemove(member.id)}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-6 flex items-center justify-center gap-1.5 rounded-md bg-destructive-foreground text-destructive text-xs font-semibold transition-[background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/90 active:scale-[0.98] motion-reduce:transform-none"
+                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-6 flex items-center justify-center gap-1.5 rounded-md bg-destructive-foreground text-destructive text-xs font-semibold hover:bg-destructive-foreground/90"
                             >
                                 <Trash2 className="h-3 w-3" />
                             </button>

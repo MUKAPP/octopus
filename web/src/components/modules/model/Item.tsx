@@ -87,7 +87,7 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
                     confirmDelete && 'z-50'
                 )}
             >
-                {toggle && <label className="flex cursor-pointer items-center after:absolute after:inset-0 after:z-10 after:rounded-3xl">
+                {toggle && <label className="flex cursor-pointer items-center after:absolute after:inset-0 after:z-10 after:rounded-3xl after:transition-colors motion-reduce:after:transition-none hover:after:bg-primary/5 active:after:bg-primary/10">
                     <input type="checkbox" className="size-4 accent-primary" aria-label={model.name} checked={selected} onChange={toggle} />
                 </label>}
                 <ModelIcon aria-hidden="true" className={cn('shrink-0', iconClassName)} width={40} height={40} />
@@ -126,7 +126,7 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
                         <TooltipTrigger>
                             <MorphingDialogTrigger
                                 ariaLabel={t('card.edit')}
-                                className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                className="pressable h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                             >
                                 <Pencil className="size-4" aria-hidden="true" />
                             </MorphingDialogTrigger>
@@ -141,7 +141,7 @@ export const ModelItem = memo(function ModelItem({ model, models, layout = 'grid
                                     {...deleteMorph}
                                     type="button"
                                     onClick={handleDeleteClick}
-                                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    className="pressable h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                     aria-label={t('card.delete')}
                                 >
                                     <Trash2 className="size-4" aria-hidden="true" />

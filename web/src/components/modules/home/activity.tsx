@@ -229,7 +229,7 @@ export function Activity() {
                                 >
                                     <span
                                         aria-hidden="true"
-                                        className="size-full rounded-sm transition-[transform,background-color] motion-reduce:transition-none motion-safe:[@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-150 motion-safe:group-focus-visible:scale-150"
+                                        className="size-full rounded-sm transition-[scale,background-color] ease-emphasized motion-safe:group-active:scale-95 motion-reduce:transition-none motion-safe:[@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-150 motion-safe:group-focus-visible:scale-150"
                                         style={{ backgroundColor: level === 0 ? 'var(--muted)' : `color-mix(in oklch, var(--primary) ${level * 25}%, var(--muted))` }}
                                     />
                                 </button>

@@ -89,7 +89,7 @@ export function DefaultChannelCardBody({
 	const enabledKeyCount = channel.keys.filter((item) => item.enabled).length;
 
 	return (
-		<article className="flex flex-col gap-4 rounded-3xl border border-border bg-card text-card-foreground p-4">
+		<article className="flex flex-col gap-4 rounded-3xl border border-border bg-card transition-colors motion-reduce:transition-none hover:border-primary/50 active:bg-primary/10 text-card-foreground p-4">
 			<ExtensionBoundary id="core.channel.card.header" instanceId={String(channel.id)} wrapElement wrapperClassName="contents" defaultComponent={DefaultChannelCardHeader} componentProps={{ channel }} />
 
 			{isListLayout ? (

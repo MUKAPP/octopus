@@ -268,7 +268,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                         onClick={handleClearMaxCost}
                         disabled={isPending}
                         aria-pressed={isUnlimitedCost}
-                        className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm transition-colors motion-reduce:transition-none shrink-0',
+                        className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm shrink-0',
                             isUnlimitedCost
                                 ? 'bg-primary text-primary-foreground border-primary/30'
                                 : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
@@ -302,7 +302,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                         onClick={handleClearMaxConcurrency}
                         disabled={isPending}
                         aria-pressed={isUnlimitedConcurrency}
-                        className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm transition-colors motion-reduce:transition-none shrink-0',
+                        className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm shrink-0',
                             isUnlimitedConcurrency
                                 ? 'bg-primary text-primary-foreground border-primary/30'
                                 : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
@@ -332,7 +332,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                                 type="button"
                                 disabled={isPending || neverExpire}
                                 aria-label={t('apiKey.form.expireAt')}
-                                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 min-w-[140px] flex-1 flex items-center justify-between gap-2 rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 text-sm text-foreground transition-colors motion-reduce:transition-none hover:bg-muted/30 disabled:opacity-50"
+                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 min-w-[140px] flex-1 flex items-center justify-between gap-2 rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 text-sm text-foreground enabled:hover:border-primary/55 enabled:hover:bg-primary/5 disabled:opacity-50"
                             >
                                 <span className="truncate">{expireLabel}</span>
                                 <CalendarDays className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
@@ -371,7 +371,7 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                         onClick={handleToggleNeverExpire}
                         disabled={isPending}
                         aria-pressed={neverExpire}
-                        className={cn("focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm transition-colors motion-reduce:transition-none whitespace-nowrap shrink-0',
+                        className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm whitespace-nowrap shrink-0',
                             neverExpire
                                 ? 'bg-primary text-primary-foreground border-primary/30'
                                 : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
@@ -409,11 +409,11 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
                                     disabled={isPending || !groupsReady}
                                     aria-pressed={checked}
                                     onClick={() => updateForm({ supported_models: toggleModel(form.supported_models, name) })}
-                                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-w-full text-left disabled:opacity-50"
+                                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-w-full rounded-full text-left enabled:hover:ring-2 enabled:hover:ring-primary/25 disabled:opacity-50"
                                 >
                                     <Badge
                                         variant={unavailable ? 'outline' : checked ? 'default' : 'outline'}
-                                        className={cn( 'max-w-full whitespace-normal cursor-pointer select-none',
+                                        className={cn( 'max-w-full whitespace-normal select-none',
                                             unavailable
                                                 ? 'border-amber-500/40 text-amber-600 dark:text-amber-400'
                                                 : !checked && 'bg-background/40 hover:bg-background/70',
@@ -515,7 +515,7 @@ function APIKeyFormOverlay({
                     onClick={onClose}
                     disabled={isPending}
                     aria-label={tCommon('close')}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
                 >
                     <X className="size-4" aria-hidden="true" />
                 </button>
@@ -562,7 +562,7 @@ function APIKeyStatsCard({
                     type="button"
                     onClick={onClose}
                     aria-label={tCommon('close')}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                     <X className="size-4" aria-hidden="true" />
                 </button>
@@ -673,7 +673,7 @@ function APIKeyKeyItem({
                         layoutDependency={false}
                         transition={SPRING.morph}
                         onClick={onViewStats}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                        className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
                         aria-label={tCommon('stats')}
                         title={tCommon('stats')}
                     >
@@ -689,7 +689,7 @@ function APIKeyKeyItem({
                         layoutDependency={false}
                         transition={SPRING.morph}
                         onClick={onEdit}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground"
+                        className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
                         aria-label={tCommon('edit')}
                         title={tCommon('edit')}
                     >
@@ -698,7 +698,7 @@ function APIKeyKeyItem({
                 )}
                 <CopyIconButton
                     text={apiKey.api_key}
-                    className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-primary hover:text-primary-foreground active:scale-95 motion-reduce:transform-none"
+                    className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground"
                     copyIconClassName="size-4"
                     checkIconClassName="size-4"
                 />
@@ -709,7 +709,7 @@ function APIKeyKeyItem({
                         layoutId={shouldReduceMotion ? undefined : deleteLayoutId}
                         layoutDependency={false}
                         onClick={() => setConfirmDelete(true)}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-destructive/10 text-destructive transition-colors motion-reduce:transition-none hover:bg-destructive hover:text-destructive-foreground"
+                        className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-destructive/10 text-destructive hover:bg-destructive hover:text-destructive-foreground"
                         aria-label={t('apiKey.form.delete')}
                         title={t('apiKey.form.delete')}
                     >
@@ -730,7 +730,7 @@ function APIKeyKeyItem({
                             type="button"
                             onClick={() => setConfirmDelete(false)}
                             aria-label={t('apiKey.form.cancel')}
-                            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-destructive-foreground/20 text-destructive-foreground transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-95 motion-reduce:transform-none"
+                            className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-destructive-foreground/20 text-destructive-foreground hover:bg-destructive-foreground/30"
                         >
                             <X className="size-4" />
                         </button>
@@ -738,7 +738,7 @@ function APIKeyKeyItem({
                             type="button"
                             onClick={onDelete}
                             disabled={isDeleting}
-                            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-8 flex items-center justify-center gap-1.5 rounded-lg bg-destructive-foreground text-destructive text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/90 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50"
+                            className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex-1 h-8 flex items-center justify-center gap-1.5 rounded-lg bg-destructive-foreground text-destructive text-sm font-medium enabled:hover:bg-destructive-foreground/90 disabled:opacity-50"
                         >
                             <Trash2 className="size-3.5" />
                             {isDeleting ? '...' : t('apiKey.form.confirm')}
@@ -857,7 +857,7 @@ function APIKeyPanelBase({
                             type="button"
                             onClick={() => setIsAdding(true)}
                             disabled={disabledHeaderActions}
-                            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted disabled:opacity-50"
+                            className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground enabled:hover:bg-muted disabled:opacity-50"
                             aria-label={t('apiKey.add')}
                             title={t('apiKey.add')}
                         >
@@ -970,7 +970,7 @@ function APIKeyDialogPanel() {
                 <button
                     type="button"
                     onClick={() => setIsOpen(false)}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted"
+                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-muted"
                     aria-label={tCommon('close')}
                     title={tCommon('close')}
                 >
@@ -992,7 +992,7 @@ export function SettingAPIKey() {
             renderHeaderExtra={() => (
                 <MorphingDialog>
                     <MorphingDialogTrigger
-                        className="h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted"
+                        className="pressable h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground hover:bg-muted"
                         ariaLabel={t('apiKey.expand')}
                     >
                         <Maximize2 className="size-4" />

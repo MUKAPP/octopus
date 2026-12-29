@@ -55,7 +55,7 @@ function TabsTrigger({ className, ...props }: TabsTriggerProps) {
     <TabsHighlightItemPrimitive value={props.value} className="h-full flex-1">
       <TabsTriggerPrimitive
         className={cn(
-          "data-[state=active]:text-foreground dark:data-[state=active]:text-accent-foreground data-[state=active]:font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring text-muted-foreground hover:text-foreground inline-flex h-full flex-1 items-center justify-center gap-1.5 rounded-xl w-full px-2.5 py-1.5 text-sm font-normal whitespace-nowrap transition-colors duration-150 ease-out motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+          "pressable data-[state=active]:text-foreground dark:data-[state=active]:text-accent-foreground data-[state=active]:font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring text-muted-foreground data-[state=inactive]:hover:bg-primary/8 hover:text-foreground inline-flex h-full flex-1 items-center justify-center gap-1.5 rounded-xl w-full px-2.5 py-1.5 text-sm font-normal whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
           className,
         )}
         {...props}

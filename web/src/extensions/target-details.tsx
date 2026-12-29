@@ -166,7 +166,7 @@ export function TargetDetails({ path, index, targets, label, onSelect, onSlot, o
                     <div key={hit.id + i} className="flex min-w-0 items-center gap-1">
                         <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
                         <button type="button" aria-pressed={i === index} title={hit.id} onClick={() => onSelect(i)}
-                            className={cn('rounded-lg px-1.5 py-1.5 text-xs break-all hover:bg-muted', i === index ? 'bg-muted font-medium' : 'text-muted-foreground')}>
+                            className={cn('pressable rounded-lg px-1.5 py-1.5 text-xs break-all hover:bg-muted', i === index ? 'bg-muted font-medium' : 'text-muted-foreground')}>
                             {label(hit.id)}
                         </button>
                     </div>
@@ -193,7 +193,7 @@ export function TargetDetails({ path, index, targets, label, onSelect, onSlot, o
                                 <h4 className="font-medium">{t('relatedSlots')}</h4>
                                 {slots.map(slot => (
                                     <button key={slot} type="button" onClick={() => onSlot(slot)}
-                                        className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/60 px-2.5 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                                        className="action-row flex w-full items-center justify-between gap-2 rounded-lg bg-muted/60 px-2.5 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
                                         <span>{label(slot)} <code className="text-muted-foreground">{slot}</code></span>
                                         <ChevronRight className="size-3.5 shrink-0" />
                                     </button>
@@ -204,7 +204,7 @@ export function TargetDetails({ path, index, targets, label, onSelect, onSlot, o
                         <div className="border-y py-2">
                             {Object.keys(meta.propsSchema).length ? (
                                 <details>
-                                    <summary className="cursor-pointer py-1 font-medium">{t('propsSchema')} ({Object.keys(meta.propsSchema).length})</summary>
+                                    <summary className="action-row cursor-pointer py-1 font-medium">{t('propsSchema')} ({Object.keys(meta.propsSchema).length})</summary>
                                     <dl className="mt-1 space-y-1 font-mono">
                                         {Object.entries(meta.propsSchema).map(([key, type]) => (
                                             <div key={key}><dt>{key}</dt><dd className="pl-3 text-muted-foreground">{type}</dd></div>

@@ -46,7 +46,7 @@ export function ModelDeleteOverlay({
             <button
                 type="button"
                 onClick={onCancel}
-                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 px-4 flex items-center justify-center gap-1.5 rounded-xl bg-destructive-foreground/20 text-destructive-foreground text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/30 active:scale-[0.98] motion-reduce:transform-none"
+                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 px-4 flex items-center justify-center gap-1.5 rounded-xl bg-destructive-foreground/20 text-destructive-foreground text-sm font-medium hover:bg-destructive-foreground/30"
             >
                 <X className="size-4" />
                 {t('cancel')}
@@ -55,7 +55,7 @@ export function ModelDeleteOverlay({
                 type="button"
                 onClick={onConfirm}
                 disabled={isPending}
-                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 px-4 flex items-center justify-center gap-1.5 rounded-xl bg-destructive-foreground text-destructive text-sm font-medium transition-[color,background-color,transform] motion-reduce:transition-none hover:bg-destructive-foreground/90 active:scale-[0.98] motion-reduce:transform-none disabled:opacity-50 disabled:cursor-not-allowed"
+                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 px-4 flex items-center justify-center gap-1.5 rounded-xl bg-destructive-foreground text-destructive text-sm font-medium enabled:hover:bg-destructive-foreground/90 disabled:opacity-50 disabled:cursor-not-allowed"
             >
                 {isPending ? (
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />

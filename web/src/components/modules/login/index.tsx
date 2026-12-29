@@ -136,7 +136,7 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess?: () => void }) {
                       disabled={isPending}
                       aria-label={showPassword ? tCommon('hidePassword') : tCommon('showPassword')}
                       aria-pressed={showPassword}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+                      className="pressable absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground enabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>
@@ -180,7 +180,7 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess?: () => void }) {
                       disabled={isPending}
                       aria-label={showApiKey ? tCommon('hidePassword') : tCommon('showPassword')}
                       aria-pressed={showApiKey}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+                      className="pressable absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground enabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       {showApiKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>

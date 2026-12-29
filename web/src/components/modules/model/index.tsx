@@ -85,7 +85,7 @@ export function Model() {
                     {(['all', 'auto', 'manual', 'free', 'missing', 'scheduled', 'priced'] as const).map(key => (
                         <button key={key} type="button" aria-pressed={filter === key}
                             onClick={() => setFilter(key === filter ? 'all' : key)}
-                            className={cn('inline-flex min-h-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1.5 text-xs sm:px-2 sm:text-sm font-medium transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            className={cn('pressable inline-flex min-h-9 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1.5 text-xs sm:px-2 sm:text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                 filter === key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-muted',
                                 key === 'missing' && groups.missing.length > 0 && filter !== key && 'text-amber-700 dark:text-amber-400')}>
                             {filters(key)}<span className="rounded-md bg-foreground/10 px-1.5 text-xs tabular-nums">{groups[key].length}</span>
@@ -109,10 +109,10 @@ export function Model() {
                 selectAll={() => setSelection(selected.length === visibleModels.length ? [] : visibleModels.map(row => row.name))} />}
             <p className="mb-2 px-1 text-xs text-muted-foreground">{t('create.priceHint')}</p>
             {layout === 'list' && <div className={cn('mb-2 hidden grid-cols-[minmax(0,1fr)_repeat(4,15%)] rounded-xl bg-muted/60 py-1 text-xs text-muted-foreground lg:grid', selection ? 'pl-[97px] pr-[17px]' : 'pl-[69px] pr-[105px]')}>
-                <button type="button" className="text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded-md" onClick={() => setSort(null)}>{t('create.name')}</button>
+                <button type="button" className="pressable text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded-md" onClick={() => setSort(null)}>{t('create.name')}</button>
                 {rateKeys.map((key, i) => {
                     const Icon = sort?.key !== key ? ArrowUpDown : sort.direction === 1 ? ArrowUp : ArrowDown;
-                    return <button key={key} type="button" className={cn('flex min-h-8 items-center justify-end gap-1 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', sort?.key === key && 'font-semibold text-primary')}
+                    return <button key={key} type="button" className={cn('pressable flex min-h-8 items-center justify-end gap-1 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', sort?.key === key && 'font-semibold text-primary')}
                         onClick={() => setSort({ key, direction: sort?.key === key ? -sort.direction : 1 })}>
                         {t('overlay.' + ['input', 'output', 'cacheRead', 'cacheWrite'][i])}<Icon className="size-3" />
                     </button>;

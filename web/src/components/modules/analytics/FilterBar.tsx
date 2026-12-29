@@ -210,7 +210,7 @@ export function FilterBar({ query, dimensionsQuery }: FilterBarProps) {
                                         onClick={() => selectPreset(preset.value)}
                                         aria-pressed={period === preset.value}
                                         className={cn(
-                                            'rounded-xl px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                            'pressable rounded-xl px-2.5 py-1.5 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                             period === preset.value
                                                 ? 'font-medium text-foreground dark:text-accent-foreground'
                                                 : 'text-muted-foreground hover:text-foreground'
@@ -229,7 +229,7 @@ export function FilterBar({ query, dimensionsQuery }: FilterBarProps) {
                                             aria-pressed={period === 'custom'}
                                             aria-label={t('filter.date')}
                                             className={cn(
-                                                'flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors duration-150 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                                                'pressable flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                                 period === 'custom'
                                                     ? 'font-medium text-foreground dark:text-accent-foreground'
                                                     : 'text-muted-foreground hover:text-foreground'
@@ -385,7 +385,7 @@ export function FilterBar({ query, dimensionsQuery }: FilterBarProps) {
                             type="button"
                             onClick={() => setAdvancedOpen((value) => !value)}
                             aria-expanded={advancedOpen}
-                            className={cn( 'flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-sm transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                            className={cn('pressable flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                                 advancedOpen || advancedCount > 0
                                     ? 'border-primary/30 bg-primary/10 text-foreground'
                                     : 'border-input bg-transparent dark:bg-background/50 text-muted-foreground hover:bg-muted/30 hover:text-foreground'
@@ -446,7 +446,7 @@ export function FilterBar({ query, dimensionsQuery }: FilterBarProps) {
                             <button
                                 type="button"
                                 onClick={clearFilters}
-                                className="rounded-full border border-border bg-muted/20 px-2.5 py-1 text-xs text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                className="pressable rounded-full border border-border bg-muted/20 px-2.5 py-1 text-xs text-foreground hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                             >
                                 {t('feedback.clearFilters')}
                             </button>
@@ -468,7 +468,7 @@ export function FilterBar({ query, dimensionsQuery }: FilterBarProps) {
                             type="button"
                             onClick={() => void query.refetch()}
                             aria-label={t('feedback.refresh')}
-                            className="rounded-xl border border-border p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            className="pressable rounded-xl border border-border p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         >
                             <RefreshCw className={cn('size-3.5', query.isFetching && 'animate-spin motion-reduce:animate-none')} />
                         </button>

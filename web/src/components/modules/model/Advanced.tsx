@@ -12,7 +12,7 @@ function RuleSection({ title, icon: Icon, count, children }: {
     title: string; icon: LucideIcon; count: number; children: ReactNode;
 }) {
     return <details className="price-disclosure group/rule min-w-0" onInvalidCapture={event => { event.currentTarget.open = true; }}>
-        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 font-medium hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <summary className="action-row flex min-h-11 cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 font-medium hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             {title}
             {count > 0 && <span className="rounded-full bg-primary/10 px-2 text-xs leading-5 tabular-nums text-primary">{count}</span>}

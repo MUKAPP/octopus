@@ -158,7 +158,7 @@ export function HourlyPulseChart() {
                         <button
                             type="button"
                             onClick={() => setActiveItem('analytics')}
-                            className="inline-flex h-10 items-center gap-1 rounded-2xl border border-border/70 bg-muted/40 px-3.5 text-sm font-medium text-foreground transition-colors motion-reduce:transition-none hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            className="pressable inline-flex h-10 items-center gap-1 rounded-2xl border border-border/70 bg-muted/40 px-3.5 text-sm font-medium text-foreground hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         >
                             <span>{t('deepAnalytics')}</span>
                             <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden="true" />

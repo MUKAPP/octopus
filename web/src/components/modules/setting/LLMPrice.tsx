@@ -123,7 +123,7 @@ export function SettingLLMPrice() {
                 </Button>
             </div>
             {report?.fetched ? <details className="text-xs text-muted-foreground">
-                <summary className="cursor-pointer">models.dev · {price('report', { fetched: report.fetched, changed: report.changes?.length ?? 0, skipped: report.skipped, missing: report.missing })}</summary>
+                <summary className="action-row cursor-pointer">models.dev · {price('report', { fetched: report.fetched, changed: report.changes?.length ?? 0, skipped: report.skipped, missing: report.missing })}</summary>
                 <div className="mt-2 max-h-52 space-y-2 overflow-auto tabular-nums">
                     <p>{price('order')}</p>
                     {report.changes?.map(change => <p key={change.name} className="break-words"><strong>{change.name}</strong><br />

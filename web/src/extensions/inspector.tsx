@@ -119,7 +119,7 @@ function InspectorPanel() {
                         {!results.length && <p className="p-4 text-center text-xs text-muted-foreground">{t('noResults')}</p>}
                         {results.map(meta => (
                             <button key={meta.id} type="button" onClick={() => select([{ id: meta.id }])}
-                                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                                className="action-row flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                                 <span className="min-w-0 flex-1">
                                     <span className="block font-medium">{label(meta.id)}</span>
                                     <code className="mt-0.5 block break-all text-[11px] text-muted-foreground">{meta.id}</code>

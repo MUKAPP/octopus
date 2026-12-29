@@ -172,6 +172,44 @@ html.dark,
   transition-timing-function: var(--ease-out-emphasized);
 }
 
+@custom-variant pressed (&:is(:active, [data-touch-pressed]));
+
+/* 仅标记可点控件，拖拽手柄和独立扩展保留各自的交互。 */
+@layer components {
+  .pressable,
+  .action-row {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-out-emphasized);
+
+    &:not(:disabled, [aria-disabled='true']) {
+      cursor: pointer;
+
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          background-color: color-mix(in oklab, var(--primary) 8%, transparent);
+        }
+      }
+
+      /* 大行和折叠标题只改变明暗，避免整块内容跟着移动。 */
+      @variant pressed {
+        opacity: 0.78;
+
+        @media (prefers-reduced-motion: no-preference) {
+          &.pressable:not(:focus-visible) {
+            opacity: 1;
+            scale: 0.97;
+          }
+        }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+}
+
 /* 原生 viewport 保持原样；共享增强器在父层绘制零占位轨道。 */
 @utility scrollbar {
   --overlay-scrollbar-enabled: 1;

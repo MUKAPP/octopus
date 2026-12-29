@@ -24,10 +24,25 @@ function SelectValue({
   return <SelectPrimitive.Value data-slot="select-value" {...props} />
 }
 
+export const selectTriggerClassName =
+  "select-control border-input enabled:cursor-pointer enabled:hover:*:bg-primary/5 enabled:not-aria-invalid:hover:border-primary/55 data-[placeholder]:text-muted-foreground focus-visible:border-ring focus-visible:*:ring-ring/50 aria-invalid:*:ring-destructive/20 dark:aria-invalid:*:ring-destructive/40 aria-invalid:border-destructive flex w-fit items-center rounded-xl text-sm whitespace-nowrap transition-[color,border-color] duration-150 ease-emphasized motion-reduce:transition-none outline-hidden focus-visible:*:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-9 data-[size=sm]:h-8 motion-safe:enabled:pressed:*:scale-[0.98] motion-reduce:enabled:pressed:*:opacity-75"
+
+// 焦点环与边框都画在缩放的内层，Radix 仍用外层的固定尺寸定位弹层。
+function SelectTriggerContent({ children }: React.PropsWithChildren) {
+  return (
+    <span className="flex size-full min-w-0 items-center justify-between gap-2 rounded-[inherit] border border-inherit bg-transparent px-3 py-2 shadow-xs dark:bg-background/50 motion-safe:transition-[scale,background-color,box-shadow] motion-safe:duration-150 ease-emphasized [&_svg:not([class*='text-'])]:text-muted-foreground *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+      {children}
+      <ChevronDownIcon aria-hidden="true" className="size-4 opacity-50" />
+    </span>
+  )
+}
+
 function SelectTrigger({
   className,
   size = "default",
   children,
+  onPointerDown,
+  onClick,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: "sm" | "default"
@@ -36,16 +51,20 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-size={size}
-      className={cn(
-        "border-input data-[placeholder]:text-muted-foreground [&_svg:not([class*='text-'])]:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-background/50 dark:hover:bg-background/80 flex w-fit items-center justify-between gap-2 rounded-xl border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] motion-reduce:transition-none outline-hidden focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        className
-      )}
+      className={cn(selectTriggerClassName, className)}
+      onPointerDown={(event) => {
+        onPointerDown?.(event)
+        // 跳过 Radix 在鼠标按下时的展开逻辑，和触屏一样由完整的 click 打开。
+        if (event.pointerType === "mouse") event.preventDefault()
+      }}
+      onClick={(event) => {
+        onClick?.(event)
+        // 保留 Ctrl + 单击呼出系统上下文菜单的行为。
+        if (event.ctrlKey) event.preventDefault()
+      }}
       {...props}
     >
-      {children}
-      <SelectPrimitive.Icon asChild>
-        <ChevronDownIcon className="size-4 opacity-50" />
-      </SelectPrimitive.Icon>
+      <SelectTriggerContent>{children}</SelectTriggerContent>
     </SelectPrimitive.Trigger>
   )
 }
@@ -115,7 +134,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "focus:bg-accent focus:text-accent-foreground focus:[&_svg:not([class*='text-'])]:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-default items-center gap-2 rounded-xl py-1.5 pr-8 pl-2 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "focus:bg-accent focus:text-accent-foreground focus:[&_svg:not([class*='text-'])]:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-pointer active:opacity-80 items-center gap-2 rounded-xl py-1.5 pr-8 pl-2 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className
       )}
       {...props}
@@ -189,5 +208,6 @@ export {
   SelectScrollUpButton,
   SelectSeparator,
   SelectTrigger,
+  SelectTriggerContent,
   SelectValue,
 }

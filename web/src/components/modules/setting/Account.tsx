@@ -51,7 +51,7 @@ function PasswordInput({
                 onClick={() => setVisible(!visible)}
                 aria-label={visible ? tCommon('hidePassword') : tCommon('showPassword')}
                 aria-pressed={visible}
-                className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors motion-reduce:transition-none hover:text-foreground"
+                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             >
                 {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
@@ -106,7 +106,7 @@ function UsernameForm({ onClose }: { onClose: () => void }) {
                     onClick={onClose}
                     disabled={changeUsername.isPending}
                     aria-label={tCommon('close')}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
                 >
                     <X className="size-4" aria-hidden="true" />
                 </button>
@@ -208,7 +208,7 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
                     onClick={onClose}
                     disabled={changePassword.isPending}
                     aria-label={tCommon('close')}
-                    className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
                 >
                     <X className="size-4" aria-hidden="true" />
                 </button>
@@ -297,7 +297,7 @@ export function SettingAccount() {
                         onClick={() => setEditing('username')}
                         disabled={editing !== null}
                         aria-label={t('account.username.label')}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                        className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
                     >
                         <Pencil className="size-4" />
                     </motion.button>
@@ -321,7 +321,7 @@ export function SettingAccount() {
                         onClick={() => setEditing('password')}
                         disabled={editing !== null}
                         aria-label={t('account.password.label')}
-                        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground disabled:opacity-50"
+                        className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring flex size-8 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
                     >
                         <Pencil className="size-4" />
                     </motion.button>

@@ -3,11 +3,11 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
+import { cn } from '@/lib/utils';
 import {
     AlertTriangle,
     CheckCircle2,
     ChevronRight,
-    ChevronsUpDown,
     FileJson,
     Gauge,
     Layers,
@@ -111,7 +111,9 @@ import {
     SelectContent,
     SelectItem,
     SelectTrigger,
+    SelectTriggerContent,
     SelectValue,
+    selectTriggerClassName,
 } from '@/components/ui/select';
 import {
     Table,
@@ -465,7 +467,7 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
 
     return (
         <MorphingDialog>
-            <article className="relative flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card p-4 text-card-foreground">
+            <article className="relative flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card transition-colors motion-reduce:transition-none hover:has-[>[role=button]:hover]:border-primary/50 has-[>[role=button]:active]:bg-primary/10 p-4 text-card-foreground">
                 <MorphingDialogTrigger className="group/card flex flex-1 flex-col gap-2 rounded-xl"
                     ariaLabel={`${t('installed.manage')}: ${ext.name || ext.id}`}>
                     <header className="flex min-h-7 items-center gap-2 pr-12">
@@ -605,7 +607,7 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
                                             return (
                                                 <label
                                                     key={perm}
-                                                    className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs transition-colors hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
+                                                    className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs motion-safe:active:scale-[0.98] transition-[background-color,border-color,scale] ease-emphasized hover:border-primary/50 hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
                                                 >
                                                     <input
                                                         type="checkbox" className="size-3.5 shrink-0 accent-primary"
@@ -958,7 +960,7 @@ function DiscoveredPackageCard({ pkg, installed, onInstalled }: {
                                 return (
                                     <label
                                         key={perm}
-                                        className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs transition-colors hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
+                                        className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs motion-safe:active:scale-[0.98] transition-[background-color,border-color,scale] ease-emphasized hover:border-primary/50 hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
                                     >
                                         <input
                                             type="checkbox" className="size-3.5 shrink-0 accent-primary"
@@ -1042,16 +1044,16 @@ function ResourcePicker({ label, options, value, onChange, loading, failed }: {
     };
     return (
         <div className="min-w-0 space-y-2">
-            <span className="text-sm font-medium">{label}</span>
+            <Label className="text-sm">{label}</Label>
             <Popover open={open} onOpenChange={(next) => { setOpen(next); setSearch(''); }}>
-                <PopoverTrigger asChild>
-                    <Button type="button" variant="outline" aria-label={`${label}: ${selected?.name || value || t('choose')}`}
-                        className="w-full justify-between px-3 font-normal">
+                <PopoverTrigger data-size="default" data-placeholder={value ? undefined : ""}
+                    aria-label={`${label}: ${selected?.name || value || t('choose')}`}
+                    className={cn(selectTriggerClassName, 'w-full')}>
+                    <SelectTriggerContent>
                         <span className="truncate">{selected?.name || value || t('choose')}</span>
-                        <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
-                    </Button>
+                    </SelectTriggerContent>
                 </PopoverTrigger>
-                <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] space-y-2 p-2">
+                <PopoverContent className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] space-y-2 p-2">
                     <Input aria-label={label} placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)}
                         onKeyDown={(e) => {
                             if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
@@ -1060,7 +1062,7 @@ function ResourcePicker({ label, options, value, onChange, loading, failed }: {
                         }} />
                     <div className="max-h-56 space-y-1 overflow-y-auto">
                         {matches.map((item) => (
-                            <button key={item.id} type="button" className="block w-full rounded-lg px-3 py-2 text-left text-sm break-all hover:bg-muted focus-visible:bg-muted"
+                            <button key={item.id} type="button" className="action-row block w-full rounded-lg px-3 py-2 text-left text-sm break-all hover:bg-muted focus-visible:bg-muted"
                                 onClick={() => choose(item.id)}>
                                 {item.name || item.id}
                                 {item.name && item.name !== item.id && <span className="ml-2 text-xs text-muted-foreground">{item.id}</span>}
@@ -1606,7 +1608,7 @@ function DryRunPanel({ extensions, initialId, active }: {
             <fieldset disabled={dryRunMutation.isPending} className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6">
                 <legend className="sr-only">{t('tabs.dryRun')}</legend>
                 <p className="text-sm text-muted-foreground">{t('dryRun.hint')}</p>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <ResourcePicker label={t('dryRun.extension')} value={extensionId} onChange={selectExtension}
                         options={extensions.map(({ extension }) => ({ id: extension.id, name: extension.name }))} />
                     <div className="min-w-0 space-y-2">
@@ -1620,7 +1622,7 @@ function DryRunPanel({ extensions, initialId, active }: {
                             </SelectContent>
                         </Select>
                     </div>
-                    {source === 'history' && <div className="min-w-0 space-y-1 sm:col-span-2">
+                    {source === 'history' && <div className="min-w-0 space-y-2 sm:col-span-2">
                         <Label className="text-sm">{t('dryRun.recent')}</Label>
                         <Select value={requestId} onValueChange={handleSelectHistoryLog}>
                             <SelectTrigger className="w-full" aria-label={t('dryRun.recent')}>
@@ -1648,7 +1650,7 @@ function DryRunPanel({ extensions, initialId, active }: {
                             setRequestId(e.target.value.trim()); setResult(null); setError('');
                         }} />
                     </div>}
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0 space-y-2">
                         <Label className="text-sm">{t('dryRun.stage')}</Label>
                         <Select value={selectedStage} onValueChange={(v) => { setStage(v); setResult(null); }}>
                             <SelectTrigger className="w-full" aria-label={t('dryRun.stage')}><SelectValue /></SelectTrigger>
@@ -2315,7 +2317,7 @@ export function Extensions() {
                     </TabsList>
                     <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
                         {activeTab !== 'discover' && (
-                            <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground"
+                            <Button variant="ghost" size="icon" className="text-muted-foreground hover:bg-primary/10 hover:text-foreground"
                                 title={t('refresh')} aria-label={t('refresh')}
                                 onClick={() => void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all })}>
                                 <RefreshCw aria-hidden="true" />
@@ -2324,7 +2326,7 @@ export function Extensions() {
                         <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
                             <PopoverTrigger asChild>
                                 <Button variant={inspectorActive ? 'secondary' : 'ghost'} size="sm"
-                                    className="text-muted-foreground hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground">
+                                    className="text-muted-foreground hover:bg-primary/10 hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground">
                                     {inspectorActive ? <Crosshair /> : <MoreHorizontal />}
                                     {t(inspectorActive ? 'inspectorActive' : 'tools')}
                                 </Button>

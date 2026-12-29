@@ -89,7 +89,7 @@ export function HomeHeaderActions() {
                         onClick={() => void handleRefresh()}
                         disabled={isRefreshing}
                         aria-label={t('refresh')}
-                        className="inline-flex size-8 sm:size-9 items-center justify-center rounded-full border border-border bg-card/85 text-muted-foreground shadow-2xs transition-colors motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
+                        className="pressable inline-flex size-8 sm:size-9 items-center justify-center rounded-full border border-border bg-card/85 text-muted-foreground shadow-2xs enabled:hover:bg-muted/60 enabled:hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
                     >
                         <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
                     </button>

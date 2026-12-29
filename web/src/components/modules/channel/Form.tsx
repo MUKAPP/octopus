@@ -529,7 +529,7 @@ export function ChannelForm({
                             variant="ghost"
                             size="sm"
                             onClick={() => handleAddModel(inputValue)}
-                            className="absolute rounded-lg right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors motion-reduce:transition-none"
+                            className="absolute rounded-lg right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                             title={t('modelAdd')}
                             aria-label={t('modelAdd')}
                         >
@@ -580,7 +580,7 @@ export function ChannelForm({
                                             type="button"
                                             onClick={() => handleRemoveAutoModel(model)}
                                             aria-label={`${tCommon('remove')} ${model}`}
-                                            className="ml-1 rounded-sm opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
+                                            className="pressable ml-1 rounded-sm opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
                                         >
                                             <X className="h-3 w-3" />
                                         </button>
@@ -593,7 +593,7 @@ export function ChannelForm({
                                             type="button"
                                             onClick={() => handleRemoveCustomModel(model)}
                                             aria-label={`${tCommon('remove')} ${model}`}
-                                            className="ml-1 rounded-sm opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
+                                            className="pressable ml-1 rounded-sm opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
                                         >
                                             <X className="h-3 w-3" />
                                         </button>

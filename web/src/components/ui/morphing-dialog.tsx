@@ -734,7 +734,7 @@ function MorphingDialogClose({
       aria-label={ariaLabel ?? t('close')}
       key={`dialog-close-${uniqueId}`}
       className={cn(
-        'absolute top-4 right-4 inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
+        'pressable absolute top-4 right-4 inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         className
       )}
       initial='initial'

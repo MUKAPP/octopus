@@ -213,7 +213,7 @@ export function ChannelExtensionBindingsSection({ channelId }: { channelId: numb
                                 {t.has(`bindings.onMismatches.${b.on_mismatch}`) ? t(`bindings.onMismatches.${b.on_mismatch}`) : b.on_mismatch}
                             </Badge>
                         </div>
-                        {Object.keys(effective).length > 0 && <details className="w-full"><summary className="cursor-pointer text-muted-foreground">{t('declarative.effectiveConfig')}</summary>
+                        {Object.keys(effective).length > 0 && <details className="w-full"><summary className="action-row cursor-pointer text-muted-foreground">{t('declarative.effectiveConfig')}</summary>
                             <dl className="mt-1 space-y-1">{Object.entries(effective).map(([key, value]) => <div key={key} className="flex flex-wrap justify-between gap-2">
                                 <dt>{key} <span className="text-muted-foreground">({t(`configSource.${Object.hasOwn(override, key) ? 'binding' : Object.hasOwn(config, key) ? 'instance' : 'default'}`)})</span></dt>
                                 <dd className="font-mono">{JSON.stringify(value)}</dd>
