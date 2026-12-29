@@ -89,7 +89,8 @@ const MODEL_ICON_PATTERNS: ModelIconConfig[] = [
     { prefixes: ['llama', 'meta-llama', 'meta', 'muse-'], Icon: MetaIcon, color: '#0668E1' },
     { prefixes: ['doubao', 'skylark', 'bytedance', 'seedream', 'seedance'], Icon: DoubaoIcon, color: '#00D6C2' },
     { prefixes: ['yi-', '01-ai'], Icon: YiIcon, color: '#1B1464' },
-    { prefixes: ['hunyuan', 'hy3', 'hy4', 'hy-mt'], Icon: HunyuanIcon, color: '#0052D9' },
+    // TheSVG 4.1.11 把底圆画在图案上方，改用同色圆形背景承托原有路径。
+    { prefixes: ['hunyuan', 'hy3', 'hy4', 'hy-mt'], Icon: HunyuanIcon, className: 'rounded-full bg-[#0055E9] [&>circle:last-child]:hidden', color: '#0052D9' },
     { prefixes: ['longcat'], Icon: LongCatIcon, className: 'fill-current text-[#15803D] dark:text-[#29E154]', color: '#29E154' },
     { prefixes: ['spark'], Icon: SparkIcon, color: '#0078FF' },
     { prefixes: ['ernie', 'wenxin', 'baidu'], Icon: WenxinIcon, color: '#2932E1' },
