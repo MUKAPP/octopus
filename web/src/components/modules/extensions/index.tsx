@@ -2297,6 +2297,7 @@ export function Extensions() {
     const [toolsOpen, setToolsOpen] = useState(false);
     const [bindingDraft, setBindingDraft] = useState<BindingDraft | null>(null);
     const hasConflict = providers.some((p) => p.conflict);
+    const tabListClassName = 'max-w-full justify-start overflow-x-auto bg-foreground/6 pointer-fine:scrollbar **:data-[state=inactive]:text-foreground/80';
 
     return (
         <PageContent
@@ -2307,7 +2308,7 @@ export function Extensions() {
                 <div className="flex min-w-0 flex-col-reverse gap-3 lg:flex-row lg:items-center lg:justify-between">
                     {/* 触屏上避开文档右侧的拖动热区，页签本身保留原生横滑。 */}
                     <TabsList ref={tabListRef} aria-label={t('title')}
-                        className="min-w-0 max-w-full justify-start overflow-x-auto pointer-fine:scrollbar pointer-coarse:max-sm:mx-3 pointer-coarse:max-sm:w-auto">
+                        className={cn(tabListClassName, 'min-w-0 pointer-coarse:max-sm:mx-3 pointer-coarse:max-sm:w-auto')}>
                         <TabsTrigger value="installed">{t('tabs.installed')}</TabsTrigger>
                         <TabsTrigger value="discover">{t('tabs.discover')}</TabsTrigger>
                         <TabsTrigger value="bindings">{t('tabs.bindings')}</TabsTrigger>
@@ -2315,7 +2316,7 @@ export function Extensions() {
                         <TabsTrigger value="dryrun">{t('tabs.dryRun')}</TabsTrigger>
                         <TabsTrigger value="records">{t('records')}</TabsTrigger>
                     </TabsList>
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 max-lg:min-h-9">
                         {activeTab !== 'discover' && (
                             <Button variant="ghost" size="icon" className="text-muted-foreground hover:bg-primary/10 hover:text-foreground"
                                 title={t('refresh')} aria-label={t('refresh')}
@@ -2471,7 +2472,7 @@ export function Extensions() {
 
                     <TabsContent value="records">
                         <Tabs value={recordView} onValueChange={setRecordView} className="gap-4">
-                            <TabsList aria-label={t('records')} className="max-w-full justify-start overflow-x-auto pointer-fine:scrollbar">
+                            <TabsList aria-label={t('records')} className={tabListClassName}>
                                 {(['audits', 'quotas', 'metrics'] as const).map((view) => (
                                     <TabsTrigger key={view} value={view}>{t(`tabs.${view}`)}</TabsTrigger>
                                 ))}
