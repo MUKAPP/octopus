@@ -378,7 +378,7 @@ function TabsContents({
       ref={containerRef}
       data-slot="tabs-contents"
       style={{ position: 'relative', overflow: 'clip' }}
-      animate={animateHeight && height !== undefined ? { height } : undefined}
+      animate={animateHeight ? { height: height ?? 'auto' } : undefined}
       transition={effectiveTransition}
       {...props}
     >
@@ -393,7 +393,8 @@ function TabsContents({
             ref={(el) => {
               itemRefs.current[index] = el;
             }}
-            style={autoHeight && index !== activeIndex ? { height: 0 } : undefined}
+            // 初次测量前也只让当前面板撑高容器，避免首屏按最高面板布局。
+            style={!fill && index !== activeIndex ? { height: 0 } : undefined}
             className="w-full shrink-0 px-2"
           >
             {child}
