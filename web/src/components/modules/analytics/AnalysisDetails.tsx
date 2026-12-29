@@ -138,19 +138,17 @@ export function AnalysisDetails({ query }: Props) {
                             {coverageLabel}
                         </span>
                     </div>
-                    <div ref={tabScrollerRef} className="max-w-full overflow-x-auto pb-0.5">
-                        <TabsList aria-label={t('viewLabel')}>
-                            {VIEWS.map((item) => {
-                                const Icon = VIEW_ICONS[item];
-                                return (
-                                    <TabsTrigger key={item} value={item} onClick={(event) => scrollEdgeTab(event.currentTarget)}>
-                                        <Icon aria-hidden="true" />
-                                        <span>{t('view.' + item)}</span>
-                                    </TabsTrigger>
-                                );
-                            })}
-                        </TabsList>
-                    </div>
+                    <TabsList ref={tabScrollerRef} aria-label={t('viewLabel')} className="mb-0.5 min-w-0 max-w-full justify-start overflow-x-auto">
+                        {VIEWS.map((item) => {
+                            const Icon = VIEW_ICONS[item];
+                            return (
+                                <TabsTrigger key={item} value={item} onClick={(event) => scrollEdgeTab(event.currentTarget)}>
+                                    <Icon aria-hidden="true" />
+                                    <span>{t('view.' + item)}</span>
+                                </TabsTrigger>
+                            );
+                        })}
+                    </TabsList>
                     {(coverage.legacy_request_count > 0 || coverage.summary_source === 'request_metadata') && (
                         <div role="note" className="space-y-1 rounded-2xl border border-border/70 bg-muted/20 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
                             {coverage.legacy_request_count > 0 && <p>{t('legacy', { count: coverage.legacy_request_count })}</p>}
