@@ -965,7 +965,7 @@ function APIKeyDialogPanel() {
         <APIKeyPanelBase
             idPrefix="apikey-dialog"
             containerClassName="relative space-y-5"
-            listClassName="max-h-[max(0px,calc(var(--overlay-height)-8rem))] space-y-2 overflow-y-auto scrollbar"
+            listClassName="box-content max-h-[max(0px,calc(var(--overlay-height)-8rem))] space-y-2 overflow-y-auto pb-6 scrollbar"
             renderHeaderExtra={() => (
                 <button
                     type="button"
@@ -987,8 +987,8 @@ export function SettingAPIKey() {
     return (
         <APIKeyPanelBase
             idPrefix="apikey"
-            containerClassName="rounded-3xl border border-border bg-card p-6 space-y-5 relative"
-            listClassName="space-y-2 h-36 overflow-y-auto scrollbar"
+            containerClassName="rounded-3xl border border-border bg-card px-6 pt-6 space-y-5 relative"
+            listClassName="box-content h-36 space-y-2 overflow-y-auto pb-6 scrollbar"
             renderHeaderExtra={() => (
                 <MorphingDialog>
                     <MorphingDialogTrigger
@@ -998,7 +998,7 @@ export function SettingAPIKey() {
                         <Maximize2 className="size-4" />
                     </MorphingDialogTrigger>
                     <MorphingDialogContainer>
-                        <MorphingDialogContent className="relative max-h-full w-screen max-w-full rounded-3xl bg-card p-6 text-card-foreground md:max-w-xl">
+                        <MorphingDialogContent className="relative max-h-full w-screen max-w-full rounded-3xl bg-card px-6 pt-6 text-card-foreground md:max-w-xl">
                             <APIKeyDialogPanel />
                         </MorphingDialogContent>
                     </MorphingDialogContainer>

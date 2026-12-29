@@ -189,7 +189,7 @@ export function LiveActivityCard({ activeLogs, recentLogs, status }: LiveActivit
                     </div>
                 )
             ) : (
-                <div className="scrollbar flex-1 max-h-[304px] min-h-[160px] space-y-1.5 overflow-y-auto">
+                <div className="scrollbar -mb-4 box-content flex-1 max-h-[304px] min-h-[160px] space-y-1.5 overflow-y-auto pb-4 sm:-mb-5 sm:pb-5">
                     {activeLogs.map((log) => (
                         <motion.div
                             key={`active-${log.id}`}

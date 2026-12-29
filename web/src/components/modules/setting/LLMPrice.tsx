@@ -124,7 +124,7 @@ export function SettingLLMPrice() {
             </div>
             {report?.fetched ? <details className="text-xs text-muted-foreground">
                 <summary className="action-row cursor-pointer">models.dev · {price('report', { fetched: report.fetched, changed: report.changes?.length ?? 0, skipped: report.skipped, missing: report.missing })}</summary>
-                <div className="mt-2 max-h-52 space-y-2 overflow-auto tabular-nums">
+                <div className="mt-2 -mb-6 box-content max-h-52 space-y-2 overflow-auto pb-6 tabular-nums">
                     <p>{price('order')}</p>
                     {report.changes?.map(change => <p key={change.name} className="break-words"><strong>{change.name}</strong><br />
                         {rateKeys.map(k => change.before[k]).join(' / ')} → {rateKeys.map(k => change.after[k]).join(' / ')}</p>)}

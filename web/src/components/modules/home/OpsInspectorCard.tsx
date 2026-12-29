@@ -254,7 +254,7 @@ export function OpsInspectorCard() {
                         <button
                             type="button"
                             onClick={() => setActiveItem('channel')}
-                            className="action-row flex min-w-0 flex-1 items-start gap-2.5 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            className="action-row flex min-w-0 flex-1 items-start gap-2.5 rounded-lg text-left hover:bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         >
                             <span className={cn('size-2 rounded-full shrink-0 mt-1.5', dotClass)} aria-hidden="true" />
                             <span className="min-w-0 flex-1">
@@ -423,7 +423,7 @@ export function OpsInspectorCard() {
                     onClick={() => handleOpenAnalyticsForChannel(item.channel.id, item.channel.name)}
                     aria-label={t('viewChannelAnalytics', { name: item.channel.name })}
                     title={t('viewChannelAnalytics', { name: item.channel.name })}
-                    className="pressable inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="pressable inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 hover:bg-transparent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                     <BarChart3 className="size-3.5" aria-hidden="true" />
                 </button>
@@ -467,7 +467,7 @@ export function OpsInspectorCard() {
                         <span className="min-w-0 truncate">{banner.text}</span>
                     </div>
 
-                    <div className="scrollbar flex-1 max-h-[252px] min-h-[160px] space-y-1 overflow-y-auto">
+                    <div className="scrollbar -mb-4 box-content flex-1 max-h-[252px] min-h-[160px] space-y-1 overflow-y-auto pb-4 sm:-mb-5 sm:pb-5 lg:max-h-[254px]">
                         {summary.items.length === 0 ? (
                             <div className="flex h-40 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
                                 <ShieldCheck className="size-8 opacity-35" aria-hidden="true" />
