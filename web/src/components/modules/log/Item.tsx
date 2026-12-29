@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown, Code2, Play } from 'lucide-react';
+import { Clock, Cpu, Zap, ArrowDownToLine, ArrowUpFromLine, DollarSign, ArrowRight, ArrowDown, Send, MessageSquare, Loader2, RotateCw, Pin, KeyRound, Gauge, Square, ChevronDown, Code2, FlaskConical } from 'lucide-react';
 import { useLocale, useTranslations } from 'use-intl';
 import { type RelayLog, type ChannelAttempt, useLogDetailStream, useLogRequestBody, useLogResponseBody, useStopAttempt } from '@/api/endpoints/log';
 import { getModelIcon, getSafeBrandColor } from '@/lib/model-icons';
@@ -86,27 +86,33 @@ function LogReplayDryRunButton({ log }: { log: RelayLog }) {
         ?? undefined;
 
     return (
-        <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 rounded-lg text-xs"
-            onClick={() => {
-                setIntent({
-                    requestId: log.id,
-                    attemptIndex: lastAttempt ? getAttemptOrder(lastAttempt) : 0,
-                    protocol: log.client_protocol || undefined,
-                    requestModel: log.request_model_name || undefined,
-                    channelId: log.channel > 0 ? log.channel : undefined,
-                    extensionId,
-                });
-                setIsOpen(false);
-                setActiveItem('extensions');
-            }}
-        >
-            <Play className="size-3" />
-            {t('replayInDryRun')}
-        </Button>
+        <Tooltip side="top" sideOffset={6}>
+            <TooltipTrigger asChild>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={t('replayInDryRun')}
+                    size="sm"
+                    className="size-9 rounded-lg text-xs text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-auto"
+                    onClick={() => {
+                        setIntent({
+                            requestId: log.id,
+                            attemptIndex: lastAttempt ? getAttemptOrder(lastAttempt) : 0,
+                            protocol: log.client_protocol || undefined,
+                            requestModel: log.request_model_name || undefined,
+                            channelId: log.channel > 0 ? log.channel : undefined,
+                            extensionId,
+                        });
+                        setIsOpen(false);
+                        setActiveItem('extensions');
+                    }}
+                >
+                    <FlaskConical className="size-4 md:size-3.5" aria-hidden="true" />
+                    <span className="hidden md:@min-[26rem]/replay:inline">{t('dryRunExtension')}</span>
+                </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t('replayInDryRun')}</TooltipContent>
+        </Tooltip>
     );
 }
 
@@ -858,31 +864,35 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
     return (
         <div className="flex h-full min-h-0 flex-col gap-3 md:gap-4">
             {showTopControlBar && (
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-                    {hasDebugAttempts ? (
+                <div className="@container/replay flex shrink-0 flex-wrap items-center gap-2">
+                    {hasDebugAttempts && (
                         <Tabs value={isRawMode ? 'raw' : 'normal'} onValueChange={(value) => setViewMode(value as 'normal' | 'raw')}>
                             <TabsList aria-label={t('debug.viewSwitch')} className="h-auto">
-                                <TabsTrigger value="normal" className="px-2.5 py-1 text-xs">
+                                <TabsTrigger value="normal" className="px-1.5 py-1 text-xs @min-[22rem]/replay:px-2.5">
                                     {t('debug.normalView')}
                                 </TabsTrigger>
-                                <TabsTrigger value="raw" className="gap-1 px-2.5 py-1 text-xs [&_svg:not([class*='size-'])]:size-3.5">
+                                <TabsTrigger value="raw" className="gap-1 px-1.5 py-1 text-xs @min-[22rem]/replay:px-2.5 [&_svg:not([class*='size-'])]:size-3.5">
                                     <Code2 className="size-3.5 shrink-0" aria-hidden="true" />
                                     {t('debug.toggle')}
                                 </TabsTrigger>
                             </TabsList>
                         </Tabs>
-                    ) : <span />}
-                    {runningAttempt && (
-                        <button
-                            type="button"
-                            onClick={() => void handleStop()}
-                            disabled={stopAttempt.isPending}
-                            className="pressable ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-destructive enabled:hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-                        >
-                            {stopAttempt.isPending ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Square className="size-3.5" />}
-                            {t('stopAttempt')}
-                        </button>
                     )}
+                    <div className="ml-auto flex shrink-0 items-center gap-1">
+                        {hasDebugAttempts && <LogReplayDryRunButton log={log} />}
+                        {runningAttempt && (
+                            <button
+                                type="button"
+                                onClick={() => void handleStop()}
+                                disabled={stopAttempt.isPending}
+                                title={t('stopAttempt')}
+                                className="pressable inline-flex min-h-9 shrink-0 md:min-h-8 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs text-destructive enabled:hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                            >
+                                {stopAttempt.isPending ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Square className="size-3.5" />}
+                                <span className={hasDebugAttempts ? '@max-[22rem]/replay:sr-only' : undefined}>{t('stopAttempt')}</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
             )}
 
@@ -973,19 +983,22 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                         transition={panelSwapTransition}
                         className="flex min-h-0 flex-1 flex-col gap-2.5"
                     >
-                        <Tabs value={mobileNormalTab} onValueChange={(value) => setMobileNormalTab(value as 'response' | 'request' | 'attempts')} className="shrink-0">
-                            <TabsList aria-label={t('detailTabs')} className="grid h-auto w-full grid-cols-3">
-                                <TabsTrigger value="response" className="py-1.5 text-xs">
-                                    {t('tabResponse')}
-                                </TabsTrigger>
-                                <TabsTrigger value="request" className="py-1.5 text-xs">
-                                    {t('tabRequest')}
-                                </TabsTrigger>
-                                <TabsTrigger value="attempts" className="py-1.5 text-xs">
-                                    {t('tabAttempts', { count: attempts.length })}
-                                </TabsTrigger>
-                            </TabsList>
-                        </Tabs>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                            <Tabs value={mobileNormalTab} onValueChange={(value) => setMobileNormalTab(value as 'response' | 'request' | 'attempts')} className="min-w-0 flex-1">
+                                <TabsList aria-label={t('detailTabs')} className="grid h-auto w-full grid-cols-3">
+                                    <TabsTrigger value="response" className="px-1 py-1.5 text-xs">
+                                        {t('tabResponse')}
+                                    </TabsTrigger>
+                                    <TabsTrigger value="request" className="px-1 py-1.5 text-xs">
+                                        {t('tabRequest')}
+                                    </TabsTrigger>
+                                    <TabsTrigger value="attempts" className="px-1 py-1.5 text-xs">
+                                        {t('tabAttempts', { count: attempts.length })}
+                                    </TabsTrigger>
+                                </TabsList>
+                            </Tabs>
+                            {!hasDebugAttempts && <LogReplayDryRunButton log={log} />}
+                        </div>
 
                         <AnimatePresence mode={shouldReduceMotion ? 'sync' : 'wait'} initial={false}>
                             {mobileNormalTab === 'response' && (
@@ -1071,19 +1084,22 @@ function LiveOverviewDetails({ log, brandColor }: { log: RelayLog; brandColor: s
                             </section>
 
                             <section className={cn('flex min-h-0 flex-col overflow-hidden', requestExpanded ? 'flex-1' : 'shrink-0')}>
-                                <button
-                                    type="button"
-                                    aria-expanded={requestExpanded}
-                                    aria-label={t('requestContent')}
-                                    onClick={handleRequestToggle}
-                                    className="action-row flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-border bg-muted/50 px-4 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                                >
-                                    <Send className="size-4 shrink-0 text-green-500" />
-                                    <span className="min-w-0 text-sm font-medium text-card-foreground">{t('requestContent')}</span>
-                                    {requestTruncated && <Badge variant="outline" className="shrink-0 border-amber-500/40 text-xs text-amber-600 dark:text-amber-400">{t('truncated')}</Badge>}
-                                    <Badge variant="secondary" className="ml-auto shrink-0 text-xs">{log.input_tokens.toLocaleString()} {t('tokens')}</Badge>
-                                    <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', requestExpanded && 'rotate-180')} />
-                                </button>
+                                <div className="@container/replay flex shrink-0 items-center border-t border-border bg-muted/50">
+                                    <button
+                                        type="button"
+                                        aria-expanded={requestExpanded}
+                                        aria-label={t('requestContent')}
+                                        onClick={handleRequestToggle}
+                                        className="action-row flex min-w-0 flex-1 flex-wrap items-center gap-2 px-4 py-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    >
+                                        <Send className="size-4 shrink-0 text-green-500" />
+                                        <span className="min-w-0 text-sm font-medium text-card-foreground">{t('requestContent')}</span>
+                                        {requestTruncated && <Badge variant="outline" className="shrink-0 border-amber-500/40 text-xs text-amber-600 dark:text-amber-400">{t('truncated')}</Badge>}
+                                        <Badge variant="secondary" className="ml-auto shrink-0 text-xs">{log.input_tokens.toLocaleString()} {t('tokens')}</Badge>
+                                        <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', requestExpanded && 'rotate-180')} />
+                                    </button>
+                                    {!hasDebugAttempts && <LogReplayDryRunButton log={log} />}
+                                </div>
                                 <AnimatePresence initial={false}>
                                     {requestExpanded && (
                                         <motion.div
@@ -1354,7 +1370,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                 ) : (
                                     <div className="max-md:scrollbar flex h-full min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-auto md:grid md:grid-cols-2 md:overflow-hidden">
                                     <div className="order-2 flex min-h-0 shrink-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-muted/30 md:order-none md:flex-1">
-                                        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-3 py-2.5 md:px-4 md:py-3">
+                                        <div className="@container/replay flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-3 py-2.5 md:px-4 md:py-3">
                                             <Send className="size-4 shrink-0 text-green-500" />
                                             <span className="min-w-0 text-sm font-medium text-card-foreground">{t('requestContent')}</span>
                                             {log.request_content_truncated && (
@@ -1365,6 +1381,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                             <Badge variant="secondary" className="ml-auto shrink-0 text-xs">
                                                 {log.input_tokens.toLocaleString()} {t('tokens')}
                                             </Badge>
+                                            <LogReplayDryRunButton log={log} />
                                         </div>
                                         <div className="scrollbar max-h-[30dvh] overflow-auto md:min-h-0 md:flex-1 md:max-h-none">
                                             <LogBodyBoundary kind="request" log={log} mode="regular"><LogBodyContent content={log.request_content} fallbackText={t('noRequestContent')} storedLabel={isActive ? undefined : `octopus-log-${log.id}-request`} /></LogBodyBoundary>
@@ -1466,10 +1483,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                     </div>
                                 </div>
                                 )}
-                                <div className="flex shrink-0 flex-col gap-2">
-                                    <div className="flex items-center justify-end">
-                                        <LogReplayDryRunButton log={log} />
-                                    </div>
+                                <div className="flex shrink-0 flex-col gap-2 empty:hidden">
                                     <LogRequestExtensionDecisionView log={log} />
                                     <ExtensionSlot id="log.request.detail" context={{ log }} />
                                 </div>

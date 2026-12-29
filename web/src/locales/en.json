@@ -988,6 +988,7 @@
             "imageSaveFailed": "Unable to save image",
             "imageSaveFailedHint": "The link may have expired or the remote server may not allow direct downloads. Open the original image to save it.",
             "tokensPerSecondUnit": "tokens/s",
+            "dryRunExtension": "Test extension offline",
             "replayInDryRun": "Test an extension with this request"
         }
     },

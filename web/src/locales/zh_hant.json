@@ -988,6 +988,7 @@
             "imageSaveFailed": "圖片儲存失敗",
             "imageSaveFailedHint": "連結可能已失效，或遠端伺服器不允許直接下載。可開啟原圖後儲存。",
             "tokensPerSecondUnit": "Token/秒",
+            "dryRunExtension": "離線測試擴充套件",
             "replayInDryRun": "用此請求離線測試擴充套件"
         }
     },
