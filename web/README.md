@@ -11,7 +11,9 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-构建会先检查 TypeScript，再清空并重建 `../static/out/`。在仓库根目录执行 `go run main.go start`，Go 编译时会嵌入当前构建产物；要验证新的内嵌界面，重新构建并重启后端。
+构建会先检查 TypeScript，再清空并重建 `../static/out/`。Vite 会将 [占位文件](public/README.md) 原样复制到 `../static/out/README.md`。仓库跟踪这两份文件，确保新检出时即使还没构建前端，Go 的 `//go:embed all:out` 也能匹配到文件。
+
+在仓库根目录执行 `go run main.go start`，Go 编译时会嵌入当前构建产物；要验证新的内嵌界面，重新构建并重启后端。
 
 日常联调保持后端运行，另开终端在 `web/` 执行 `pnpm dev`。访问 Vite 输出的地址（通常为 `http://localhost:5173`）。默认只代理 `/api` 到 `http://127.0.0.1:8080`。连接仓库的 Compose 服务时用 `VITE_PROXY_TARGET=http://127.0.0.1:20001 pnpm dev`（Bash）。扩展管理写入会校验浏览器来源和 Host，使用后端直出的页面验证，避免开发代理改写 Host。
 
