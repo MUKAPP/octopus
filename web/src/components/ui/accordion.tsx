@@ -53,10 +53,14 @@ function AccordionContent({
   return (
     <AccordionPrimitive.Content
       data-slot="accordion-content"
-      className="data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down motion-reduce:animate-none overflow-hidden text-sm"
+      className="accordion-region overflow-hidden text-sm"
       {...props}
     >
-      <div className={cn("pt-0 pb-4", className)}>{children}</div>
+      <div className="accordion-grid">
+        <div className="min-h-0 overflow-hidden">
+          <div className={cn("pt-0 pb-4", className)}>{children}</div>
+        </div>
+      </div>
     </AccordionPrimitive.Content>
   )
 }

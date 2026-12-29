@@ -3,7 +3,7 @@ import * as PopoverPrimitive from "@radix-ui/react-popover"
 
 import { cn } from "@/lib/utils"
 import { safeAreaCollisionPadding, useSafeAreaInsets } from "@/hooks/use-safe-area-insets"
-import { useFloatingLayerIndex } from "./floating-layer"
+import { useFloatingLayerIndex, useLayerTransition } from "./floating-layer"
 
 function Popover({
   ...props
@@ -19,6 +19,8 @@ function PopoverTrigger({
 
 function PopoverContent({
   className,
+  ref,
+  onInteractOutside,
   align = "center",
   sideOffset = 4,
   collisionPadding,
@@ -27,16 +29,23 @@ function PopoverContent({
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
   const insets = useSafeAreaInsets()
   const zIndex = useFloatingLayerIndex()
+  const { contentRef, triggerRef } = useLayerTransition(ref, 'button:enabled:not([tabindex="-1"]), input:enabled:not([type="hidden"]), [tabindex="0"]')
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
+        ref={props.onOpenAutoFocus ? ref : contentRef}
         data-slot="popover-content"
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event)
+          // 触发器自己处理开合。避免重开被记为外部交互，导致下次 Escape 不归还焦点。
+          if (event.target instanceof Node && triggerRef.current?.contains(event.target)) event.preventDefault()
+        }}
         align={align}
         sideOffset={sideOffset}
         collisionPadding={safeAreaCollisionPadding(insets, collisionPadding)}
         style={{ zIndex, ...style }}
         className={cn(
-          "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:zoom-in-95 motion-safe:data-[state=open]:blur-in-8 motion-safe:data-[state=closed]:blur-out-8 motion-safe:data-[side=bottom]:slide-in-from-top-2 motion-safe:data-[side=left]:slide-in-from-right-2 motion-safe:data-[side=right]:slide-in-from-left-2 motion-safe:data-[side=top]:slide-in-from-bottom-2 motion-safe:data-[state=closed]:data-[side=bottom]:slide-out-to-top-2 motion-safe:data-[state=closed]:data-[side=left]:slide-out-to-right-2 motion-safe:data-[state=closed]:data-[side=right]:slide-out-to-left-2 motion-safe:data-[state=closed]:data-[side=top]:slide-out-to-bottom-2 z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-2xl border p-4 shadow-md outline-hidden animation-duration-220 motion-reduce:animation-duration-150 [--tw-ease:cubic-bezier(0.25,0.46,0.45,0.94)]",
+          "radix-transition motion-popup bg-popover text-popover-foreground z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-2xl border p-4 shadow-md outline-hidden",
           className
         )}
         {...props}

@@ -4,7 +4,7 @@ import { type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@/components/ui/button-variants"
-import { useFloatingLayerIndex } from "./floating-layer"
+import { useFloatingLayerIndex, useLayerTransition } from "./floating-layer"
 
 function AlertDialog({
   ...props
@@ -39,7 +39,7 @@ function AlertDialogOverlay({
       data-slot="alert-dialog-overlay"
       style={{ zIndex, ...style }}
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[70] bg-white/40 backdrop-blur-xs dark:bg-black/40 duration-200 motion-reduce:duration-150",
+        "radix-transition fixed inset-0 z-[70] bg-white/40 backdrop-blur-xs dark:bg-black/40",
         className
       )}
       {...props}
@@ -49,18 +49,21 @@ function AlertDialogOverlay({
 
 function AlertDialogContent({
   className,
+  ref,
   style,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
   const zIndex = useFloatingLayerIndex()
+  const { contentRef } = useLayerTransition(ref, '[data-slot="alert-dialog-cancel"]')
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
+        ref={contentRef}
         data-slot="alert-dialog-content"
         style={{ zIndex, ...style }}
         className={cn(
-          "scrollbar bg-card text-card-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-[70] grid max-h-(--overlay-height) w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-3xl border p-6 shadow-xl duration-200 motion-reduce:duration-150 sm:max-w-lg",
+          "radix-transition motion-panel scrollbar bg-card text-card-foreground fixed top-[50%] left-[50%] z-[70] grid max-h-(--overlay-height) w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-3xl border p-6 shadow-xl sm:max-w-lg",
           className
         )}
         {...props}
@@ -145,6 +148,7 @@ function AlertDialogCancel({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Cancel>) {
   return (
     <AlertDialogPrimitive.Cancel
+      data-slot="alert-dialog-cancel"
       className={cn(buttonVariants({ variant: "outline" }), className)}
       {...props}
     />

@@ -47,6 +47,8 @@ pnpm build
 - [MorphingDialog](src/components/ui/morphing-dialog.tsx) 按实例持有滚动锁。关闭及虚拟列表卸载都要释放；最后一个实例释放后才恢复原有 `body` 状态。视口用 `overflow-clip`，越界表单通过 `MorphingDialogOverlayLayer` 挂到 `document.body`，由浮层处理滚动、草稿与嵌套按键。
 - Portal 外层用 `--overlay-*` 扣除四向安全区一次，内层 `max-h-full` 自行滚动。Popover 与 Select 通过 [安全区 Hook](src/hooks/use-safe-area-insets.ts) 将边距纳入碰撞计算。移动端 Toast 分别扣除左右偏移，并保留调用方显式偏移。
 - 动效沿用 `motion/react` 和 `MotionConfig reducedMotion="user"`。图表切换指标保留图形实例；图片放大层在减少动态效果时跳过共享形变，关闭后焦点回到缩略图，Escape 不应同时关闭日志详情。
+- 按钮使用 `.pressable`，只需要明暗反馈的大行使用 `.action-row`。按压和回弹分别用 100ms、160ms；快点仅保留至少 50ms 的视觉反馈，不推迟点击处理。避免用 `transition-colors` 覆盖共用缩放或明暗过渡。
+- Radix 浮层和折叠面板使用可反向的 CSS 过渡。`radix-exit` 为 Presence 保留退出节点，不在关键帧里重置尺寸或透明度；折叠高度过渡放在测量容器内层。
 
 ## 首页与数据分析
 

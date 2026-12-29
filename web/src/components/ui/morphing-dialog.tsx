@@ -78,6 +78,8 @@ export type MorphingDialogTriggerProps = {
   style?: React.CSSProperties;
   triggerRef?: React.RefObject<HTMLDivElement>;
   ariaLabel?: string;
+  /** 由外层卡片提供共享布局时，触发器只负责交互与焦点。 */
+  disableLayoutAnimation?: boolean;
 };
 
 function MorphingDialogTrigger({
@@ -86,6 +88,7 @@ function MorphingDialogTrigger({
   style,
   triggerRef: triggerRefProp,
   ariaLabel,
+  disableLayoutAnimation,
 }: MorphingDialogTriggerProps) {
   const { setIsOpen, isOpen, uniqueId, triggerRef } = useMorphingDialog();
 
@@ -128,7 +131,7 @@ function MorphingDialogTrigger({
   return (
     <motion.div
       ref={triggerRefProp ?? triggerRef}
-      layoutId={`dialog-${uniqueId}`}
+      layoutId={disableLayoutAnimation ? undefined : `dialog-${uniqueId}`}
       layoutDependency={isOpen}
       className={triggerClassName}
       onClick={handleClick}
@@ -154,9 +157,9 @@ function MorphingDialogTrigger({
 const FLOATING_LAYER_SELECTOR =
   '[data-slot="popover-content"], [data-slot="select-content"]';
 
-/** Radix 浮层触发器打开时带 aria-expanded，用于不 portal 时判断弹层是否打开 */
+/** Select 退出时已清空 aria-controls 并收起 aria-expanded，但卸载前仍由它管理焦点和外点。 */
 const OPEN_FLOATING_TRIGGER_SELECTOR =
-  '[data-slot="popover-trigger"][aria-expanded="true"], [data-slot="select-trigger"][aria-expanded="true"]';
+  '[data-slot="popover-trigger"][aria-expanded="true"], [data-slot="select-trigger"]:is([aria-expanded="true"], [data-menu-mounted])';
 
 const FOCUSABLE_SELECTOR =
   'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';

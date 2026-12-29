@@ -3,11 +3,11 @@ import { getOverlayScrollbarViewport } from '@/lib/overlay-scrollbars';
 
 function useClickOutside<T extends HTMLElement>(
   ref: RefObject<T>,
-  handler: (event: PointerEvent | TouchEvent) => void,
-  shouldIgnore?: (event: PointerEvent | TouchEvent) => boolean
+  handler: (event: PointerEvent) => void,
+  shouldIgnore?: (event: PointerEvent) => boolean
 ): void {
   useEffect(() => {
-    const handleClickOutside = (event: PointerEvent | TouchEvent) => {
+    const handleClickOutside = (event: PointerEvent) => {
       if (shouldIgnore?.(event)) {
         return;
       }
@@ -22,12 +22,11 @@ function useClickOutside<T extends HTMLElement>(
       handler(event);
     };
 
+    // pointerdown 已包含触屏；后续 touchstart 可能发生在子菜单已经关闭之后。
     document.addEventListener('pointerdown', handleClickOutside, true);
-    document.addEventListener('touchstart', handleClickOutside, true);
 
     return () => {
       document.removeEventListener('pointerdown', handleClickOutside, true);
-      document.removeEventListener('touchstart', handleClickOutside, true);
     };
   }, [ref, handler, shouldIgnore]);
 }

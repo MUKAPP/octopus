@@ -165,6 +165,7 @@ html.dark,
   --duration-panel: 200ms;
   --duration-page: 420ms;
   --ease-out-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-cubic: cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 /* 共享 ease-out 档位，供 CSS transition 复用（与 motion 的 EASING.easeOutExpo 一致）。 */
@@ -172,15 +173,42 @@ html.dark,
   transition-timing-function: var(--ease-out-emphasized);
 }
 
-@custom-variant pressed (&:is(:active, [data-touch-pressed]));
+@custom-variant pressed (&:is([data-pointer-pressed], :focus-visible:active));
 
 /* 仅标记可点控件，拖拽手柄和独立扩展保留各自的交互。 */
 @layer components {
   .pressable,
+  .action-row,
+  .press-label,
+  .select-control,
+  [data-slot='switch'] {
+    --press-transition: 160ms var(--ease-out-cubic);
+
+    @variant pressed {
+      --press-transition: 100ms var(--ease-out-emphasized);
+    }
+  }
+
+  .select-control > span,
+  .press-label {
+    transition: background-color 150ms var(--ease-out-emphasized),
+      border-color 150ms var(--ease-out-emphasized), box-shadow 150ms var(--ease-out-emphasized),
+      scale var(--press-transition);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  [data-slot='switch-thumb'] {
+    transition: translate 150ms var(--default-transition-timing-function), scale var(--press-transition);
+  }
+
+  .pressable,
   .action-row {
-    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
-    transition-duration: 150ms;
-    transition-timing-function: var(--ease-out-emphasized);
+    transition: color 150ms var(--ease-out-emphasized), background-color 150ms var(--ease-out-emphasized),
+      border-color 150ms var(--ease-out-emphasized), box-shadow 150ms var(--ease-out-emphasized),
+      opacity var(--press-transition), scale var(--press-transition);
 
     &:not(:disabled, [aria-disabled='true']) {
       cursor: pointer;
@@ -207,6 +235,86 @@ html.dark,
     @media (prefers-reduced-motion: reduce) {
       transition: none;
     }
+  }
+}
+
+/* Radix Presence 根据 animationend 卸载；关键帧只负责保留节点，视觉属性由可反向的 transition 接管。 */
+@keyframes radix-exit {
+  to { visibility: hidden; }
+}
+
+@layer components {
+  [data-slot='select-trigger'][data-menu-mounted][data-state='closed'] {
+    pointer-events: auto;
+  }
+
+  [data-radix-popper-content-wrapper]:has(> .radix-transition[data-state='closed']) {
+    pointer-events: none;
+  }
+
+  .radix-transition,
+  .accordion-region {
+    --exit-duration: var(--duration-panel);
+
+    &[data-state='closed'] {
+      animation: radix-exit var(--exit-duration) step-end;
+      pointer-events: none !important;
+      interactivity: inert;
+    }
+  }
+
+  .radix-transition {
+    transition: opacity var(--exit-duration) var(--ease-out-cubic),
+      transform var(--exit-duration) var(--ease-out-cubic), filter var(--exit-duration) var(--ease-out-cubic);
+
+    @media (prefers-reduced-motion: no-preference) {
+      &.motion-panel { --closed-transform: scale(0.95); }
+      &.motion-popup {
+        --exit-duration: 220ms;
+        --closed-transform: translate(var(--slide-x, 0), var(--slide-y, 0)) scale(0.95);
+        --closed-filter: blur(8px);
+        &[data-side='bottom'] { --slide-y: -0.5rem; }
+        &[data-side='top'] { --slide-y: 0.5rem; }
+        &[data-side='right'] { --slide-x: -0.5rem; }
+        &[data-side='left'] { --slide-x: 0.5rem; }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      & { --exit-duration: 150ms; }
+    }
+
+    &[data-state='closed'] {
+      opacity: 0;
+      transform: var(--closed-transform, none);
+      filter: var(--closed-filter, none);
+    }
+
+    @starting-style {
+      opacity: 0;
+      transform: var(--closed-transform, none);
+      filter: var(--closed-filter, none);
+    }
+  }
+
+  /* Radix 测量时会临时关闭外层过渡；在内层过渡网格轨道，保留动态内容的自然高度。 */
+  .accordion-grid {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows var(--exit-duration) var(--ease-out-cubic);
+
+    @starting-style {
+      grid-template-rows: 0fr;
+    }
+  }
+
+  .accordion-region[data-state='closed'] > .accordion-grid {
+    grid-template-rows: 0fr;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .accordion-region[data-state='closed'] { animation: none; }
+    .accordion-grid { transition: none; }
   }
 }
 

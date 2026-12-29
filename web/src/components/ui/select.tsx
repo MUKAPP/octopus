@@ -4,7 +4,7 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { safeAreaCollisionPadding, useSafeAreaInsets } from "@/hooks/use-safe-area-insets"
-import { useFloatingLayerIndex } from "./floating-layer"
+import { useFloatingLayerIndex, useLayerTransition } from "./floating-layer"
 
 function Select({
   ...props
@@ -30,7 +30,7 @@ export const selectTriggerClassName =
 // 焦点环与边框都画在缩放的内层，Radix 仍用外层的固定尺寸定位弹层。
 function SelectTriggerContent({ children }: React.PropsWithChildren) {
   return (
-    <span className="flex size-full min-w-0 items-center justify-between gap-2 rounded-[inherit] border border-inherit bg-transparent px-3 py-2 shadow-xs dark:bg-background/50 motion-safe:transition-[scale,background-color,box-shadow] motion-safe:duration-150 ease-emphasized [&_svg:not([class*='text-'])]:text-muted-foreground *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+    <span className="flex size-full min-w-0 items-center justify-between gap-2 rounded-[inherit] border border-inherit bg-transparent px-3 py-2 shadow-xs dark:bg-background/50 [&_svg:not([class*='text-'])]:text-muted-foreground *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
       {children}
       <ChevronDownIcon aria-hidden="true" className="size-4 opacity-50" />
     </span>
@@ -71,6 +71,7 @@ function SelectTrigger({
 
 function SelectContent({
   className,
+  ref,
   children,
   position = "popper",
   align = "center",
@@ -81,12 +82,14 @@ function SelectContent({
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const insets = useSafeAreaInsets()
   const zIndex = useFloatingLayerIndex()
+  const { contentRef } = useLayerTransition(ref, '[role="option"][data-state="checked"]:not([data-disabled])')
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
+        ref={contentRef}
         data-slot="select-content"
         className={cn(
-          "scrollbar bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:zoom-in-95 motion-safe:data-[state=open]:blur-in-8 motion-safe:data-[state=closed]:blur-out-8 motion-safe:data-[side=bottom]:slide-in-from-top-2 motion-safe:data-[side=left]:slide-in-from-right-2 motion-safe:data-[side=right]:slide-in-from-left-2 motion-safe:data-[side=top]:slide-in-from-bottom-2 motion-safe:data-[state=closed]:data-[side=bottom]:slide-out-to-top-2 motion-safe:data-[state=closed]:data-[side=left]:slide-out-to-right-2 motion-safe:data-[state=closed]:data-[side=right]:slide-out-to-left-2 motion-safe:data-[state=closed]:data-[side=top]:slide-out-to-bottom-2 relative z-50 max-h-(--radix-select-content-available-height) min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl border shadow-md animation-duration-220 motion-reduce:animation-duration-150 [--tw-ease:cubic-bezier(0.25,0.46,0.45,0.94)]",
+          "radix-transition motion-popup scrollbar bg-popover text-popover-foreground relative z-50 max-h-(--radix-select-content-available-height) min-w-[8rem] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl border shadow-md",
           className
         )}
         position={position}

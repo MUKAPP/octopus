@@ -138,7 +138,7 @@ export function CreateDialogContent() {
             <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
                 <Accordion type="single" collapsible className="mb-4 w-full border rounded-xl bg-card">
                     <AccordionItem value="presets" className="border-none">
-                        <AccordionTrigger className="text-sm font-medium text-card-foreground py-3 px-4 hover:no-underline hover:bg-muted/30 rounded-xl transition-colors">
+                        <AccordionTrigger className="text-sm font-medium text-card-foreground py-3 px-4 hover:no-underline hover:bg-muted/30 rounded-xl">
                             {t('presetTitle')}
                         </AccordionTrigger>
                         <AccordionContent className="pt-4 px-4 pb-4 space-y-3 border-t">

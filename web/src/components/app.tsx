@@ -188,29 +188,46 @@ export function AppContainer() {
     const [pageModuleImported, setPageModuleImported] = useState(false);
     const onPageModuleImported = useCallback(() => setPageModuleImported(true), []);
 
-    // 触屏浏览器可能到合成 click 时才匹配 :active；滚动接管手势时用 pointercancel 复原。
+    // 只延长快点的视觉反馈，不拦截或推迟 click。触屏合成的 :active 不再重复触发按压。
     useEffect(() => {
-        let pressed: HTMLElement | null = null;
+        let pressed: { control: HTMLElement; pointerId: number; releaseAt?: number; released: boolean } | null = null;
+        let frame = 0;
         const clear = () => {
-            pressed?.removeAttribute('data-touch-pressed');
+            cancelAnimationFrame(frame);
+            pressed?.control.removeAttribute('data-pointer-pressed');
             pressed = null;
         };
-        const onPointer = (event: PointerEvent) => {
-            if (event.pointerType !== 'touch' || !event.isPrimary) return;
+        const paint = (now: number) => {
+            if (!pressed) return;
+            // 从首个渲染帧计时，即使按下和松开发生在同一帧也能看到反馈。
+            pressed.releaseAt ??= now + 50;
+            if (!pressed.released) return;
+            if (now >= pressed.releaseAt) clear();
+            else frame = requestAnimationFrame(paint);
+        };
+        const onPointerDown = (event: PointerEvent) => {
+            if (!event.isPrimary || event.button !== 0) return;
             clear();
-            if (event.type !== 'pointerdown' || !(event.target instanceof Element)) return;
-            const control = event.target.closest<HTMLElement>('.pressable, .action-row, .select-control, [data-slot="switch"]');
+            if (!(event.target instanceof Element)) return;
+            const control = event.target.closest<HTMLElement>('.pressable, .action-row, .select-control, [data-slot="switch"], .press-label');
             if (!control || control.matches(':disabled, [aria-disabled="true"]')) return;
-            pressed = control;
-            pressed.setAttribute('data-touch-pressed', '');
+            pressed = { control, pointerId: event.pointerId, released: false };
+            control.setAttribute('data-pointer-pressed', '');
+            frame = requestAnimationFrame(paint);
+        };
+        const onPointerEnd = (event: PointerEvent) => {
+            if (!pressed || event.pointerId !== pressed.pointerId) return;
+            if (event.type === 'pointercancel') return clear();
+            pressed.released = true;
+            if (pressed.releaseAt !== undefined) paint(performance.now());
         };
 
         const events = new AbortController();
         const options = { capture: true, passive: true, signal: events.signal };
-        document.addEventListener('pointerdown', onPointer, options);
-        document.addEventListener('pointerup', onPointer, options);
-        document.addEventListener('pointercancel', onPointer, options);
-        window.addEventListener('blur', clear, options);
+        document.addEventListener('pointerdown', onPointerDown, options);
+        document.addEventListener('pointerup', onPointerEnd, options);
+        document.addEventListener('pointercancel', onPointerEnd, options);
+        window.addEventListener('blur', clear, { signal: events.signal });
         return () => {
             events.abort();
             clear();
