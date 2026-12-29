@@ -6,7 +6,7 @@
 
 将 `minimal-field-rewrite/` 整个目录复制到服务启动参数 `--extensions-dir` 指定的扩展根目录，保持 `<root>/minimal-field-rewrite/1.0.0/{manifest.yaml,main.js}` 布局。只复制文件不会授权或运行脚本。
 
-在扩展中心扫描并安装 `minimal-field-rewrite@1.0.0`，显式授予 `request.read.outbound`、`request.write.outbound`、`config.read`，启用扩展后添加一条渠道绑定（`enabled: true`、`mode: enforce`），再对该渠道发起正常聊天请求。无需安装会话保护扩展。不要对不支持 `temperature` 的模型绑定本例。
+打开扩展中心的「可用扩展」，待自动扫描完成后安装 `minimal-field-rewrite@1.0.0`，显式授予 `request.read.outbound`、`request.write.outbound`、`config.read`，启用扩展后添加一条渠道绑定（`enabled: true`、`mode: enforce`），再对该渠道发起正常聊天请求。无需安装会话保护扩展。不要对不支持 `temperature` 的模型绑定本例。
 
 ## 离线检查
 

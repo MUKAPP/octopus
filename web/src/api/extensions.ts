@@ -404,6 +404,8 @@ export const DANGEROUS_PERMISSIONS = new Set([
 export const extensionQueryKeys = {
     all: ['extensions'] as const,
     list: () => ['extensions', 'list'] as const,
+    // 安装和配置变更不会修改磁盘上的包，刷新管理数据时不必重新扫描。
+    packages: ['extension-packages'] as const,
     detail: (id: string) => ['extensions', 'detail', id] as const,
     bindings: (extId?: string) => ['extensions', 'bindings', extId ?? ''] as const,
     uiGrants: (extId?: string) => ['extensions', 'ui-grants', extId ?? ''] as const,
@@ -478,9 +480,17 @@ export function useExtensionDetail(id: string | null) {
     });
 }
 
-export function useScanExtensions() {
-    return useMutation({
-        mutationFn: () => apiRequest<ScanExtensionsResponse>('/api/v1/extensions/scan', { method: 'POST', body: {} }),
+export function useScanExtensions(enabled: boolean) {
+    return useQuery({
+        queryKey: extensionQueryKeys.packages,
+        queryFn: ({ signal }) => apiRequest<ScanExtensionsResponse>('/api/v1/extensions/scan', {
+            method: 'POST', body: {}, signal,
+        }),
+        enabled,
+        staleTime: 0,
+        gcTime: 0,
+        retry: false,
+        networkMode: 'always',
     });
 }
 

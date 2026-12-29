@@ -1,11 +1,19 @@
-import { useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
 import {
     AlertTriangle,
     CheckCircle2,
+    ChevronRight,
     ChevronsUpDown,
+    FileJson,
+    Gauge,
+    Layers,
+    MoreHorizontal,
+    Settings2,
+    SlidersHorizontal,
+    type LucideIcon,
     Plus,
     Crosshair,
     Download,
@@ -82,6 +90,16 @@ import {
     AlertDialogTitle,
     AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import {
+    MorphingDialog,
+    MorphingDialogClose,
+    MorphingDialogContainer,
+    MorphingDialogContent,
+    MorphingDialogDescription,
+    MorphingDialogTitle,
+    MorphingDialogTrigger,
+} from '@/components/ui/morphing-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -124,6 +142,32 @@ function useManagementError() {
         ? t('revisionConflict') : error.message);
 }
 
+function ExtensionSection({ title, icon: Icon, expanded = false, inset = false, children }: {
+    title: string;
+    icon: LucideIcon;
+    expanded?: boolean;
+    inset?: boolean;
+    children: ReactNode;
+}) {
+    return (
+        <Accordion type="single" collapsible key={String(expanded)} defaultValue={expanded ? 'details' : undefined}
+            className={inset ? 'rounded-2xl border border-border' : 'rounded-3xl border border-border bg-card'}>
+            <AccordionItem value="details">
+                <AccordionTrigger className={inset
+                    ? 'items-center rounded-2xl px-3 py-3 hover:bg-muted/30 hover:no-underline'
+                    : 'items-center rounded-3xl px-4 py-4 text-base font-semibold hover:bg-muted/30 hover:no-underline'}>
+                    <span className="flex min-w-0 items-center gap-2">
+                        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{title}
+                    </span>
+                </AccordionTrigger>
+                <AccordionContent className={inset ? 'space-y-3 px-3 pb-3 pt-1' : 'space-y-3 px-4 pb-4 pt-1'}>
+                    {children}
+                </AccordionContent>
+            </AccordionItem>
+        </Accordion>
+    );
+}
+
 function ConfigurationPanel() {
     const t = useTranslations('extensions');
     const reportError = useManagementError();
@@ -144,7 +188,7 @@ function ConfigurationPanel() {
             onError: reportError,
         });
     };
-    return <section className="mt-3 space-y-3">
+    return <ExtensionSection title={t('configuration.title')} icon={FileJson}>
         <div className="flex flex-wrap items-center justify-between gap-2">
 
             <Button variant="outline" size="sm" className="h-9 rounded-xl" disabled={exportConfig.isPending}
@@ -182,7 +226,7 @@ function ConfigurationPanel() {
             {!!result.skipped_extensions?.length && <p className="text-amber-600 dark:text-amber-400">
                 {t('configuration.skipped', { ids: result.skipped_extensions.join(', ') })}</p>}
         </div>}
-    </section>;
+    </ExtensionSection>;
 }
 
 function parseJSONObject(raw?: string): Record<string, unknown> {
@@ -395,388 +439,407 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
     };
 
     return (
-        <section className="space-y-4 rounded-3xl border border-border bg-card p-4 text-card-foreground sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-semibold">{ext.name || ext.id}</h3>
-                        <Badge variant="outline" className="font-mono text-[11px]">
-                            {ext.id}@{ext.version}
-                        </Badge>
-                        {ext.enabled && !item.available && <Badge variant="destructive">{t('status.unavailable')}</Badge>}
-                        {pluginRuntime && (
-                            <Badge variant={pluginRuntime.status === 'active' ? 'secondary' : 'destructive'} className="text-[11px]">
-                                {t('installed.uiStatusLabel')}: {pluginRuntime.status === 'active' ? t('status.active') : t('status.failed')}
-                            </Badge>
-                        )}
-                    </div>
-                    {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        <MorphingDialog>
+            <article className="relative flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card p-4 text-card-foreground">
+                <MorphingDialogTrigger className="group/card flex flex-1 flex-col gap-2 rounded-xl"
+                    ariaLabel={`${t('installed.manage')}: ${ext.name || ext.id}`}>
+                    <header className="flex min-h-7 items-center gap-2 pr-12">
+                        <h3 className="min-w-0 truncate text-lg font-bold" title={ext.name || ext.id}>{ext.name || ext.id}</h3>
+                        <span className="max-w-28 truncate rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground" title={ext.version}>
+                            {ext.version}
+                        </span>
+                    </header>
+                    <p className="-mt-1 truncate font-mono text-xs text-muted-foreground" title={ext.id}>{ext.id}</p>
+                    {description && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{description}</p>}
+                    {(!ext.enabled || !item.available || pluginRuntime) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {!ext.enabled && <Badge variant="secondary">{t('installed.serverOff')}</Badge>}
+                            {ext.enabled && !item.available && <Badge variant="destructive">{t('status.unavailable')}</Badge>}
+                            {pluginRuntime && (
+                                <Badge variant={pluginRuntime.status === 'active' ? 'secondary' : 'destructive'} className="text-[11px]">
+                                    {t('installed.uiStatusLabel')}: {pluginRuntime.status === 'active' ? t('status.active') : t('status.failed')}
+                                </Badge>
+                            )}
+                        </div>
+                    )}
                     {ext.enabled && !item.available && item.unavailable_reason && (
-                        <p className="text-xs text-destructive">{t.has(`reasons.${item.unavailable_reason}`)
+                        <p className="break-all text-xs text-destructive">{t.has(`reasons.${item.unavailable_reason}`)
                             ? t(`reasons.${item.unavailable_reason}`) : item.unavailable_reason}</p>
                     )}
                     {pluginRuntime?.error && (
-                        <p className="text-xs text-destructive">{pluginRuntime.error}</p>
+                        <p className="break-all text-xs text-destructive">{pluginRuntime.error}</p>
                     )}
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-2">
-                        <Label htmlFor={`ext-en-${ext.id}`} className="text-xs text-muted-foreground">
-                        {t(ext.enabled ? 'installed.serverOn' : 'installed.serverOff')}
-                        </Label>
-                        <Switch
-                            id={`ext-en-${ext.id}`}
-                            checked={ext.enabled}
-                            disabled={enableMutation.isPending}
-                            onCheckedChange={(checked) => {
-                                enableMutation.mutate(
-                                    { id: ext.id, enabled: checked, expected_revision: ext.revision },
-                                    {
-                                        onSuccess: () =>
-                                            toast.success(
-                                                checked
-                                                    ? t('installed.toast.enabled')
-                                                    : t('installed.toast.disabled'),
-                                            ),
-                                        onError: reportError,
-                                    },
-                                );
-                            }}
-                        />
-                    </div>
-                </div>
-            </div>
-            {Array.isArray(manifest.hooks) && manifest.hooks.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button variant="outline" size="sm" className="h-9 rounded-xl" onClick={onBind}>
-                        <Plus className="size-4" />{t('bindings.createTitle')}
-                    </Button>
-                    {manifest.hooks.some((hook) => REQUEST_STAGES.includes(hook)) && (
-                        <Button variant="outline" size="sm" className="h-9 rounded-xl" onClick={onTest}>
-                            <Play className="size-4" />{t('tabs.dryRun')}
+                    <span className="mt-auto flex items-center gap-2 pt-1 text-sm font-medium text-muted-foreground transition-colors group-hover/card:text-foreground motion-reduce:transition-none">
+                        <Settings2 className="size-4 shrink-0" aria-hidden="true" />{t('installed.manage')}
+                        <ChevronRight className="ml-auto size-4 shrink-0" aria-hidden="true" />
+                    </span>
+                </MorphingDialogTrigger>
+                <Label className="absolute right-4 top-3 flex size-9 cursor-pointer items-center justify-center" htmlFor={`ext-en-${ext.id}`}
+                    title={t(ext.enabled ? 'installed.serverOn' : 'installed.serverOff')}>
+                    <Switch
+                        id={`ext-en-${ext.id}`}
+                        aria-label={`${ext.name || ext.id}: ${t(ext.enabled ? 'installed.serverOn' : 'installed.serverOff')}`}
+                        checked={ext.enabled}
+                        disabled={enableMutation.isPending}
+                        onCheckedChange={(checked) => {
+                            enableMutation.mutate(
+                                { id: ext.id, enabled: checked, expected_revision: ext.revision },
+                                {
+                                    onSuccess: () =>
+                                        toast.success(
+                                            checked
+                                                ? t('installed.toast.enabled')
+                                                : t('installed.toast.disabled'),
+                                        ),
+                                    onError: reportError,
+                                },
+                            );
+                        }}
+                    />
+                </Label>
+                {Array.isArray(manifest.hooks) && manifest.hooks.length > 0 && (
+                    <div className="flex flex-wrap gap-2 border-t pt-3">
+                        <Button variant="secondary" size="sm" className="flex-1" onClick={onBind}>
+                            <Plus />{t('bindings.createTitle')}
                         </Button>
-                    )}
-                </div>
-            )}
-            <details className="space-y-3">
-                <summary className="cursor-pointer text-sm font-medium text-primary">{t('installed.manage')}</summary>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    <span>{t('installed.runtime')}: {ext.runtime || t('installed.runtimeNone')}</span>
-                    <span className="break-all">{t('installed.digest')}: <code>{ext.content_digest}</code></span>
-                </div>
-                {(allEditablePerms.length > 0 || editingPerms) && (
-                    <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-muted-foreground">{t('installed.permissions')}</span>
-                            <div className="flex items-center gap-2">
-                                {editingPerms ? (
-                                    <>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            className="h-7 rounded-lg text-xs"
-                                            onClick={() => {
-                                                setDraftPerms(grantedPerms);
-                                                setEditingPerms(false);
-                                            }}
-                                        >
-                                            {tCommon('cancel')}
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            className="h-7 rounded-lg text-xs"
-                                            disabled={updatePermissionsMutation.isPending}
-                                            onClick={handleSavePermissions}
-                                        >
-                                            {t('installed.savePermissions')}
-                                        </Button>
-                                    </>
-                                ) : (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="ghost"
-                                        className="h-7 gap-1 rounded-lg text-xs"
-                                        onClick={() => {
-                                            setDraftPerms(grantedPerms);
-                                            setEditingPerms(true);
-                                        }}
-                                    >
-                                        <Pencil className="size-3" />
-                                        {t('installed.editPermissions')}
-                                    </Button>
-                                )}
-                            </div>
-                        </div>
-                        {editingPerms ? (
-                            <div className="flex flex-wrap gap-2">
-                                {allEditablePerms.map((perm) => {
-                                    const dangerous = DANGEROUS_PERMISSIONS.has(perm);
-                                    const checked = draftPerms.includes(perm);
-                                    return (
-                                        <label
-                                            key={perm}
-                                            className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs"
-                                        >
-                                            <input
-                                                type="checkbox"
-                                                checked={checked}
-                                                onChange={(e) => {
-                                                    setDraftPerms((prev) =>
-                                                        e.target.checked
-                                                            ? Array.from(new Set([...prev, perm]))
-                                                            : prev.filter((p) => p !== perm),
-                                                    );
-                                                }}
-                                            />
-                                        <PermissionLabel permission={perm} />
-                                            {dangerous && (
-                                                <Badge variant="destructive" className="px-1 py-0 text-[10px]">
-                                                    {t('installed.dangerousBadge')}
-                                                </Badge>
-                                            )}
-                                        </label>
-                                    );
-                                })}
-                            </div>
-                        ) : grantedPerms.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5">
-                                {grantedPerms.map((perm) => {
-                                    const dangerous = DANGEROUS_PERMISSIONS.has(perm);
-                                    return (
-                                        <Badge
-                                            key={perm}
-                                            variant={dangerous ? 'destructive' : 'outline'}
-                                            className="gap-1 font-mono text-[10px]"
-                                        >
-                                            {dangerous && <AlertTriangle className="size-3" />}
-                                    <PermissionLabel permission={perm} />
-                                            {dangerous && <span>({t('installed.dangerousBadge')})</span>}
-                                        </Badge>
-                                    );
-                                })}
-                            </div>
-                        ) : (
-                            <p className="text-xs text-muted-foreground">{t('installed.noPermissions')}</p>
+                        {manifest.hooks.some((hook) => REQUEST_STAGES.includes(hook)) && (
+                            <Button variant="secondary" size="sm" className="flex-1" onClick={onTest}>
+                                <Play />{t('tabs.dryRun')}
+                            </Button>
                         )}
                     </div>
                 )}
-
-                <AlertDialog open={confirmDangerousPermsOpen} onOpenChange={setConfirmDangerousPermsOpen}>
-                    <AlertDialogContent>
-                        <AlertDialogHeader>
-                            <AlertDialogTitle>{t('installed.dangerousPermsConfirmTitle')}</AlertDialogTitle>
-                            <AlertDialogDescription>
-                                {t('installed.dangerousPermsConfirmDesc')}
-                            </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <div className="flex flex-wrap gap-1.5">
-                            {draftPerms
-                                .filter((p) => DANGEROUS_PERMISSIONS.has(p) && !grantedPerms.includes(p))
-                                .map((p) => (
-                                    <Badge key={p} variant="destructive" className="font-mono text-[10px]">
-                                    <PermissionLabel permission={p} />
-                                    </Badge>
-                                ))}
+            </article>
+            <MorphingDialogContainer>
+                <MorphingDialogContent className="flex max-h-full w-full flex-col rounded-3xl bg-card px-4 py-5 text-card-foreground sm:px-6 md:max-w-2xl">
+                    <MorphingDialogTitle className="mb-4 flex shrink-0 items-start justify-between gap-2">
+                        <div className="min-w-0">
+                            <h2 className="truncate text-2xl font-bold" title={ext.name || ext.id}>{ext.name || ext.id}</h2>
+                            <p className="mt-1 truncate text-sm text-muted-foreground">{t('installed.manage')} · {ext.version}</p>
                         </div>
-                        <AlertDialogFooter>
-                            <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
-                            <AlertDialogAction variant="destructive" onClick={submitPermissionsUpdate}>
-                                {t('installed.savePermissions')}
-                            </AlertDialogAction>
-                        </AlertDialogFooter>
-                    </AlertDialogContent>
-                </AlertDialog>
-
-                {(hasUIClient || grants.some((g) => g.enabled)) && (
-                    <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 text-xs font-semibold">
-                                {uiTrust === 'trusted-page' ? (
-                                    <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
+                        <MorphingDialogClose className="relative top-0 right-0 shrink-0" />
+                    </MorphingDialogTitle>
+                    <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-1 [overflow-wrap:anywhere]">
+                        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+                        <div className="break-all font-mono text-xs text-muted-foreground">{ext.id}@{ext.version}</div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                            <span>{t('installed.runtime')}: {ext.runtime || t('installed.runtimeNone')}</span>
+                            <span className="break-all">{t('installed.digest')}: <code>{ext.content_digest}</code></span>
+                        </div>
+                        {(allEditablePerms.length > 0 || editingPerms) && (
+                            <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-sm font-semibold">{t('installed.permissions')}</span>
+                                    <div className="flex items-center gap-2">
+                                        {editingPerms ? (
+                                            <>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-8 rounded-xl text-xs"
+                                                    onClick={() => {
+                                                        setDraftPerms(grantedPerms);
+                                                        setEditingPerms(false);
+                                                    }}
+                                                >
+                                                    {tCommon('cancel')}
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    className="h-8 rounded-xl text-xs"
+                                                    disabled={updatePermissionsMutation.isPending}
+                                                    onClick={handleSavePermissions}
+                                                >
+                                                    {t('installed.savePermissions')}
+                                                </Button>
+                                            </>
+                                        ) : (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-8 gap-1 rounded-xl text-xs"
+                                                onClick={() => {
+                                                    setDraftPerms(grantedPerms);
+                                                    setEditingPerms(true);
+                                                }}
+                                            >
+                                                <Pencil className="size-3" />
+                                                {t('installed.editPermissions')}
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                                {editingPerms ? (
+                                    <div className="flex flex-wrap gap-2">
+                                        {allEditablePerms.map((perm) => {
+                                            const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                                            const checked = draftPerms.includes(perm);
+                                            return (
+                                                <label
+                                                    key={perm}
+                                                    className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs transition-colors hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
+                                                >
+                                                    <input
+                                                        type="checkbox" className="size-3.5 shrink-0 accent-primary"
+                                                        checked={checked}
+                                                        onChange={(e) => {
+                                                            setDraftPerms((prev) =>
+                                                                e.target.checked
+                                                                    ? Array.from(new Set([...prev, perm]))
+                                                                    : prev.filter((p) => p !== perm),
+                                                            );
+                                                        }}
+                                                    />
+                                                    <PermissionLabel permission={perm} />
+                                                    {dangerous && (
+                                                        <Badge variant="destructive" className="px-1 py-0 text-[10px]">
+                                                            {t('installed.dangerousBadge')}
+                                                        </Badge>
+                                                    )}
+                                                </label>
+                                            );
+                                        })}
+                                    </div>
+                                ) : grantedPerms.length > 0 ? (
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {grantedPerms.map((perm) => {
+                                            const dangerous = DANGEROUS_PERMISSIONS.has(perm);
+                                            return (
+                                                <Badge
+                                                    key={perm}
+                                                    variant={dangerous ? 'destructive' : 'outline'}
+                                                    className="max-w-full gap-1 whitespace-normal text-xs"
+                                                >
+                                                    {dangerous && <AlertTriangle className="size-3" />}
+                                                    <PermissionLabel permission={perm} />
+                                                    {dangerous && <span>({t('installed.dangerousBadge')})</span>}
+                                                </Badge>
+                                            );
+                                        })}
+                                    </div>
                                 ) : (
-                                    <ShieldCheck className="size-4 text-primary" />
+                                    <p className="text-xs text-muted-foreground">{t('installed.noPermissions')}</p>
                                 )}
-                                <span>{t('installed.uiGrantTitle')}</span>
-                                <Badge variant="outline" className="text-[10px]">
-                                    {hasUIClient ? uiTrust : activeGrant?.trust_mode}
-                                </Badge>
-                                <Badge variant={activeGrant ? 'secondary' : 'outline'} className="text-[10px]">
-                                    {activeGrant ? t('installed.uiGranted') : t('installed.uiNotGranted')}
-                                </Badge>
                             </div>
-                            <div className="flex items-center gap-2">
-                                <Select value={surface} onValueChange={(v) => setSurface(v as 'admin' | 'apikey')}>
-                                    <SelectTrigger className="h-8 w-28 rounded-xl text-xs" aria-label={t('installed.uiSurface')}>
-                                        <SelectValue />
+                        )}
+
+                        <AlertDialog open={confirmDangerousPermsOpen} onOpenChange={setConfirmDangerousPermsOpen}>
+                            <AlertDialogContent>
+                                <AlertDialogHeader>
+                                    <AlertDialogTitle>{t('installed.dangerousPermsConfirmTitle')}</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                        {t('installed.dangerousPermsConfirmDesc')}
+                                    </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {draftPerms
+                                        .filter((p) => DANGEROUS_PERMISSIONS.has(p) && !grantedPerms.includes(p))
+                                        .map((p) => (
+                                            <Badge key={p} variant="destructive" className="font-mono text-[10px]">
+                                            <PermissionLabel permission={p} />
+                                            </Badge>
+                                        ))}
+                                </div>
+                                <AlertDialogFooter>
+                                    <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
+                                    <AlertDialogAction variant="destructive" onClick={submitPermissionsUpdate}>
+                                        {t('installed.savePermissions')}
+                                    </AlertDialogAction>
+                                </AlertDialogFooter>
+                            </AlertDialogContent>
+                        </AlertDialog>
+
+                        {(hasUIClient || grants.some((g) => g.enabled)) && (
+                            <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/30 p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                                        {uiTrust === 'trusted-page' ? (
+                                            <ShieldAlert className="size-4 text-amber-600 dark:text-amber-400" />
+                                        ) : (
+                                            <ShieldCheck className="size-4 text-primary" />
+                                        )}
+                                        <span>{t('installed.uiGrantTitle')}</span>
+                                        <Badge variant="outline" className="text-[10px]">
+                                            {hasUIClient ? uiTrust : activeGrant?.trust_mode}
+                                        </Badge>
+                                        <Badge variant={activeGrant ? 'secondary' : 'outline'} className="text-[10px]">
+                                            {activeGrant ? t('installed.uiGranted') : t('installed.uiNotGranted')}
+                                        </Badge>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Select value={surface} onValueChange={(v) => setSurface(v as 'admin' | 'apikey')}>
+                                            <SelectTrigger className="h-8 w-28 rounded-xl text-xs" aria-label={t('installed.uiSurface')}>
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                    {availableSurfaces.map((key) => <SelectItem key={key} value={key}>{t(`installed.surfaces.${key}`)}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                        {hasUIClient && surfaces.includes(surface) && (!activeGrant || activeGrant.version !== ext.version || activeGrant.asset_digest !== uiAssetDigest) && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                className="h-8 rounded-xl text-xs"
+                                                disabled={approveUIGrant.isPending}
+                                                onClick={handleApproveUI}
+                                            >
+                                                {t('installed.uiApprove')}
+                                            </Button>
+                                        )}
+                                        {activeGrant && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-8 rounded-xl text-xs"
+                                                disabled={revokeUIGrant.isPending}
+                                                onClick={handleRevokeUI}
+                                            >
+                                                {t('installed.uiRevoke')}
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                                {uiAssetDigest && (
+                                    <div className="text-[11px] text-muted-foreground">
+                                        {t('installed.uiDigest')}: <code className="font-mono break-all">{uiAssetDigest}</code>
+                                    </div>
+                                )}
+                                <p className={uiTrust === 'trusted-page' ? 'text-xs text-amber-700 dark:text-amber-300' : 'text-xs text-muted-foreground'}>
+                                    {t(trustHint)}
+                                </p>
+                            </div>
+                        )}
+
+                        <AlertDialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
+                            <AlertDialogContent>
+                                <AlertDialogHeader>
+                                    <AlertDialogTitle>{t('installed.uiApproveDialogTitle')}</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                    {t(trustHint)}
+                                    </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <dl className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3 text-xs">
+                                    <div className="flex flex-wrap justify-between gap-2">
+                                        <dt className="text-muted-foreground">{t('audits.extension')}</dt>
+                                        <dd className="font-mono font-semibold">{ext.id}@{ext.version}</dd>
+                                    </div>
+                                    <div className="flex flex-wrap justify-between gap-2">
+                                        <dt className="text-muted-foreground">{t('installed.uiSurface')}</dt>
+                                    <dd>{t(`installed.surfaces.${surface}`)}</dd>
+                                    </div>
+                                    <div className="flex flex-wrap justify-between gap-2">
+                                        <dt className="text-muted-foreground">{t('installed.uiTrustMode')}</dt>
+                                        <dd className="font-mono">{resolvedTrustMode}</dd>
+                                    </div>
+                                    <div className="flex flex-col gap-1">
+                                        <dt className="text-muted-foreground">{t('installed.uiDigest')}</dt>
+                                        <dd className="break-all font-mono text-[11px]">
+                                            {uiAssetDigest || t('installed.uiDigestUnknown')}
+                                        </dd>
+                                    </div>
+                                    <div className="flex flex-col gap-1">
+                                        <dt className="text-muted-foreground">{t('installed.uiCapabilities')}</dt>
+                                        <dd className="flex flex-wrap gap-1">
+                                            {uiCapabilities.length > 0 ? (
+                                                uiCapabilities.map((cap) => (
+                                                    <Badge key={cap} variant="outline" className="font-mono text-[10px]">
+                                                        {cap}
+                                                    </Badge>
+                                                ))
+                                            ) : (
+                                                <span className="text-muted-foreground">{t('installed.uiNoCapabilities')}</span>
+                                            )}
+                                        </dd>
+                                    </div>
+                                </dl>
+                                <AlertDialogFooter>
+                                    <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
+                                    <AlertDialogAction disabled={approveUIGrant.isPending} onClick={confirmApproveUI}>
+                                        {t(resolvedTrustMode === 'trusted-page' ? 'installed.uiApproveConfirmAction' : 'installed.uiApprove')}
+                                    </AlertDialogAction>
+                                </AlertDialogFooter>
+                            </AlertDialogContent>
+                        </AlertDialog>
+
+                        <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-semibold">{t('installed.configTitle')}</span>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-8 rounded-xl text-xs"
+                                    disabled={updateConfigMutation.isPending}
+                                    onClick={handleSaveConfig}
+                                >
+                                    {t('installed.saveConfig')}
+                                </Button>
+                            </div>
+                            <DeclarativeConfigForm
+                                schema={configSchema}
+                                value={configObj}
+                                onChange={handleFormConfigChange}
+                            />
+                            <ExtensionSection inset expanded={!configSchema?.properties} title={t('installed.configJson')} icon={FileJson}>
+                                <textarea
+                                    id={`ext-cfg-json-${ext.id}`}
+                                    aria-label={t('installed.configJson')} rows={5}
+                                    value={configText}
+                                    onChange={(e) => {
+                                        setConfigText(e.target.value);
+                                        try {
+                                            const parsed = JSON.parse(e.target.value) as unknown;
+                                            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                                                setConfigObj(parsed as Record<string, unknown>);
+                                            }
+                                        } catch {
+                                            // 保留草稿文本，点击保存时校验。
+                                        }
+                                    }}
+                                    className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                                />
+                            </ExtensionSection>
+                        </div>
+
+                        {releases.length > 1 && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <History className="size-3.5 text-muted-foreground" />
+                                <span className="text-muted-foreground">{t('installed.rollbackTitle')}</span>
+                                <Select value={rollbackVersion} onValueChange={setRollbackVersion}>
+                                    <SelectTrigger className="h-8 w-36 rounded-xl text-xs">
+                                        <SelectValue placeholder={ext.version} />
                                     </SelectTrigger>
                                     <SelectContent>
-                                            {availableSurfaces.map((key) => <SelectItem key={key} value={key}>{t(`installed.surfaces.${key}`)}</SelectItem>)}
+                                        {releases
+                                            .filter((r) => r.version !== ext.version)
+                                            .map((r) => (
+                                                <SelectItem key={r.id} value={r.version}>
+                                                    {r.version}
+                                                </SelectItem>
+                                            ))}
                                     </SelectContent>
                                 </Select>
-                                {hasUIClient && surfaces.includes(surface) && (!activeGrant || activeGrant.version !== ext.version || activeGrant.asset_digest !== uiAssetDigest) && (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        className="h-8 rounded-xl text-xs"
-                                        disabled={approveUIGrant.isPending}
-                                        onClick={handleApproveUI}
-                                    >
-                                        {t('installed.uiApprove')}
-                                    </Button>
-                                )}
-                                {activeGrant && (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-8 rounded-xl text-xs"
-                                        disabled={revokeUIGrant.isPending}
-                                        onClick={handleRevokeUI}
-                                    >
-                                        {t('installed.uiRevoke')}
-                                    </Button>
-                                )}
-                            </div>
-                        </div>
-                        {uiAssetDigest && (
-                            <div className="text-[11px] text-muted-foreground">
-                                {t('installed.uiDigest')}: <code className="font-mono break-all">{uiAssetDigest}</code>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 rounded-xl text-xs"
+                                    disabled={!rollbackVersion || rollbackMutation.isPending}
+                                    onClick={handleRollback}
+                                >
+                                    {t('installed.rollback')}
+                                </Button>
                             </div>
                         )}
-                        <p className={uiTrust === 'trusted-page' ? 'text-xs text-amber-700 dark:text-amber-300' : 'text-xs text-muted-foreground'}>
-                            {t(trustHint)}
-                        </p>
-                    </div>
-                )}
-
-                <AlertDialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
-                    <AlertDialogContent>
-                        <AlertDialogHeader>
-                            <AlertDialogTitle>{t('installed.uiApproveDialogTitle')}</AlertDialogTitle>
-                            <AlertDialogDescription>
-                            {t(trustHint)}
-                            </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <dl className="space-y-2 rounded-2xl border border-border bg-muted/30 p-3 text-xs">
-                            <div className="flex flex-wrap justify-between gap-2">
-                                <dt className="text-muted-foreground">{t('audits.extension')}</dt>
-                                <dd className="font-mono font-semibold">{ext.id}@{ext.version}</dd>
-                            </div>
-                            <div className="flex flex-wrap justify-between gap-2">
-                                <dt className="text-muted-foreground">{t('installed.uiSurface')}</dt>
-                            <dd>{t(`installed.surfaces.${surface}`)}</dd>
-                            </div>
-                            <div className="flex flex-wrap justify-between gap-2">
-                                <dt className="text-muted-foreground">{t('installed.uiTrustMode')}</dt>
-                                <dd className="font-mono">{resolvedTrustMode}</dd>
-                            </div>
-                            <div className="flex flex-col gap-1">
-                                <dt className="text-muted-foreground">{t('installed.uiDigest')}</dt>
-                                <dd className="break-all font-mono text-[11px]">
-                                    {uiAssetDigest || t('installed.uiDigestUnknown')}
-                                </dd>
-                            </div>
-                            <div className="flex flex-col gap-1">
-                                <dt className="text-muted-foreground">{t('installed.uiCapabilities')}</dt>
-                                <dd className="flex flex-wrap gap-1">
-                                    {uiCapabilities.length > 0 ? (
-                                        uiCapabilities.map((cap) => (
-                                            <Badge key={cap} variant="outline" className="font-mono text-[10px]">
-                                                {cap}
-                                            </Badge>
-                                        ))
-                                    ) : (
-                                        <span className="text-muted-foreground">{t('installed.uiNoCapabilities')}</span>
-                                    )}
-                                </dd>
-                            </div>
-                        </dl>
-                        <AlertDialogFooter>
-                            <AlertDialogCancel>{tCommon('cancel')}</AlertDialogCancel>
-                            <AlertDialogAction disabled={approveUIGrant.isPending} onClick={confirmApproveUI}>
-                            {t(resolvedTrustMode === 'trusted-page' ? 'installed.uiApproveConfirmAction' : 'installed.uiApprove')}
-                            </AlertDialogAction>
-                        </AlertDialogFooter>
-                    </AlertDialogContent>
-                </AlertDialog>
-
-                <div className="space-y-2 rounded-2xl border border-border/80 bg-background/60 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold">{t('installed.configTitle')}</span>
-                        <Button
-                            type="button"
-                            size="sm"
-                            className="h-7 rounded-lg text-xs"
-                            disabled={updateConfigMutation.isPending}
-                            onClick={handleSaveConfig}
-                        >
-                            {t('installed.saveConfig')}
+                        <Button variant="ghost" className="text-destructive" size="sm" onClick={() => setConfirmUninstall(true)}>
+                            <Trash2 className="size-4" />{t('installed.uninstall')}
                         </Button>
-                    </div>
-                    <DeclarativeConfigForm
-                        schema={configSchema}
-                        value={configObj}
-                        onChange={handleFormConfigChange}
-                    />
-                    <details open={!configSchema?.properties} className="space-y-2">
-                        <summary className="cursor-pointer text-xs text-muted-foreground">{t('installed.configJson')}</summary>
-                        <textarea
-                            id={`ext-cfg-json-${ext.id}`}
-                            aria-label={t('installed.configJson')} rows={5}
-                            value={configText}
-                            onChange={(e) => {
-                                setConfigText(e.target.value);
-                                try {
-                                    const parsed = JSON.parse(e.target.value) as unknown;
-                                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                                        setConfigObj(parsed as Record<string, unknown>);
-                                    }
-                                } catch {
-                                    // 保留草稿文本，点击保存时校验。
-                                }
-                            }}
-                            className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
-                        />
-                    </details>
-                </div>
-
-                {releases.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <History className="size-3.5 text-muted-foreground" />
-                        <span className="text-muted-foreground">{t('installed.rollbackTitle')}</span>
-                        <Select value={rollbackVersion} onValueChange={setRollbackVersion}>
-                            <SelectTrigger className="h-8 w-36 rounded-xl text-xs">
-                                <SelectValue placeholder={ext.version} />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {releases
-                                    .filter((r) => r.version !== ext.version)
-                                    .map((r) => (
-                                        <SelectItem key={r.id} value={r.version}>
-                                            {r.version}
-                                        </SelectItem>
-                                    ))}
-                            </SelectContent>
-                        </Select>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-8 rounded-xl text-xs"
-                            disabled={!rollbackVersion || rollbackMutation.isPending}
-                            onClick={handleRollback}
-                        >
-                            {t('installed.rollback')}
-                        </Button>
-                    </div>
-                )}
-                <Button variant="ghost" className="text-destructive" size="sm" onClick={() => setConfirmUninstall(true)}>
-                    <Trash2 className="size-4" />{t('installed.uninstall')}
-                </Button>
-            </details>
+                    </MorphingDialogDescription>
+                </MorphingDialogContent>
+            </MorphingDialogContainer>
             <AlertDialog open={confirmUninstall} onOpenChange={setConfirmUninstall}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
@@ -791,7 +854,7 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
-        </section>
+        </MorphingDialog>
     );
 }
 
@@ -842,32 +905,22 @@ function DiscoveredPackageCard({ pkg, installed, onInstalled }: {
     };
 
     return (
-        <section className="space-y-3 rounded-3xl border border-border bg-card p-4 text-card-foreground sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-semibold">{pkg.manifest.metadata.name || pkg.id}</h3>
-                        <Badge variant="outline" className="font-mono text-[11px]">
-                            {pkg.id}@{pkg.version}
-                        </Badge>
-                        {pkg.has_server_code && (
-                            <Badge variant="secondary" className="text-[10px]">{t('discover.hasServer')}</Badge>
-                        )}
-                        {pkg.has_ui && (
-                            <Badge variant="secondary" className="text-[10px]">{t('discover.hasUi')}</Badge>
-                        )}
-                    </div>
-                    {pkg.manifest.metadata.description && (
-                        <p className="text-xs text-muted-foreground">{pkg.manifest.metadata.description}</p>
-                    )}
-                    <div className="text-[11px] font-mono text-muted-foreground">
-                        {t('installed.digest')}: {pkg.content_digest.slice(0, 20)}
-                    </div>
+        <article className="flex min-w-0 flex-col gap-3 rounded-3xl border border-border bg-card p-4 text-card-foreground [overflow-wrap:anywhere]">
+            <header className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-bold">{pkg.manifest.metadata.name || pkg.id}</h3>
+                    <Badge variant="secondary" className="max-w-full whitespace-normal">{pkg.version}</Badge>
+                    {pkg.has_server_code && <Badge variant="outline">{t('discover.hasServer')}</Badge>}
+                    {pkg.has_ui && <Badge variant="outline">{t('discover.hasUi')}</Badge>}
                 </div>
-            </div>
+                <p className="font-mono text-xs text-muted-foreground">{pkg.id}</p>
+                {pkg.manifest.metadata.description && (
+                    <p className="text-sm text-muted-foreground">{pkg.manifest.metadata.description}</p>
+                )}
+                <p className="text-xs text-muted-foreground">{t('installed.digest')}: <code>{pkg.content_digest.slice(0, 20)}</code></p>
+            </header>
             {sameVersion ? (
-                <p className="text-sm font-medium">{t(installed.content_digest === pkg.content_digest
-                    ? 'discover.current' : 'discover.digestConflict')}</p>
+                <p className="text-sm font-medium text-destructive">{t('discover.digestConflict')}</p>
             ) : <>
                 {installed && <p className="text-sm text-muted-foreground">{t('discover.keep', { version: installed.version })}</p>}
                 {manifestPerms.length > 0 && (
@@ -880,10 +933,10 @@ function DiscoveredPackageCard({ pkg, installed, onInstalled }: {
                                 return (
                                     <label
                                         key={perm}
-                                        className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs"
+                                        className="flex min-h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-2.5 py-1 text-xs transition-colors hover:bg-muted/50 has-checked:border-primary/40 has-checked:bg-primary/5 motion-reduce:transition-none"
                                     >
                                         <input
-                                            type="checkbox"
+                                            type="checkbox" className="size-3.5 shrink-0 accent-primary"
                                             checked={checked}
                                             onChange={(e) => togglePerm(perm, e.target.checked)}
                                         />
@@ -899,7 +952,7 @@ function DiscoveredPackageCard({ pkg, installed, onInstalled }: {
                         </div>
                     </div>
                 )}
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t pt-3">
                     <div className="flex items-center gap-1.5">
                         <Label htmlFor={`disc-en-${pkg.id}-${pkg.version}`} className="text-xs text-muted-foreground">
                             {t('discover.enableOnInstall')}
@@ -913,7 +966,6 @@ function DiscoveredPackageCard({ pkg, installed, onInstalled }: {
                     <Button
                         type="button"
                         size="sm"
-                        className="h-8 gap-1 rounded-xl text-xs"
                         disabled={installMutation.isPending}
                         onClick={() => installed || dangerous.length ? setReview(true) : handleInstall()}
                     >
@@ -938,7 +990,7 @@ function DiscoveredPackageCard({ pkg, installed, onInstalled }: {
                     </AlertDialogContent>
                 </AlertDialog>
             </>}
-        </section>
+        </article>
     );
 }
 
@@ -964,12 +1016,12 @@ function ResourcePicker({ label, options, value, onChange, loading, failed }: {
         setOpen(false);
     };
     return (
-        <div className="min-w-0 space-y-1">
-            <span className="text-xs font-medium">{label}</span>
+        <div className="min-w-0 space-y-2">
+            <span className="text-sm font-medium">{label}</span>
             <Popover open={open} onOpenChange={(next) => { setOpen(next); setSearch(''); }}>
                 <PopoverTrigger asChild>
                     <Button type="button" variant="outline" aria-label={`${label}: ${selected?.name || value || t('choose')}`}
-                        className="flex h-10 w-full justify-between rounded-xl px-3 text-sm font-normal">
+                        className="w-full justify-between px-3 font-normal">
                         <span className="truncate">{selected?.name || value || t('choose')}</span>
                         <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
                     </Button>
@@ -1134,15 +1186,15 @@ function BindingEditor({ extensions, draft, onClose }: {
     };
 
     return (
-        <form onSubmit={handleCreate} className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
-            <h3 className="text-sm font-semibold">{t(editing ? 'bindings.editTitle' : 'bindings.createTitle')}</h3>
+        <form onSubmit={handleCreate} className="space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+            <h3 className="text-lg font-bold text-card-foreground">{t(editing ? 'bindings.editTitle' : 'bindings.createTitle')}</h3>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <ResourcePicker label={t('bindings.extensionId')} value={extensionId} onChange={setExtensionId}
                     options={extensions.map(({ extension }) => ({ id: extension.id, name: extension.name }))} />
-                <div className="space-y-1">
-                    <Label className="text-xs">{t('bindings.scopeType')}</Label>
+                <div className="min-w-0 space-y-2">
+                    <Label className="text-sm">{t('bindings.scopeType')}</Label>
                     <Select value={scopeType} onValueChange={(v) => { setScopeType(v as ExtensionBinding['scope_type']); setScopeId(''); }}>
-                        <SelectTrigger aria-label={t('bindings.scopeType')} className="h-9 rounded-xl text-xs">
+                        <SelectTrigger aria-label={t('bindings.scopeType')} className="w-full">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1156,10 +1208,10 @@ function BindingEditor({ extensions, draft, onClose }: {
                     </Select>
                 </div>
                 <ScopePicker key={scopeType} scope={scopeType} value={scopeId} onChange={setScopeId} />
-                <div className="space-y-1">
-                    <Label className="text-xs">{t('bindings.mode')}</Label>
+                <div className="min-w-0 space-y-2">
+                    <Label className="text-sm">{t('bindings.mode')}</Label>
                     <Select value={mode} onValueChange={(v) => setMode(v as ExtensionBinding['mode'])}>
-                        <SelectTrigger aria-label={t('bindings.mode')} className="h-9 rounded-xl text-xs">
+                        <SelectTrigger aria-label={t('bindings.mode')} className="w-full">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1168,10 +1220,10 @@ function BindingEditor({ extensions, draft, onClose }: {
                         </SelectContent>
                     </Select>
                 </div>
-                <div className="space-y-1">
-                    <Label className="text-xs">{t('bindings.onMismatch')}</Label>
+                <div className="min-w-0 space-y-2">
+                    <Label className="text-sm">{t('bindings.onMismatch')}</Label>
                     <Select value={onMismatch} onValueChange={(v) => setOnMismatch(v as ExtensionBinding['on_mismatch'])}>
-                        <SelectTrigger aria-label={t('bindings.onMismatch')} className="h-9 rounded-xl text-xs">
+                        <SelectTrigger aria-label={t('bindings.onMismatch')} className="w-full">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1183,19 +1235,18 @@ function BindingEditor({ extensions, draft, onClose }: {
                 <div className="flex items-end pb-1">
                     <div className="flex items-center gap-2">
                         <Switch id="binding-required" checked={required} onCheckedChange={setRequired} />
-                        <Label htmlFor="binding-required" className="text-xs">{t('bindings.required')}</Label>
+                        <Label htmlFor="binding-required" className="text-sm">{t('bindings.required')}</Label>
                     </div>
                 </div>
                 <div className="flex items-center gap-2">
                     <Switch id="binding-enabled" checked={enabled} onCheckedChange={setEnabled} />
-                    <Label htmlFor="binding-enabled" className="text-xs">{t('bindings.enable')}</Label>
+                    <Label htmlFor="binding-enabled" className="text-sm">{t('bindings.enable')}</Label>
                 </div>
             </div>
             <p className="text-sm text-muted-foreground">{t(mode === 'observe' ? 'bindings.observeHint'
                 : required ? 'bindings.requiredHint' : 'bindings.enforceHint')}</p>
             {scopeType === 'global' && <p className="text-sm text-amber-700 dark:text-amber-300">{t('bindings.globalHint')}</p>}
-            <details open={!!editing?.quota_json} className="space-y-3 rounded-2xl border p-3">
-                <summary className="cursor-pointer text-sm font-medium">{t('bindings.quota')}</summary>
+            <ExtensionSection inset expanded={!!editing?.quota_json} title={t('bindings.quota')} icon={Gauge}>
                 <p className="text-xs text-muted-foreground">{t('bindings.quotaHint')}</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                     <Label className="flex-col items-start">{t('bindings.accountRef')}
@@ -1206,13 +1257,12 @@ function BindingEditor({ extensions, draft, onClose }: {
                     </Label>
                 </div>
                 {quotaJson && <Button type="button" variant="outline" size="sm" onClick={() => setQuotaJson('')}>{t('bindings.clearQuota')}</Button>}
-            </details>
-            <details open={scopeType === 'composite' || !!editing?.match_json || !!editing?.config_override_json}
-                className="space-y-3 rounded-2xl border p-3">
-                <summary className="cursor-pointer text-sm font-medium">{t('bindings.advanced')}</summary>
+            </ExtensionSection>
+            <ExtensionSection inset title={t('bindings.advanced')} icon={SlidersHorizontal}
+                expanded={scopeType === 'composite' || !!editing?.match_json || !!editing?.config_override_json}>
                 <div className="grid gap-3 lg:grid-cols-3">
-                    <div className="space-y-1">
-                        <Label htmlFor="binding-matchJson" className="text-xs">{t('bindings.matchJson')}</Label>
+                    <div className="min-w-0 space-y-2">
+                        <Label htmlFor="binding-matchJson" className="text-sm">{t('bindings.matchJson')}</Label>
                         <Input id="binding-matchJson"
                             value={matchJson}
                             onChange={(e) => setMatchJson(e.target.value)}
@@ -1220,8 +1270,8 @@ function BindingEditor({ extensions, draft, onClose }: {
                             className="h-9 rounded-xl font-mono text-xs"
                         />
                     </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="binding-quotaJson" className="text-xs">{t('bindings.quotaJson')}</Label>
+                    <div className="min-w-0 space-y-2">
+                        <Label htmlFor="binding-quotaJson" className="text-sm">{t('bindings.quotaJson')}</Label>
                         <Input id="binding-quotaJson"
                             value={quotaJson}
                             onChange={(e) => setQuotaJson(e.target.value)}
@@ -1229,8 +1279,8 @@ function BindingEditor({ extensions, draft, onClose }: {
                             className="h-9 rounded-xl font-mono text-xs"
                         />
                     </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="binding-configOverrideJson" className="text-xs">{t('bindings.configOverrideJson')}</Label>
+                    <div className="min-w-0 space-y-2">
+                        <Label htmlFor="binding-configOverrideJson" className="text-sm">{t('bindings.configOverrideJson')}</Label>
                         <Input id="binding-configOverrideJson"
                             value={configOverrideJson}
                             onChange={(e) => setConfigOverrideJson(e.target.value)}
@@ -1239,11 +1289,11 @@ function BindingEditor({ extensions, draft, onClose }: {
                         />
                     </div>
                 </div>
-            </details>
+            </ExtensionSection>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <div className="flex justify-end gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={onClose}>{t('bindings.cancel')}</Button>
-                <Button type="submit" size="sm" className="h-9 rounded-xl text-xs" disabled={createBinding.isPending || updateBinding.isPending}>
+                <Button type="button" variant="outline" onClick={onClose}>{t('bindings.cancel')}</Button>
+                <Button type="submit" disabled={createBinding.isPending || updateBinding.isPending}>
                     {t(editing ? 'bindings.save' : 'bindings.create')}
                 </Button>
             </div>
@@ -1270,7 +1320,7 @@ function BindingsPanel({ extensions, draft, setDraft }: {
         <div className="space-y-4">
             <section className="rounded-3xl border border-border bg-card p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                    <Button size="sm" className="h-9 rounded-xl" onClick={() => setDraft({ extensionId: '' })}>
+                    <Button onClick={() => setDraft({ extensionId: '' })}>
                         <Plus className="size-4" />{t('bindings.createTitle')}
                     </Button>
                     <div className="flex items-center gap-2">
@@ -1343,10 +1393,7 @@ function BindingsPanel({ extensions, draft, setDraft }: {
                     </Table>
                 )}
             </section>
-            <details className="rounded-3xl border bg-card p-4">
-                <summary className="cursor-pointer text-sm font-medium">{t('configuration.title')}</summary>
-                <ConfigurationPanel />
-            </details>
+            <ConfigurationPanel />
         </div>
     );
 }
@@ -1531,14 +1578,14 @@ function DryRunPanel({ extensions, initialId, active }: {
     const reason = result?.decision?.reason;
     return (
         <div className="space-y-4">
-            <fieldset disabled={dryRunMutation.isPending} className="min-w-0 space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+            <fieldset disabled={dryRunMutation.isPending} className="min-w-0 space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6">
                 <legend className="sr-only">{t('tabs.dryRun')}</legend>
                 <p className="text-sm text-muted-foreground">{t('dryRun.hint')}</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                     <ResourcePicker label={t('dryRun.extension')} value={extensionId} onChange={selectExtension}
                         options={extensions.map(({ extension }) => ({ id: extension.id, name: extension.name }))} />
-                    <div className="space-y-1">
-                        <Label className="text-xs">{t('dryRun.source')}</Label>
+                    <div className="min-w-0 space-y-2">
+                        <Label className="text-sm">{t('dryRun.source')}</Label>
                         <Select value={source} onValueChange={(v) => switchSource(v as TestSource)}>
                             <SelectTrigger className="w-full" aria-label={t('dryRun.source')}><SelectValue /></SelectTrigger>
                             <SelectContent>
@@ -1549,7 +1596,7 @@ function DryRunPanel({ extensions, initialId, active }: {
                         </Select>
                     </div>
                     {source === 'history' && <div className="min-w-0 space-y-1 sm:col-span-2">
-                        <Label className="text-xs">{t('dryRun.recent')}</Label>
+                        <Label className="text-sm">{t('dryRun.recent')}</Label>
                         <Select value={requestId} onValueChange={handleSelectHistoryLog}>
                             <SelectTrigger className="w-full" aria-label={t('dryRun.recent')}>
                                 <SelectValue placeholder={t('dryRun.historyLogPlaceholder')} />
@@ -1570,14 +1617,14 @@ function DryRunPanel({ extensions, initialId, active }: {
                             {t(recentLogsQuery.isLoading ? 'bindings.loading' : recentLogsQuery.isError ? 'bindings.loadFailed' : 'dryRun.noLogs')}
                         </p>}
                     </div>}
-                    {source === 'id' && <div className="space-y-1">
-                        <Label htmlFor="test-request-id" className="text-xs">{t('dryRun.requestId')}</Label>
+                    {source === 'id' && <div className="min-w-0 space-y-2">
+                        <Label htmlFor="test-request-id" className="text-sm">{t('dryRun.requestId')}</Label>
                         <Input id="test-request-id" inputMode="numeric" value={requestId} onChange={(e) => {
                             setRequestId(e.target.value.trim()); setResult(null); setError('');
                         }} />
                     </div>}
                     <div className="min-w-0 space-y-1">
-                        <Label className="text-xs">{t('dryRun.stage')}</Label>
+                        <Label className="text-sm">{t('dryRun.stage')}</Label>
                         <Select value={selectedStage} onValueChange={(v) => { setStage(v); setResult(null); }}>
                             <SelectTrigger className="w-full" aria-label={t('dryRun.stage')}><SelectValue /></SelectTrigger>
                             <SelectContent>
@@ -1588,8 +1635,8 @@ function DryRunPanel({ extensions, initialId, active }: {
                         </Select>
                     </div>
                     {!fromLog && (
-                        <div className="space-y-1">
-                            <Label className="text-xs">{t('dryRun.protocol')}</Label>
+                        <div className="min-w-0 space-y-2">
+                            <Label className="text-sm">{t('dryRun.protocol')}</Label>
                             <Select value={protocol} onValueChange={setProtocol}>
                                 <SelectTrigger aria-label={t('dryRun.protocol')} className="w-full">
                                     <SelectValue />
@@ -1605,8 +1652,8 @@ function DryRunPanel({ extensions, initialId, active }: {
                 </div>
                 {manualOnly && <p className="text-sm text-amber-700 dark:text-amber-300">{t('dryRun.manualOnly')}</p>}
                 {!fromLog && (
-                    <div className="space-y-1">
-                        <Label htmlFor="test-body" className="text-xs">{t('dryRun.body')}</Label>
+                    <div className="min-w-0 space-y-2">
+                        <Label htmlFor="test-body" className="text-sm">{t('dryRun.body')}</Label>
                         <textarea
                             id="test-body" rows={5}
                             value={bodyText}
@@ -1615,8 +1662,7 @@ function DryRunPanel({ extensions, initialId, active }: {
                         />
                     </div>
                 )}
-                <details open={!!extensionId && !ext} className="space-y-3 rounded-2xl border p-3">
-                    <summary className="cursor-pointer text-sm font-medium">{t('dryRun.advanced')}</summary>
+                <ExtensionSection inset expanded={!!extensionId && !ext} title={t('dryRun.advanced')} icon={SlidersHorizontal}>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                         <div className="space-y-1">
                             <Label htmlFor="test-version" className="text-xs">{t('dryRun.version')}</Label>
@@ -1672,13 +1718,11 @@ function DryRunPanel({ extensions, initialId, active }: {
                             />
                         </div>
                     </div>
-                </details>
+                </ExtensionSection>
                 {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <div className="flex justify-end">
                     <Button
                         type="button"
-                        size="sm"
-                        className="h-9 gap-1.5 rounded-xl text-xs"
                         disabled={dryRunMutation.isPending}
                         onClick={handleRun}
                     >
@@ -1689,9 +1733,9 @@ function DryRunPanel({ extensions, initialId, active }: {
             </fieldset>
 
             {result && (
-                <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5 text-xs">
+                <section className="space-y-3 rounded-3xl border border-border bg-card p-4 text-xs sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
                     <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold">{t('dryRun.result')}</span>
+                        <h3 className="text-lg font-bold">{t('dryRun.result')}</h3>
                         <Badge variant="outline" className="font-mono text-[10px]">
                             {result.extension_id}@{result.version} · {result.stage}
                         </Badge>
@@ -1726,8 +1770,7 @@ function DryRunPanel({ extensions, initialId, active }: {
                             </pre>
                         </div>
                     )}
-                    <details className="space-y-2">
-                        <summary className="cursor-pointer text-sm font-medium">{t('dryRun.details')}</summary>
+                    <ExtensionSection inset title={t('dryRun.details')} icon={FileJson}>
                         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                             <div className="space-y-1">
                                 <div className="font-semibold">{t('dryRun.session')}</div>
@@ -1756,7 +1799,7 @@ function DryRunPanel({ extensions, initialId, active }: {
                                 </div>
                             )}
                         </div>
-                    </details>
+                    </ExtensionSection>
                 </section>
             )}
         </div>
@@ -1880,10 +1923,10 @@ function PoliciesPanel() {
     return (
         <div className="space-y-4">
             {editing || creating ? (
-                <form onSubmit={handleSave} className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
+                <form onSubmit={handleSave} className="space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="space-y-0.5">
-                            <h3 className="text-sm font-semibold">{t(editing ? 'policies.editTitle' : 'policies.createTitle')}</h3>
+                            <h3 className="text-lg font-bold text-card-foreground">{t(editing ? 'policies.editTitle' : 'policies.createTitle')}</h3>
                             <p className="text-xs text-muted-foreground">{t('policies.subtitle')}</p>
                         </div>
                         <div className="flex flex-wrap items-center gap-3">
@@ -1913,17 +1956,19 @@ function PoliciesPanel() {
                         className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
                     />
                     <div className="flex justify-end gap-2">
-                        <Button type="button" size="sm" variant="outline" className="h-9 rounded-xl text-xs" onClick={resetEditor}>
+                        <Button type="button" variant="outline" onClick={resetEditor}>
                             {t('bindings.cancel')}
                         </Button>
-                        <Button type="submit" size="sm" className="h-9 rounded-xl text-xs" disabled={savePolicy.isPending}>
+                        <Button type="submit" disabled={savePolicy.isPending}>
                             {t('policies.save')}
                         </Button>
                     </div>
                 </form>
             ) : <>
-                <Button size="sm" className="h-9 rounded-xl" onClick={() => setCreating(true)}><Plus className="size-4" />{t('policies.createTitle')}</Button>
                 <section className="rounded-3xl border border-border bg-card p-4">
+                    <Button className="mb-3" onClick={() => setCreating(true)}>
+                        <Plus />{t('policies.createTitle')}
+                    </Button>
                     {policiesQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : policiesQuery.isError ? (
                         <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={policiesQuery.refetch} />
                     ) : policies.length === 0 ? (
@@ -1987,8 +2032,7 @@ function PoliciesPanel() {
                         </Table>
                     )}
                 </section>
-                <details className="space-y-3 rounded-3xl border bg-card p-4">
-                    <summary className="cursor-pointer text-sm font-medium">{t('policies.importExportTitle')}</summary>
+                <ExtensionSection title={t('policies.importExportTitle')} icon={FileJson}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <Button
                             type="button"
@@ -2047,7 +2091,7 @@ function PoliciesPanel() {
                             })}
                         </div>
                     )}
-                </details>
+                </ExtensionSection>
             </>}
         </div>
     );
@@ -2071,7 +2115,7 @@ function MetricsSummarySection() {
     return (
         <section className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
             <div className="space-y-0.5">
-                <h3 className="text-sm font-semibold">{t('metrics.title')}</h3>
+                <h3 className="text-lg font-bold text-card-foreground">{t('metrics.title')}</h3>
                 <p className="text-xs text-muted-foreground">{t('metrics.subtitle')}</p>
             </div>
             <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
@@ -2174,34 +2218,17 @@ function ProviderRow({ provider: p }: { provider: ExtensionProviderInfo }) {
 
 export function Extensions() {
     const t = useTranslations('extensions');
-    const reportError = useManagementError();
     const queryClient = useQueryClient();
     const reduceMotion = useReducedMotion();
-
-    const revealEdgeTab = (event: MouseEvent<HTMLDivElement>) => {
-        const list = event.currentTarget;
-        if (event.defaultPrevented || list.scrollWidth <= list.clientWidth) return;
-        const tab = event.target instanceof Element ? event.target.closest('[role="tab"]') : null;
-        if (!tab) return;
-
-        // 仅边缘项向中间靠拢，给相邻入口留出空间，不滚动外层页面。
-        const bounds = list.getBoundingClientRect();
-        const item = tab.getBoundingClientRect();
-        const margin = Math.min(item.width, bounds.width / 4);
-        if (item.left - bounds.left >= margin && bounds.right - item.right >= margin) return;
-        list.scrollBy({
-            left: item.left - bounds.left + (item.width - bounds.width) / 2,
-            behavior: reduceMotion || event.detail === 0 ? 'instant' : 'smooth',
-        });
-    };
+    const tabListRef = useRef<HTMLDivElement>(null);
 
     const listQuery = useExtensionList();
     const providersQuery = useExtensionProviders();
     const uiManifestQuery = useAdminUIManifest(!isSafeUIMode());
-    const scanMutation = useScanExtensions();
     const auditsQuery = useExtensionAudits();
     const quotasQuery = useExtensionQuotas();
     const [activeTab, setActiveTab] = useState(() => (useDryRunIntentStore.getState().intent ? 'dryrun' : 'installed'));
+    const scanQuery = useScanExtensions(activeTab === 'discover');
     const dryRunIntent = useDryRunIntentStore((s) => s.intent);
     const [handledIntent, setHandledIntent] = useState<DryRunIntent | null>(() => dryRunIntent);
 
@@ -2210,16 +2237,34 @@ export function Extensions() {
         setActiveTab('dryrun');
     }
 
+    // 通过卡片快捷操作切换时，也只滚动页签栏，不移动整个页面。
+    useEffect(() => {
+        const list = tabListRef.current;
+        const tab = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+        if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
+
+        const bounds = list.getBoundingClientRect();
+        const item = tab.getBoundingClientRect();
+        const margin = Math.min(item.width, bounds.width / 4);
+        if (item.left - bounds.left >= margin && bounds.right - item.right >= margin) return;
+        list.scrollBy({
+            left: item.left - bounds.left + (item.width - bounds.width) / 2,
+            behavior: reduceMotion || tab.matches(':focus-visible') ? 'instant' : 'smooth',
+        });
+    }, [activeTab, reduceMotion]);
+
     const items = listQuery.data?.items ?? [];
     const providers = providersQuery.data ?? [];
     const unavailableUI = uiManifestQuery.data?.unavailable ?? [];
-    const scanned = scanMutation.data;
+    const scanned = scanQuery.isError ? undefined : scanQuery.data;
+    const installedById = new Map(items.map(({ extension }) => [extension.id, extension]));
+    const available = scanned?.packages.filter((pkg) => {
+        const installed = installedById.get(pkg.id);
+        // 同版本文件有变化时仍需显示冲突，不能当作新版本安装。
+        return !installed || installed.version !== pkg.version || installed.content_digest !== pkg.content_digest;
+    }) ?? [];
     const inspectorActive = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.isInspectorActive);
     const targetWarnings = useSyncExternalStore(extensionRegistry.subscribeUI, extensionRegistry.getTargetWarnings);
-    const scan = () => {
-        setActiveTab('discover');
-        scanMutation.mutate(undefined, { onError: reportError });
-    };
     const [testTarget, setTestTarget] = useState<{ id: string; sequence: number }>();
     const [recordView, setRecordView] = useState('audits');
     const [toolsOpen, setToolsOpen] = useState(false);
@@ -2231,71 +2276,51 @@ export function Extensions() {
             isLoading={listQuery.isLoading}
             className="flex flex-1 flex-col gap-4 pb-nav-clearance md:pb-[calc(1rem+var(--safe-area-bottom))]"
         >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button size="sm" className="h-9 rounded-xl" disabled={scanMutation.isPending} onClick={scan}>
-                    <Puzzle className="size-4" />{t(scanMutation.isPending ? 'discover.scanning' : 'discover.scan')}
-                </Button>
-                <div className="flex items-center gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-9 gap-1.5 rounded-xl text-xs"
-                        onClick={() => void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all })}
-                    >
-                        <RefreshCw className="size-3.5" />
-                        {t('refresh')}
-                    </Button>
-                    <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
-                        <PopoverTrigger asChild>
-                            <Button variant={inspectorActive ? 'default' : 'outline'} size="sm" className="h-9 rounded-xl">
-                                {t(inspectorActive ? 'inspectorActive' : 'tools')}
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 flex-1 gap-4">
+                <div className="flex min-w-0 flex-col-reverse gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    {/* 触屏上避开文档右侧的拖动热区，页签本身保留原生横滑。 */}
+                    <TabsList ref={tabListRef} aria-label={t('title')}
+                        className="min-w-0 max-w-full justify-start overflow-x-auto pointer-fine:scrollbar pointer-coarse:max-sm:mx-3 pointer-coarse:max-sm:w-auto">
+                        <TabsTrigger value="installed">{t('tabs.installed')}</TabsTrigger>
+                        <TabsTrigger value="discover">{t('tabs.discover')}</TabsTrigger>
+                        <TabsTrigger value="bindings">{t('tabs.bindings')}</TabsTrigger>
+                        <TabsTrigger value="policies">{t('tabs.policies')}</TabsTrigger>
+                        <TabsTrigger value="dryrun">{t('tabs.dryRun')}</TabsTrigger>
+                        <TabsTrigger value="records">{t('records')}</TabsTrigger>
+                    </TabsList>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                        {activeTab !== 'discover' && (
+                            <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground"
+                                title={t('refresh')} aria-label={t('refresh')}
+                                onClick={() => void queryClient.invalidateQueries({ queryKey: extensionQueryKeys.all })}>
+                                <RefreshCw aria-hidden="true" />
                             </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="flex w-56 flex-col gap-2 p-2">
-                            <Button
-                                type="button"
-                                variant={inspectorActive ? 'default' : 'outline'}
-                                size="sm"
-                                className="h-9 gap-1.5 rounded-xl text-xs"
-                                onClick={() => {
-                                    setToolsOpen(false);
-                                    extensionRegistry.setInspectorActive(!inspectorActive);
-                                }}
-                            >
-                                <Crosshair className="size-3.5" />
-                                {inspectorActive ? t('inspectorActive') : t('inspectorToggle')}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-9 gap-1.5 rounded-xl text-xs"
-                                onClick={enterSafeUIMode}
-                            >
-                                <RotateCcw className="size-3.5" />
-                                {t('safeModeButton')}
-                            </Button>
-                        </PopoverContent>
-                    </Popover>
+                        )}
+                        <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
+                            <PopoverTrigger asChild>
+                                <Button variant={inspectorActive ? 'secondary' : 'ghost'} size="sm"
+                                    className="text-muted-foreground hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground">
+                                    {inspectorActive ? <Crosshair /> : <MoreHorizontal />}
+                                    {t(inspectorActive ? 'inspectorActive' : 'tools')}
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent align="end" className="flex w-56 flex-col gap-1 p-1.5 shadow-xl">
+                                <Button variant={inspectorActive ? 'secondary' : 'ghost'} className="justify-start"
+                                    onClick={() => {
+                                        setToolsOpen(false);
+                                        extensionRegistry.setInspectorActive(!inspectorActive);
+                                    }}>
+                                    <Crosshair />{t(inspectorActive ? 'inspectorActive' : 'inspectorToggle')}
+                                </Button>
+                                <Button variant="ghost" className="justify-start" onClick={enterSafeUIMode}>
+                                    <RotateCcw />{t('safeModeButton')}
+                                </Button>
+                            </PopoverContent>
+                        </Popover>
+                    </div>
                 </div>
-            </div>
 
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1">
-                {/* 触屏上避开文档右侧的拖动热区，页签本身保留原生横滑。 */}
-                <TabsList
-                    className="w-auto justify-start overflow-x-auto sm:w-fit pointer-fine:scrollbar pointer-coarse:max-sm:mx-3"
-                    onClick={revealEdgeTab}
-                >
-                    <TabsTrigger value="installed">{t('tabs.installed')}</TabsTrigger>
-                    <TabsTrigger value="discover">{t('tabs.discover')}</TabsTrigger>
-                    <TabsTrigger value="bindings">{t('tabs.bindings')}</TabsTrigger>
-                    <TabsTrigger value="policies">{t('tabs.policies')}</TabsTrigger>
-                    <TabsTrigger value="dryrun">{t('tabs.dryRun')}</TabsTrigger>
-                    <TabsTrigger value="records">{t('records')}</TabsTrigger>
-                </TabsList>
-
-                <TabsContents className="mt-2">
+                <TabsContents>
                     <TabsContent value="installed" className="space-y-4">
                         {unavailableUI.length > 0 && (
                             <div role="alert" className="space-y-1 rounded-2xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
@@ -2326,25 +2351,28 @@ export function Extensions() {
                         {listQuery.isError ? (
                             <ListRequestError description={t('loadError')} retryLabel={t('refresh')} onRetry={listQuery.refetch} />
                         ) : items.length === 0 ? (
-                            <div className="space-y-3 rounded-3xl border border-dashed border-border bg-card/50 px-5 py-10 text-center">
-                                <Puzzle className="mx-auto size-8 text-muted-foreground" />
+                            <div className="flex flex-col items-center gap-3 px-5 py-10 text-center">
+                                <Puzzle className="size-10 text-muted-foreground opacity-40" aria-hidden="true" />
                                 <h3 className="font-semibold">{t('installed.empty')}</h3>
-                                <p className="text-sm text-muted-foreground">{t('discover.hint')}</p>
+                                <Button variant="outline" size="sm" onClick={() => setActiveTab('discover')}>
+                                    {t('discover.browse')}<ChevronRight aria-hidden="true" />
+                                </Button>
                             </div>
                         ) : (
-                            items.map((item) => (
-                                <InstalledExtensionCard key={`${item.extension.id}-${item.extension.revision}`} item={item} onBind={() => {
-                                    setBindingDraft({ extensionId: item.extension.id });
-                                    setActiveTab('bindings');
-                                }} onTest={() => {
-                                    setTestTarget((prev) => ({ id: item.extension.id, sequence: (prev?.sequence ?? 0) + 1 }));
-                                    setActiveTab('dryrun');
-                                }} />
-                            ))
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                                {items.map((item) => (
+                                    <InstalledExtensionCard key={`${item.extension.id}-${item.extension.revision}`} item={item} onBind={() => {
+                                        setBindingDraft({ extensionId: item.extension.id });
+                                        setActiveTab('bindings');
+                                    }} onTest={() => {
+                                        setTestTarget((prev) => ({ id: item.extension.id, sequence: (prev?.sequence ?? 0) + 1 }));
+                                        setActiveTab('dryrun');
+                                    }} />
+                                ))}
+                            </div>
                         )}
                         {providers.length > 0 && (
-                            <details open={hasConflict} className="space-y-3 rounded-3xl border border-border bg-card p-4 sm:p-5">
-                                <summary className="cursor-pointer text-sm font-medium">{t('providers.title')}</summary>
+                            <ExtensionSection expanded={hasConflict} title={t('providers.title')} icon={Layers}>
                                 <p className="text-xs text-muted-foreground">{t('providers.subtitle')}</p>
                                 <Table>
                                     <TableHeader>
@@ -2359,33 +2387,46 @@ export function Extensions() {
                                         {providers.map((p) => <ProviderRow key={p.point} provider={p} />)}
                                     </TableBody>
                                 </Table>
-                            </details>
+                            </ExtensionSection>
                         )}
                     </TabsContent>
 
                     <TabsContent value="discover" className="space-y-4">
-                        <p className="text-sm text-muted-foreground">{t('discover.hint')}</p>
+                        <div className="flex items-center justify-between gap-3">
+                            <p className="text-sm text-muted-foreground">{t('discover.hint')}</p>
+                            <Button variant="outline" size="sm" className="shrink-0" disabled={scanQuery.isFetching}
+                                onClick={() => void scanQuery.refetch()}>
+                                <RefreshCw aria-hidden="true" className={scanQuery.isFetching ? 'motion-safe:animate-spin' : undefined} />
+                                {t(scanQuery.isFetching ? 'discover.scanning' : 'discover.scan')}
+                            </Button>
+                        </div>
                         {scanned?.warnings && scanned.warnings.length > 0 && (
-                            <div className="space-y-1 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+                            <div className="space-y-1 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs [overflow-wrap:anywhere]">
                                 <div className="font-semibold">{t('discover.warnings')}</div>
                                 {scanned.warnings.map((w, idx) => (
                                     <div key={idx} className="font-mono">{w}</div>
                                 ))}
                             </div>
                         )}
-                        {!scanned?.packages?.length ? (
-                            <div role="status" className="rounded-3xl border border-dashed border-border bg-card/50 p-8 text-center text-sm text-muted-foreground">
-                                {t(scanMutation.isPending ? 'discover.scanning' : scanMutation.isError ? 'discover.failed'
-                                    : scanned ? 'discover.none' : 'discover.empty')}
+                        {listQuery.isError ? (
+                            <ListRequestError description={t('loadError')} retryLabel={t('refresh')} onRetry={listQuery.refetch} />
+                        ) : scanQuery.isError && !scanQuery.isFetching ? (
+                            <p role="alert" className="px-4 py-10 text-center text-sm text-destructive">{t('discover.failed')}</p>
+                        ) : !available.length ? (
+                            <div role="status" className="px-4 py-10 text-center text-sm text-muted-foreground">
+                                {t(scanQuery.isFetching ? 'discover.scanning'
+                                    : scanned?.packages.length ? 'discover.allInstalled' : 'discover.none')}
                             </div>
                         ) : (
-                            scanned.packages.map((pkg) => {
-                                const installed = items.find(({ extension }) => extension.id === pkg.id)?.extension;
-                                return <DiscoveredPackageCard
-                                    key={`${pkg.id}-${pkg.version}-${pkg.content_digest}-${installed?.revision ?? 0}`}
-                                    pkg={pkg} installed={installed} onInstalled={() => setActiveTab('installed')}
-                                />;
-                            })
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2" aria-busy={scanQuery.isFetching} inert={scanQuery.isFetching}>
+                                {available.map((pkg) => {
+                                    const installed = installedById.get(pkg.id);
+                                    return <DiscoveredPackageCard
+                                        key={`${pkg.id}-${pkg.version}-${pkg.content_digest}-${installed?.revision ?? 0}`}
+                                        pkg={pkg} installed={installed} onInstalled={() => setActiveTab('installed')}
+                                    />;
+                                })}
+                            </div>
                         )}
                     </TabsContent>
 
@@ -2401,99 +2442,102 @@ export function Extensions() {
                         <DryRunPanel key={testTarget?.sequence} extensions={items} initialId={testTarget?.id} active={activeTab === 'dryrun'} />
                     </TabsContent>
 
-                    <TabsContent value="records" className="space-y-4">
-                        <div role="group" aria-label={t('records')} className="flex flex-wrap gap-2">
-                            {(['audits', 'quotas', 'metrics'] as const).map((view) => (
-                                <Button key={view} variant={recordView === view ? 'default' : 'outline'} size="sm"
-                                    className="h-9 rounded-xl" aria-pressed={recordView === view} onClick={() => setRecordView(view)}>
-                                    {t(`tabs.${view}`)}
-                                </Button>
-                            ))}
-                        </div>
-                        {recordView === 'metrics' && <MetricsSummarySection />}
-                        {recordView === 'audits' && <section className="rounded-3xl border border-border bg-card p-4">
-                            {auditsQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : auditsQuery.isError ? (
-                                <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={auditsQuery.refetch} />
-                            ) : (auditsQuery.data ?? []).length === 0 ? (
-                                <p className="py-8 text-center text-xs text-muted-foreground">{t('audits.empty')}</p>
-                            ) : (
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>{t('audits.time')}</TableHead>
-                                            <TableHead>{t('audits.request')}</TableHead>
-                                            <TableHead>{t('audits.extension')}</TableHead>
-                                            <TableHead>{t('audits.hook')}</TableHead>
-                                            <TableHead>{t('audits.decision')}</TableHead>
-                                            <TableHead>{t('audits.reason')}</TableHead>
-                                            <TableHead className="text-right">{t('audits.duration')}</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {(auditsQuery.data ?? []).map((a) => (
-                                            <TableRow key={a.id}>
-                                                <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                                                    {formatTimestamp(a.created_at)}
-                                                </TableCell>
-                                                <TableCell className="font-mono text-xs">{a.request_id}</TableCell>
-                                                <TableCell className="font-mono text-xs">
-                                                    {a.extension_id}@{a.extension_version}
-                                                </TableCell>
-                                                <TableCell className="font-mono text-xs">{t.has(`hookNames.${a.hook}`) ? t(`hookNames.${a.hook}`) : a.hook}</TableCell>
-                                                <TableCell className="text-xs">
-                                                    <Badge variant={a.decision === 'allow' || a.decision === 'pass' ? 'secondary' : 'outline'} className="gap-1 text-[10px]" title={a.decision}>
-                                                        {(a.decision === 'allow' || a.decision === 'pass') && <CheckCircle2 className="size-3" />}
-                                                        {t.has(`decisionActions.${a.decision}`) ? t(`decisionActions.${a.decision}`) : a.decision}
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell className="text-xs" title={a.reason || ''}>
-                                                    {a.reason
-                                                        ? (t.has(`reasons.${a.reason}`) ? t(`reasons.${a.reason}`) : a.reason)
-                                                        : '—'}
-                                                </TableCell>
-                                                <TableCell className="text-right font-mono text-xs">{a.duration_ms}ms</TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            )}
-                        </section>}
-                        {recordView === 'quotas' && <section className="rounded-3xl border border-border bg-card p-4">
-                            {quotasQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : quotasQuery.isError ? (
-                                <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={quotasQuery.refetch} />
-                            ) : (quotasQuery.data ?? []).length === 0 ? (
-                                <p className="py-8 text-center text-xs text-muted-foreground">{t('quotas.empty')}</p>
-                            ) : (
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>{t('quotas.extension')}</TableHead>
-                                            <TableHead>{t('quotas.scope')}</TableHead>
-                                            <TableHead>{t('quotas.session')}</TableHead>
-                                            <TableHead>{t('quotas.charged')}</TableHead>
-                                            <TableHead>{t('quotas.reserved')}</TableHead>
-                                            <TableHead>{t('quotas.completed')}</TableHead>
-                                            <TableHead>{t('quotas.status')}</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {(quotasQuery.data ?? []).map((q) => (
-                                            <TableRow key={q.id}>
-                                                <TableCell className="font-mono text-xs">{q.extension_id}</TableCell>
-                                                <TableCell className="font-mono text-xs">{q.quota_scope_id}</TableCell>
-                                                <TableCell className="font-mono text-xs">{q.session_ref}</TableCell>
-                                                <TableCell className="font-mono text-xs">{q.charged_calls}</TableCell>
-                                                <TableCell className="font-mono text-xs">{q.reserved_calls}</TableCell>
-                                                <TableCell className="font-mono text-xs">{q.completed_calls}</TableCell>
-                                                <TableCell className="text-xs">
-                                                    <Badge variant="outline" className="text-[10px]">{q.status === 'active' ? t('quotas.active') : q.status}</Badge>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            )}
-                        </section>}
+                    <TabsContent value="records">
+                        <Tabs value={recordView} onValueChange={setRecordView} className="gap-4">
+                            <TabsList aria-label={t('records')} className="max-w-full justify-start overflow-x-auto pointer-fine:scrollbar">
+                                {(['audits', 'quotas', 'metrics'] as const).map((view) => (
+                                    <TabsTrigger key={view} value={view}>{t(`tabs.${view}`)}</TabsTrigger>
+                                ))}
+                            </TabsList>
+                            <TabsContents>
+                                <TabsContent value="audits" className="rounded-3xl border border-border bg-card p-4">
+                                    {auditsQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : auditsQuery.isError ? (
+                                        <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={auditsQuery.refetch} />
+                                    ) : (auditsQuery.data ?? []).length === 0 ? (
+                                        <p className="py-8 text-center text-xs text-muted-foreground">{t('audits.empty')}</p>
+                                    ) : (
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>{t('audits.time')}</TableHead>
+                                                    <TableHead>{t('audits.request')}</TableHead>
+                                                    <TableHead>{t('audits.extension')}</TableHead>
+                                                    <TableHead>{t('audits.hook')}</TableHead>
+                                                    <TableHead>{t('audits.decision')}</TableHead>
+                                                    <TableHead>{t('audits.reason')}</TableHead>
+                                                    <TableHead className="text-right">{t('audits.duration')}</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {(auditsQuery.data ?? []).map((a) => (
+                                                    <TableRow key={a.id}>
+                                                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                                                            {formatTimestamp(a.created_at)}
+                                                        </TableCell>
+                                                        <TableCell className="font-mono text-xs">{a.request_id}</TableCell>
+                                                        <TableCell className="font-mono text-xs">
+                                                            {a.extension_id}@{a.extension_version}
+                                                        </TableCell>
+                                                        <TableCell className="font-mono text-xs">{t.has(`hookNames.${a.hook}`) ? t(`hookNames.${a.hook}`) : a.hook}</TableCell>
+                                                        <TableCell className="text-xs">
+                                                            <Badge variant={a.decision === 'allow' || a.decision === 'pass' ? 'secondary' : 'outline'} className="gap-1 text-[10px]" title={a.decision}>
+                                                                {(a.decision === 'allow' || a.decision === 'pass') && <CheckCircle2 className="size-3" />}
+                                                                {t.has(`decisionActions.${a.decision}`) ? t(`decisionActions.${a.decision}`) : a.decision}
+                                                            </Badge>
+                                                        </TableCell>
+                                                        <TableCell className="text-xs" title={a.reason || ''}>
+                                                            {a.reason
+                                                                ? (t.has(`reasons.${a.reason}`) ? t(`reasons.${a.reason}`) : a.reason)
+                                                                : '—'}
+                                                        </TableCell>
+                                                        <TableCell className="text-right font-mono text-xs">{a.duration_ms}ms</TableCell>
+                                                    </TableRow>
+                                                ))}
+                                            </TableBody>
+                                        </Table>
+                                    )}
+                                </TabsContent>
+                                <TabsContent value="quotas" className="rounded-3xl border border-border bg-card p-4">
+                                    {quotasQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : quotasQuery.isError ? (
+                                        <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={quotasQuery.refetch} />
+                                    ) : (quotasQuery.data ?? []).length === 0 ? (
+                                        <p className="py-8 text-center text-xs text-muted-foreground">{t('quotas.empty')}</p>
+                                    ) : (
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>{t('quotas.extension')}</TableHead>
+                                                    <TableHead>{t('quotas.scope')}</TableHead>
+                                                    <TableHead>{t('quotas.session')}</TableHead>
+                                                    <TableHead>{t('quotas.charged')}</TableHead>
+                                                    <TableHead>{t('quotas.reserved')}</TableHead>
+                                                    <TableHead>{t('quotas.completed')}</TableHead>
+                                                    <TableHead>{t('quotas.status')}</TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {(quotasQuery.data ?? []).map((q) => (
+                                                    <TableRow key={q.id}>
+                                                        <TableCell className="font-mono text-xs">{q.extension_id}</TableCell>
+                                                        <TableCell className="font-mono text-xs">{q.quota_scope_id}</TableCell>
+                                                        <TableCell className="font-mono text-xs">{q.session_ref}</TableCell>
+                                                        <TableCell className="font-mono text-xs">{q.charged_calls}</TableCell>
+                                                        <TableCell className="font-mono text-xs">{q.reserved_calls}</TableCell>
+                                                        <TableCell className="font-mono text-xs">{q.completed_calls}</TableCell>
+                                                        <TableCell className="text-xs">
+                                                            <Badge variant="outline" className="text-[10px]">{q.status === 'active' ? t('quotas.active') : q.status}</Badge>
+                                                        </TableCell>
+                                                    </TableRow>
+                                                ))}
+                                            </TableBody>
+                                        </Table>
+                                    )}
+                                </TabsContent>
+                                <TabsContent value="metrics">
+                                    {recordView === 'metrics' && <MetricsSummarySection />}
+                                </TabsContent>
+                            </TabsContents>
+                        </Tabs>
                     </TabsContent>
                 </TabsContents>
             </Tabs>
