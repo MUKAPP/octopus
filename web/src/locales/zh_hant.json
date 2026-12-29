@@ -122,6 +122,7 @@
             "errorCategory": "結果分類",
             "samples": "{count} 個樣本",
             "coverage": "精細資料自 {date} 起採集；目前篩選有 {count} 個請求樣本。",
+            "matchingRequests": "目前篩選有 {count} 個請求樣本。",
             "noCollection": "尚無精細採集紀錄，未採集指標顯示為 —。",
             "legacy": "另有 {count} 個歷史請求僅保留彙總，不參與精細指標計算。",
             "metadataSource": "已啟用請求特徵篩選：所有彙總和圖表均僅使用已採集的請求明細。",

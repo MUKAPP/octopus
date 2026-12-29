@@ -122,6 +122,7 @@
             "errorCategory": "结果分类",
             "samples": "{count} 个样本",
             "coverage": "精细数据自 {date} 起采集；当前筛选有 {count} 个请求样本。",
+            "matchingRequests": "当前筛选有 {count} 个请求样本。",
             "noCollection": "尚无精细采集记录，未采集指标显示为 —。",
             "legacy": "另有 {count} 个历史请求仅保留汇总，不参与精细指标计算。",
             "metadataSource": "已启用请求特征筛选：所有汇总和图表均仅使用已采集的请求明细。",

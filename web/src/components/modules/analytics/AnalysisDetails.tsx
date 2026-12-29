@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { DURATION } from '@/lib/animations/fluid-transitions';
 import { useLocale, useTranslations } from 'use-intl';
@@ -64,6 +64,7 @@ export function AnalysisDetails({ query }: Props) {
     const tFilter = useTranslations('analytics.filter');
     const locale = useLocale();
     const shouldReduceMotion = useReducedMotion() ?? false;
+    const tabScrollerRef = useRef<HTMLDivElement>(null);
     const [view, setView] = useState<View>('efficiency');
     const [feature, setFeature] = useState<Feature>('stream');
     const [trafficMetric, setTrafficMetric] = useState<'requests' | 'cost'>('requests');
@@ -86,6 +87,26 @@ export function AnalysisDetails({ query }: Props) {
     if (!data || !details) return null;
     const summary = data.summary;
     const coverage = details.coverage;
+    // “全部”没有指定起始日，按当前筛选下最早的统计日比较。两者均为服务器日历日 YYYYMMDD。
+    const rangeStart = data.resolved_start_date || data.available_from;
+    const coverageLabel = coverage.available_from_ms === null
+        ? t('noCollection')
+        : rangeStart && rangeStart < coverage.available_from
+            ? t('coverage', { date: timeLabel(coverage.available_from_ms), count: coverage.sample_count })
+            : t('matchingRequests', { count: coverage.sample_count });
+    const scrollEdgeTab = (tab: HTMLButtonElement) => {
+        const scroller = tabScrollerRef.current;
+        if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return;
+
+        const bounds = scroller.getBoundingClientRect();
+        const item = tab.getBoundingClientRect();
+        const margin = Math.min(item.width, bounds.width / 4);
+        if (item.left - bounds.left >= margin && bounds.right - item.right >= margin) return;
+        scroller.scrollBy({
+            left: item.left - bounds.left + (item.width - bounds.width) / 2,
+            behavior: shouldReduceMotion || tab.matches(':focus-visible') ? 'instant' : 'smooth',
+        });
+    };
     const samples = (value: number) => t('samples', { count: value });
     const distribution = (label: string, value: AnalyticsDistribution) => (
         <div className="min-w-0 rounded-2xl border border-border/70 bg-background/80 p-4">
@@ -113,16 +134,16 @@ export function AnalysisDetails({ query }: Props) {
                 <div className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-base font-semibold">{t('title')}</h3>
-                        <span className="max-w-full rounded-full border border-border/70 bg-muted/25 px-2.5 py-1 text-xs text-muted-foreground sm:max-w-md sm:truncate">
-                            {coverage.available_from_ms === null ? t('noCollection') : t('coverage', { date: timeLabel(coverage.available_from_ms), count: coverage.sample_count })}
+                        <span className="max-w-full rounded-[calc(0.5lh+var(--spacing)+1px)] border border-border/70 bg-muted/25 px-2.5 py-1 text-xs text-muted-foreground">
+                            {coverageLabel}
                         </span>
                     </div>
-                    <div className="max-w-full overflow-x-auto pb-0.5">
+                    <div ref={tabScrollerRef} className="max-w-full overflow-x-auto pb-0.5">
                         <TabsList aria-label={t('viewLabel')}>
                             {VIEWS.map((item) => {
                                 const Icon = VIEW_ICONS[item];
                                 return (
-                                    <TabsTrigger key={item} value={item}>
+                                    <TabsTrigger key={item} value={item} onClick={(event) => scrollEdgeTab(event.currentTarget)}>
                                         <Icon aria-hidden="true" />
                                         <span>{t('view.' + item)}</span>
                                     </TabsTrigger>

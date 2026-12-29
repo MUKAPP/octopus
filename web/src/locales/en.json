@@ -122,6 +122,7 @@
             "errorCategory": "Result category",
             "samples": "{count} samples",
             "coverage": "Detailed collection started {date}; {count} matching requests.",
+            "matchingRequests": "{count} matching requests.",
             "noCollection": "Detailed collection has no records yet. Missing metrics are shown as —.",
             "legacy": "{count} older requests have aggregate data only and are excluded from detailed metrics.",
             "metadataSource": "Request-feature filters are active: all totals and charts use collected request metadata only.",
