@@ -19,6 +19,7 @@ import { MorphingDialogOverlayLayer } from '@/components/ui/morphing-dialog';
 import { useChangeUsername, useChangePassword, useAuth } from '@/api/user';
 import { toast } from '@/components/common/Toast';
 import { SPRING } from '@/lib/animations/fluid-transitions';
+import { SettingDialogHeader } from './SettingDialogHeader';
 
 /** 密码输入框，附带显示/隐藏切换 */
 function PasswordInput({
@@ -62,7 +63,6 @@ function PasswordInput({
 /** 修改用户名的弹出表单，成功后延迟登出 */
 function UsernameForm({ onClose }: { onClose: () => void }) {
     const t = useTranslations('setting');
-    const tCommon = useTranslations('common');
     const shouldReduceMotion = useReducedMotion() ?? false;
     const titleId = useId();
     const { logout } = useAuth();
@@ -95,22 +95,9 @@ function UsernameForm({ onClose }: { onClose: () => void }) {
             transition={SPRING.morph}
             ariaLabelledBy={titleId}
             onClose={() => { if (!changeUsername.isPending) onClose(); }}
-            panelClassName="w-[min(420px,calc(100vw-2rem))] p-5"
+            panelClassName="w-full max-w-[420px] scroll-pt-18 overscroll-contain px-5 pb-5"
         >
-            <div className="mb-4 flex items-center justify-between gap-2">
-                <h3 id={titleId} className="text-base font-semibold text-card-foreground">
-                    {t('account.username.label')}
-                </h3>
-                <button
-                    type="button"
-                    onClick={onClose}
-                    disabled={changeUsername.isPending}
-                    aria-label={tCommon('close')}
-                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
-                >
-                    <X className="size-4" aria-hidden="true" />
-                </button>
-            </div>
+            <SettingDialogHeader titleId={titleId} title={t('account.username.label')} onClose={onClose} disabled={changeUsername.isPending} />
             <form onSubmit={handleSubmit} className="grid gap-3">
                 <Input
                     type="text"
@@ -150,7 +137,6 @@ function UsernameForm({ onClose }: { onClose: () => void }) {
 /** 修改密码的弹出表单，成功后延迟登出 */
 function PasswordForm({ onClose }: { onClose: () => void }) {
     const t = useTranslations('setting');
-    const tCommon = useTranslations('common');
     const shouldReduceMotion = useReducedMotion() ?? false;
     const titleId = useId();
     const { logout } = useAuth();
@@ -197,22 +183,9 @@ function PasswordForm({ onClose }: { onClose: () => void }) {
             transition={SPRING.morph}
             ariaLabelledBy={titleId}
             onClose={() => { if (!changePassword.isPending) onClose(); }}
-            panelClassName="w-[min(420px,calc(100vw-2rem))] p-5"
+            panelClassName="w-full max-w-[420px] scroll-pt-18 overscroll-contain px-5 pb-5"
         >
-            <div className="mb-4 flex items-center justify-between gap-2">
-                <h3 id={titleId} className="text-base font-semibold text-card-foreground">
-                    {t('account.password.label')}
-                </h3>
-                <button
-                    type="button"
-                    onClick={onClose}
-                    disabled={changePassword.isPending}
-                    aria-label={tCommon('close')}
-                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
-                >
-                    <X className="size-4" aria-hidden="true" />
-                </button>
-            </div>
+            <SettingDialogHeader titleId={titleId} title={t('account.password.label')} onClose={onClose} disabled={changePassword.isPending} />
             <form onSubmit={handleSubmit} className="grid gap-3">
                 <PasswordInput
                     value={oldPassword}

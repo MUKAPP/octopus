@@ -501,8 +501,10 @@ function MorphingDialogOverlayLayer({
         className='relative z-10 flex h-full items-center justify-center pt-(--overlay-top) pr-(--overlay-right) pb-(--overlay-bottom) pl-(--overlay-left)'
         onClick={handleBackdropClick}
       >
+        {/* 面板挂在 body，形变测量不能再叠加 React 祖先（如滑动页签）的位移。 */}
         <motion.div
           ref={panelRef}
+          data-framer-portal-id={layoutId}
           layoutId={layoutId}
           layoutDependency={layoutId ? true : undefined}
           initial={

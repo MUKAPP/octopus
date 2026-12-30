@@ -42,6 +42,7 @@ pnpm build
 ## 滚动与浮层布局
 
 - `AppShell` 使用文档滚动，列表通过 `VirtualizedGrid` 的 `useWindowVirtualizer` 与动态 `scrollMargin` 定位。切换主导航回到页首。内容用 `pb-nav-clearance` / `h-nav-clearance` 避开底部导航，不重复扣除安全区。
+- 卡片和弹窗的渐进模糊与页面顶栏共用遮罩。将 [ProgressiveBlurCard](src/components/common/ProgressiveBlurCard.tsx) 放在滚动容器内的吸顶标题中，用标题下外边距预留渐隐空间；只有装饰层向下延伸，避免拦截列表点击。固定操作栏和提交错误放在滚动容器外。
 - [增强滚动条](src/lib/overlay-scrollbars.ts)只接管标有 `.scrollbar` 的真实滚动容器，包括横向列表和文本域。不要标记纯裁切容器或为轨道额外补内边距。轨道不占布局，作为首个绝对定位子节点，避免改变 `space-y-*` 的间距。
 - 轨道不获取焦点，也不拦截 Ctrl + 滚轮。外点处理用 `getOverlayScrollbarViewport(eventTarget)` 判断实际归属，只有自己的轨道算内点；Popover、Select 和菜单的轨道留在内容树内。允许普通内嵌列表在边界继续滚动外层；可滚动提示框独立限制滚动链。
 - [MorphingDialog](src/components/ui/morphing-dialog.tsx) 按实例持有滚动锁。关闭及虚拟列表卸载都要释放；最后一个实例释放后才恢复原有 `body` 状态。视口用 `overflow-clip`，越界表单通过 `MorphingDialogOverlayLayer` 挂到 `document.body`，由浮层处理滚动、草稿与嵌套按键。

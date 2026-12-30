@@ -9,6 +9,7 @@ import { useCreateChannel, ChannelType, AutoGroupType } from '@/api/channel';
 import { useTranslations } from 'use-intl';
 import { ChannelForm, type ChannelFormData } from './Form';
 import { toast } from '@/components/common/Toast';
+import { ProgressiveBlurCard } from '@/components/common/ProgressiveBlurCard';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
 import { CHANNEL_PRESETS, type ChannelPreset } from '@/lib/channel-presets';
@@ -122,72 +123,75 @@ export function CreateDialogContent() {
 
     return (
         <div className="w-screen max-w-full md:max-w-xl h-full min-h-0 flex flex-col">
-            <MorphingDialogTitle className="shrink-0">
-                <header className="mb-4 flex items-center justify-between">
-                    <h2 className="text-2xl font-bold text-card-foreground">{t('dialogTitle')}</h2>
-                    <MorphingDialogClose
-                        className="relative right-0 top-0"
-                        variants={{
-                            initial: { opacity: 0, scale: 0.8 },
-                            animate: { opacity: 1, scale: 1 },
-                            exit: { opacity: 0, scale: 0.8 }
-                        }}
+            <div className="scrollbar -mx-4 -mt-5 min-h-0 flex-1 scroll-pt-19 overflow-y-auto overscroll-contain px-4 pb-3 sm:-mx-6 sm:px-6">
+                <MorphingDialogTitle className="sticky top-0 z-10 -mx-4 mb-5 px-4 pt-5 sm:-mx-6 sm:px-6">
+                    <ProgressiveBlurCard />
+                    <header className="flex items-center justify-between">
+                        <h2 className="text-2xl font-bold text-card-foreground">{t('dialogTitle')}</h2>
+                        <MorphingDialogClose
+                            className="relative right-0 top-0"
+                            variants={{
+                                initial: { opacity: 0, scale: 0.8 },
+                                animate: { opacity: 1, scale: 1 },
+                                exit: { opacity: 0, scale: 0.8 }
+                            }}
+                        />
+                    </header>
+                </MorphingDialogTitle>
+                <MorphingDialogDescription disableLayoutAnimation>
+                    <Accordion type="single" collapsible className="mb-4 w-full border rounded-xl bg-card">
+                        <AccordionItem value="presets" className="border-none">
+                            <AccordionTrigger className="text-sm font-medium text-card-foreground py-3 px-4 hover:no-underline hover:bg-muted/30 rounded-xl">
+                                {t('presetTitle')}
+                            </AccordionTrigger>
+                            <AccordionContent className="pt-4 px-4 pb-4 space-y-3 border-t">
+                                <p className="text-xs text-muted-foreground">{t('presetHint')}</p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {CHANNEL_PRESETS.map((preset) => {
+                                        const selected = selectedPresetId === preset.id;
+                                        return (
+                                            <button
+                                                key={preset.id}
+                                                type="button"
+                                                aria-pressed={selected}
+                                                disabled={createChannel.isPending}
+                                                onClick={() => applyPreset(preset)}
+                                                className={cn(
+                                                    'action-row flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
+                                                    selected
+                                                        ? 'border-primary bg-primary/10 ring-1 ring-primary/20'
+                                                        : 'border-border/80 bg-muted/30 hover:border-primary/40 hover:bg-muted/65',
+                                                )}
+                                            >
+                                                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-card">
+                                                    <preset.Icon aria-hidden className={cn('size-4.5', preset.iconClassName)} />
+                                                </span>
+                                                <span className="min-w-0">
+                                                    <span className="block text-sm font-medium text-card-foreground">{t(`presets.${preset.id}.label`)}</span>
+                                                    <span className="block text-xs font-normal leading-snug text-muted-foreground">{t(`presets.${preset.id}.description`)}</span>
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </AccordionContent>
+                        </AccordionItem>
+                    </Accordion>
+                    <ChannelForm
+                        formId={createFormId}
+                        hideFooter
+                        formData={formData}
+                        onFormDataChange={setFormData}
+                        onSubmit={handleSubmit}
+                        isPending={createChannel.isPending}
+                        submitText={t('submit')}
+                        pendingText={t('submitting')}
+                        onCancel={() => setIsOpen(false)}
+                        cancelText={t('cancel')}
+                        idPrefix="new-channel"
                     />
-                </header>
-            </MorphingDialogTitle>
-            <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
-                <Accordion type="single" collapsible className="mb-4 w-full border rounded-xl bg-card">
-                    <AccordionItem value="presets" className="border-none">
-                        <AccordionTrigger className="text-sm font-medium text-card-foreground py-3 px-4 hover:no-underline hover:bg-muted/30 rounded-xl">
-                            {t('presetTitle')}
-                        </AccordionTrigger>
-                        <AccordionContent className="pt-4 px-4 pb-4 space-y-3 border-t">
-                            <p className="text-xs text-muted-foreground">{t('presetHint')}</p>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                {CHANNEL_PRESETS.map((preset) => {
-                                    const selected = selectedPresetId === preset.id;
-                                    return (
-                                        <button
-                                            key={preset.id}
-                                            type="button"
-                                            aria-pressed={selected}
-                                            disabled={createChannel.isPending}
-                                            onClick={() => applyPreset(preset)}
-                                            className={cn(
-                                                'action-row flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
-                                                selected
-                                                    ? 'border-primary bg-primary/10 ring-1 ring-primary/20'
-                                                    : 'border-border/80 bg-muted/30 hover:border-primary/40 hover:bg-muted/65',
-                                            )}
-                                        >
-                                            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-card">
-                                                <preset.Icon aria-hidden className={cn('size-4.5', preset.iconClassName)} />
-                                            </span>
-                                            <span className="min-w-0">
-                                                <span className="block text-sm font-medium text-card-foreground">{t(`presets.${preset.id}.label`)}</span>
-                                                <span className="block text-xs font-normal leading-snug text-muted-foreground">{t(`presets.${preset.id}.description`)}</span>
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </AccordionContent>
-                    </AccordionItem>
-                </Accordion>
-                <ChannelForm
-                    formId={createFormId}
-                    hideFooter
-                    formData={formData}
-                    onFormDataChange={setFormData}
-                    onSubmit={handleSubmit}
-                    isPending={createChannel.isPending}
-                    submitText={t('submit')}
-                    pendingText={t('submitting')}
-                    onCancel={() => setIsOpen(false)}
-                    cancelText={t('cancel')}
-                    idPrefix="new-channel"
-                />
-            </MorphingDialogDescription>
+                </MorphingDialogDescription>
+            </div>
             <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
                 <Button
                     type="button"

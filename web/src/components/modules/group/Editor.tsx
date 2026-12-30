@@ -30,6 +30,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContents, TabsContent } from '@/compon
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/animate-ui/components/animate/tooltip';
 import { HelpCircle } from 'lucide-react';
 import { ExtensionSlot } from '@/extensions';
+import { ProgressiveBlurCard } from '@/components/common/ProgressiveBlurCard';
+import { MorphingDialogClose, MorphingDialogDescription, MorphingDialogTitle } from '@/components/ui/morphing-dialog';
 
 
 
@@ -272,6 +274,7 @@ function SortSection({
 }
 
 export function GroupEditor({
+    title,
     initial,
     submitText,
     submittingText,
@@ -279,6 +282,7 @@ export function GroupEditor({
     onSubmit,
     onCancel,
 }: {
+    title: string;
     initial?: Partial<GroupEditorValues>;
     submitText: string;
     submittingText: string;
@@ -542,136 +546,150 @@ export function GroupEditor({
 
     return (
         <form onSubmit={handleSubmit} className="flex h-full min-h-0 min-w-0 w-full flex-col">
-            <div className="scrollbar flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1 pt-1 pb-3 md:pb-4">
-                <FieldGroup className="flex h-full min-h-0 min-w-0 w-full flex-col gap-3 md:gap-4">
-                    <div className="grid shrink-0 min-w-0 grid-cols-1 md:grid-cols-2 md:gap-4 lg:grid-cols-4">
-                        <Field>
-                            <div className="flex items-center justify-between gap-2">
-                                <FieldLabel htmlFor="group-name">{t('form.name')}</FieldLabel>
-                                <button
-                                    type="button"
-                                    aria-expanded={showMobileAdvanced}
-                                    onClick={() => setMobileAdvancedOpen((prev) => !prev)}
-                                    className="pressable inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
-                                >
-                                    <span>{t('form.advanced')}</span>
-                                    {mobileAdvancedBadgeCount > 0 && !showMobileAdvanced && (
-                                        <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold tabular-nums text-primary">
-                                            {mobileAdvancedBadgeCount}
-                                        </span>
-                                    )}
-                                    <ChevronDownIcon
-                                        className={cn(
-                                            'size-3.5 transition-transform duration-200 motion-reduce:transition-none',
-                                            showMobileAdvanced && 'rotate-180'
+            <div className="scrollbar -mx-4 -mt-5 flex min-h-0 min-w-0 flex-1 scroll-pt-19 flex-col overflow-y-auto overscroll-contain px-4 pb-3 sm:-mx-6 sm:px-6 md:pb-4">
+                <MorphingDialogTitle className="sticky top-0 z-10 -mx-4 mb-4 flex shrink-0 items-center justify-between px-4 pt-5 sm:-mx-6 sm:px-6">
+                    <ProgressiveBlurCard />
+                    <h2 className="text-2xl font-bold text-card-foreground">{title}</h2>
+                    <MorphingDialogClose
+                        className="relative right-0 top-0"
+                        variants={{
+                            initial: { opacity: 0, scale: 0.8 },
+                            animate: { opacity: 1, scale: 1 },
+                            exit: { opacity: 0, scale: 0.8 },
+                        }}
+                    />
+                </MorphingDialogTitle>
+                <MorphingDialogDescription disableLayoutAnimation className="min-h-0 min-w-0 flex-1">
+                    <FieldGroup className="flex h-full min-h-0 w-full min-w-0 flex-col gap-3 px-1 pt-1 md:gap-4">
+                        <div className="grid shrink-0 min-w-0 grid-cols-1 md:grid-cols-2 md:gap-4 lg:grid-cols-4">
+                            <Field>
+                                <div className="flex items-center justify-between gap-2">
+                                    <FieldLabel htmlFor="group-name">{t('form.name')}</FieldLabel>
+                                    <button
+                                        type="button"
+                                        aria-expanded={showMobileAdvanced}
+                                        onClick={() => setMobileAdvancedOpen((prev) => !prev)}
+                                        className="pressable inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
+                                    >
+                                        <span>{t('form.advanced')}</span>
+                                        {mobileAdvancedBadgeCount > 0 && !showMobileAdvanced && (
+                                            <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold tabular-nums text-primary">
+                                                {mobileAdvancedBadgeCount}
+                                            </span>
                                         )}
-                                    />
+                                        <ChevronDownIcon
+                                            className={cn(
+                                                'size-3.5 transition-transform duration-200 motion-reduce:transition-none',
+                                                showMobileAdvanced && 'rotate-180'
+                                            )}
+                                        />
+                                    </button>
+                                </div>
+                                <Input
+                                    id="group-name"
+                                    value={groupName}
+                                    onChange={(e) => setGroupName(e.target.value)}
+                                    className="rounded-xl"
+                                />
+                            </Field>
+
+                            {isMobile ? (
+                                <AnimatePresence initial={false}>
+                                    {showMobileAdvanced && (
+                                        <motion.div
+                                            key="mobile-advanced"
+                                            initial={shouldReduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                                            animate={shouldReduceMotion ? { opacity: 1 } : { height: 'auto', opacity: 1 }}
+                                            exit={shouldReduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                                            transition={shouldReduceMotion ? { duration: 0.12 } : { duration: DURATION.panel, ease: EASING.easeOutCubic }}
+                                            className="overflow-hidden"
+                                        >
+                                            <div className="pt-3">
+                                                <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/50 bg-muted/25 p-3">
+                                                    {advancedFields}
+                                                </div>
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
+                            ) : (
+                                advancedFields
+                            )}
+                        </div>
+
+                        {/* Mode */}
+                        <ExtensionSlot id="group.form" className="shrink-0" context={{
+                            formData: { name: groupName, match_regex: matchRegex, mode, first_token_time_out: firstTokenTimeOut, session_keep_time: sessionKeepTime, members: selectedMembers },
+                            onFormDataChange: (values: GroupEditorValues) => {
+                                setGroupName(values.name);
+                                setMatchRegex(values.match_regex);
+                                setMode(values.mode);
+                                setFirstTokenTimeOut(values.first_token_time_out);
+                                setFirstTokenTimeOutDraft(null);
+                                setSessionKeepTime(values.session_keep_time);
+                                setSessionKeepTimeDraft(null);
+                                setSelectedMembers(values.members);
+                            },
+                        }} />
+                        <div className="isolate flex shrink-0 min-w-0 items-center gap-1">
+                            {([1, 2, 3, 4, 5] as const).map((m) => (
+                                <button
+                                    key={m}
+                                    type="button"
+                                    aria-pressed={mode === m}
+                                    onClick={() => setMode(m)}
+                                    className={cn(
+                                        'pressable relative flex-auto min-w-0 rounded-lg bg-muted px-1.5 py-1.5 text-center text-[11px] whitespace-nowrap hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs md:py-1',
+                                        mode === m && 'text-primary-foreground'
+                                    )}
+                                >
+                                    {mode === m && (
+                                        <motion.span
+                                            layoutId={shouldReduceMotion ? undefined : `group-editor-mode-${editorId}`}
+                                            layoutDependency={mode}
+                                            transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
+                                            className="pointer-events-none absolute inset-0 z-1 rounded-lg bg-primary"
+                                        />
+                                    )}
+                                    <span className="relative z-10 block truncate">{t(`mode.${MODE_LABELS[m]}`)}</span>
                                 </button>
-                            </div>
-                            <Input
-                                id="group-name"
-                                value={groupName}
-                                onChange={(e) => setGroupName(e.target.value)}
-                                className="rounded-xl"
-                            />
-                        </Field>
+                            ))}
+                        </div>
 
                         {isMobile ? (
-                            <AnimatePresence initial={false}>
-                                {showMobileAdvanced && (
-                                    <motion.div
-                                        key="mobile-advanced"
-                                        initial={shouldReduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-                                        animate={shouldReduceMotion ? { opacity: 1 } : { height: 'auto', opacity: 1 }}
-                                        exit={shouldReduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-                                        transition={shouldReduceMotion ? { duration: 0.12 } : { duration: DURATION.panel, ease: EASING.easeOutCubic }}
-                                        className="overflow-hidden"
-                                    >
-                                        <div className="pt-3">
-                                            <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/50 bg-muted/25 p-3">
-                                                {advancedFields}
-                                            </div>
-                                        </div>
-                                    </motion.div>
-                                )}
-                            </AnimatePresence>
+                            <Tabs value={mobileTab} onValueChange={setMobileTab} className="min-h-0 min-w-0 flex-1 gap-3">
+                                <TabsList className="grid h-auto w-full shrink-0 grid-cols-2">
+                                    <TabsTrigger type="button" value="selected" className="text-xs">
+                                        {t('form.items')}
+                                        <span
+                                            className={cn(
+                                                'inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] tabular-nums transition-colors motion-reduce:transition-none',
+                                                mobileTab === 'selected'
+                                                    ? 'bg-primary/12 text-primary'
+                                                    : 'bg-background/70 text-muted-foreground'
+                                            )}
+                                        >
+                                            {selectedMembers.length}
+                                        </span>
+                                    </TabsTrigger>
+                                    <TabsTrigger type="button" value="picker" className="text-xs">
+                                        <Plus className="size-3.5" />
+                                        {t('form.addItem')}
+                                    </TabsTrigger>
+                                </TabsList>
+                                <TabsContents fill className="min-h-56 flex-1">
+                                    <TabsContent value="selected" className="h-full">{selectedModels}</TabsContent>
+                                    <TabsContent value="picker" className="h-full">{modelPicker}</TabsContent>
+                                </TabsContents>
+                            </Tabs>
                         ) : (
-                            advancedFields
+                            <div className="grid min-h-0 min-w-0 flex-1 grid-cols-2 grid-rows-1 gap-4">
+                                {modelPicker}
+                                {selectedModels}
+                            </div>
                         )}
-                    </div>
-
-                    {/* Mode */}
-                    <ExtensionSlot id="group.form" className="shrink-0" context={{
-                        formData: { name: groupName, match_regex: matchRegex, mode, first_token_time_out: firstTokenTimeOut, session_keep_time: sessionKeepTime, members: selectedMembers },
-                        onFormDataChange: (values: GroupEditorValues) => {
-                            setGroupName(values.name);
-                            setMatchRegex(values.match_regex);
-                            setMode(values.mode);
-                            setFirstTokenTimeOut(values.first_token_time_out);
-                            setFirstTokenTimeOutDraft(null);
-                            setSessionKeepTime(values.session_keep_time);
-                            setSessionKeepTimeDraft(null);
-                            setSelectedMembers(values.members);
-                        },
-                    }} />
-                    <div className="isolate flex shrink-0 min-w-0 items-center gap-1">
-                        {([1, 2, 3, 4, 5] as const).map((m) => (
-                            <button
-                                key={m}
-                                type="button"
-                                aria-pressed={mode === m}
-                                onClick={() => setMode(m)}
-                                className={cn(
-                                    'pressable relative flex-auto min-w-0 rounded-lg bg-muted px-1.5 py-1.5 text-center text-[11px] whitespace-nowrap hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-xs md:py-1',
-                                    mode === m && 'text-primary-foreground'
-                                )}
-                            >
-                                {mode === m && (
-                                    <motion.span
-                                        layoutId={shouldReduceMotion ? undefined : `group-editor-mode-${editorId}`}
-                                        layoutDependency={mode}
-                                        transition={shouldReduceMotion ? { duration: 0.12 } : SPRING.morph}
-                                        className="pointer-events-none absolute inset-0 z-1 rounded-lg bg-primary"
-                                    />
-                                )}
-                                <span className="relative z-10 block truncate">{t(`mode.${MODE_LABELS[m]}`)}</span>
-                            </button>
-                        ))}
-                    </div>
-
-                    {isMobile ? (
-                        <Tabs value={mobileTab} onValueChange={setMobileTab} className="min-h-0 min-w-0 flex-1 gap-3">
-                            <TabsList className="grid h-auto w-full shrink-0 grid-cols-2">
-                                <TabsTrigger type="button" value="selected" className="text-xs">
-                                    {t('form.items')}
-                                    <span
-                                        className={cn(
-                                            'inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] tabular-nums transition-colors motion-reduce:transition-none',
-                                            mobileTab === 'selected'
-                                                ? 'bg-primary/12 text-primary'
-                                                : 'bg-background/70 text-muted-foreground'
-                                        )}
-                                    >
-                                        {selectedMembers.length}
-                                    </span>
-                                </TabsTrigger>
-                                <TabsTrigger type="button" value="picker" className="text-xs">
-                                    <Plus className="size-3.5" />
-                                    {t('form.addItem')}
-                                </TabsTrigger>
-                            </TabsList>
-                            <TabsContents fill className="min-h-56 flex-1">
-                                <TabsContent value="selected" className="h-full">{selectedModels}</TabsContent>
-                                <TabsContent value="picker" className="h-full">{modelPicker}</TabsContent>
-                            </TabsContents>
-                        </Tabs>
-                    ) : (
-                        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-2 grid-rows-1 gap-4">
-                            {modelPicker}
-                            {selectedModels}
-                        </div>
-                    )}
-                </FieldGroup>
+                    </FieldGroup>
+                </MorphingDialogDescription>
             </div>
 
             <div className="shrink-0 border-t border-border/50 pt-4">

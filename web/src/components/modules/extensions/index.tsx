@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react';
 import * as AccordionPrimitive from '@radix-ui/react-accordion';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
@@ -27,6 +27,7 @@ import {
     ShieldAlert,
     ShieldCheck,
     Trash2,
+    X,
 } from 'lucide-react';
 import { apiKeyListQueryOptions, channelListQueryOptions, groupListQueryOptions, modelListQueryOptions } from '@/api/queries';
 import { ChannelType } from '@/api/channel';
@@ -76,8 +77,10 @@ import {
     useUpdateExtensionBinding,
     useUpdateExtensionPermissions,
 } from '@/api/extensions';
+import { ProgressiveBlurCard } from '@/components/common/ProgressiveBlurCard';
 import { ListRequestError } from '@/components/common/ListRequestError';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { FloatingLayerContext } from '@/components/ui/floating-layer';
 import { PageContent } from '@/components/common/PageContent';
 import { toast } from '@/components/common/Toast';
 import {
@@ -98,6 +101,7 @@ import {
     MorphingDialogContainer,
     MorphingDialogContent,
     MorphingDialogDescription,
+    MorphingDialogOverlayLayer,
     MorphingDialogTitle,
     MorphingDialogTrigger,
 } from '@/components/ui/morphing-dialog';
@@ -139,7 +143,8 @@ import {
 } from '@/extensions';
 import { invalidConfigField } from '@/extensions/declarative-config';
 import { useDryRunIntentStore, type DryRunIntent } from '@/extensions/dryrun-intent';
-import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
+import { EASING, REDUCED_MOTION_TRANSITION, SPRING } from '@/lib/animations/fluid-transitions';
+import './management-table.css';
 
 function useManagementError() {
     const t = useTranslations('extensions');
@@ -563,15 +568,18 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
                 )}
             </InstalledExtensionSurface>
             <MorphingDialogContainer>
-                <MorphingDialogContent className="flex max-h-full w-full flex-col rounded-3xl bg-card px-4 pt-5 text-card-foreground motion-safe:will-change-transform sm:px-6 md:max-w-2xl">
-                    <MorphingDialogTitle className="mb-4 flex shrink-0 items-start justify-between gap-2">
-                        <div className="min-w-0">
-                            <h2 className="truncate text-2xl font-bold" title={ext.name || ext.id}>{ext.name || ext.id}</h2>
-                            <p className="mt-1 truncate text-sm text-muted-foreground">{t('installed.manage')} · {ext.version}</p>
-                        </div>
-                        <MorphingDialogClose className="relative top-0 right-0 shrink-0" />
-                    </MorphingDialogTitle>
-                    <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-1 pb-6 [overflow-wrap:anywhere]">
+                <MorphingDialogContent className="scrollbar max-h-full w-full scroll-pt-24 overflow-y-auto overscroll-contain rounded-3xl bg-card px-4 text-card-foreground motion-safe:will-change-transform sm:px-6 md:max-w-2xl">
+                    <div className="sticky top-0 z-10 -mx-4 mb-4 px-4 pt-5 sm:-mx-6 sm:px-6">
+                        <ProgressiveBlurCard />
+                        <MorphingDialogTitle className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                                <h2 className="truncate text-2xl font-bold" title={ext.name || ext.id}>{ext.name || ext.id}</h2>
+                                <p className="mt-1 truncate text-sm text-muted-foreground">{t('installed.manage')} · {ext.version}</p>
+                            </div>
+                            <MorphingDialogClose className="relative top-0 right-0 shrink-0" />
+                        </MorphingDialogTitle>
+                    </div>
+                    <MorphingDialogDescription disableLayoutAnimation className="space-y-4 pb-6 [overflow-wrap:anywhere]">
                         {description && <p className="text-sm text-muted-foreground">{description}</p>}
                         <div className="break-all font-mono text-xs text-muted-foreground">{ext.id}@{ext.version}</div>
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -1150,11 +1158,110 @@ function ConfirmDelete({ name, pending, onConfirm }: { name: string; pending: bo
     );
 }
 
+function useEditLayoutId() {
+    const panelId = useId();
+    const reduceMotion = useReducedMotion();
+    return (id?: string | number) => reduceMotion || id === undefined ? undefined : `${panelId}-edit-${id}`;
+}
+
+function ExtensionEditButton({ layoutId, editing, onClick }: { layoutId?: string; editing: boolean; onClick: () => void }) {
+    const t = useTranslations('extensions.bindings');
+    // 保留按钮供浮层归还焦点，只让内层参与形变，避免回收时撑宽表格。
+    return (
+        <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="overflow-clip rounded-lg"
+            aria-label={t('edit')}
+            aria-haspopup="dialog"
+            aria-expanded={editing}
+            onClick={onClick}
+        >
+            {!editing && (
+                <motion.span
+                    layoutId={layoutId}
+                    layoutDependency={false}
+                    transition={SPRING.morph}
+                    className="inline-flex size-full items-center justify-center rounded-[inherit]"
+                >
+                    <Pencil className="size-3.5" />
+                </motion.span>
+            )}
+        </Button>
+    );
+}
+
+function ExtensionEditorDialog({ layoutId, title, subtitle, panelClassName, isPending, error, submitLabel, onSubmit, onClose, children }: {
+    layoutId?: string;
+    title: string;
+    subtitle?: string;
+    panelClassName: string;
+    isPending: boolean;
+    error?: string;
+    submitLabel: string;
+    onSubmit: () => void;
+    onClose: () => void;
+    children: ReactNode;
+}) {
+    const t = useTranslations('extensions.bindings');
+    const tCommon = useTranslations('common');
+    const titleId = useId();
+    // AnimatePresence 退场期间仍保留原表单，此时不能再响应回车或第二次点击。
+    const isPresent = useIsPresent();
+    const disabled = !isPresent || isPending;
+
+    return (
+        <FloatingLayerContext value={80}>
+            <MorphingDialogOverlayLayer
+                layoutId={layoutId}
+                ariaLabelledBy={titleId}
+                dismissOnClickOutside={false}
+                onClose={() => { if (!disabled) onClose(); }}
+                panelClassName={cn('flex flex-col overflow-hidden', panelClassName)}
+            >
+                <form inert={!isPresent} className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!disabled) onSubmit();
+                }}>
+                    <div className="scrollbar flex min-h-0 flex-1 scroll-pt-24 flex-col overflow-y-auto overscroll-contain px-4 pb-3 sm:px-6">
+                        <div className="sticky top-0 z-10 -mx-4 mb-4 flex shrink-0 items-start justify-between gap-2 px-4 pt-4 sm:-mx-6 sm:px-6 sm:pt-6">
+                            <ProgressiveBlurCard />
+                            <div className="space-y-0.5">
+                                <h3 id={titleId} className="text-lg font-bold text-card-foreground">{title}</h3>
+                                {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={onClose}
+                                disabled={disabled}
+                                aria-label={tCommon('close')}
+                                className="pressable -mt-1 -mr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
+                            >
+                                <X className="size-4" aria-hidden="true" />
+                            </button>
+                        </div>
+                        {children}
+                    </div>
+                    <div className="mx-4 shrink-0 space-y-3 border-t border-border/50 py-4 sm:mx-6 sm:pb-6">
+                        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+                        <div className="flex justify-end gap-2">
+                            <Button type="button" variant="outline" onClick={onClose} disabled={disabled}>{t('cancel')}</Button>
+                            <Button type="submit" disabled={disabled}>{submitLabel}</Button>
+                        </div>
+                    </div>
+                </form>
+            </MorphingDialogOverlayLayer>
+        </FloatingLayerContext>
+    );
+}
+
 type BindingDraft = { extensionId: string; record?: ExtensionBinding };
 
-function BindingEditor({ extensions, draft, onClose }: {
+function BindingEditor({ extensions, draft, layoutId, onClose }: {
     extensions: ExtensionListItem[];
     draft: BindingDraft;
+    layoutId?: string;
     onClose: () => void;
 }) {
     const t = useTranslations('extensions');
@@ -1162,6 +1269,7 @@ function BindingEditor({ extensions, draft, onClose }: {
     const createBinding = useCreateExtensionBinding();
     const updateBinding = useUpdateExtensionBinding();
     const editing = draft.record;
+    const isPending = createBinding.isPending || updateBinding.isPending;
     const [extensionId, setExtensionId] = useState(draft.extensionId);
     const [scopeType, setScopeType] = useState<ExtensionBinding['scope_type']>(editing?.scope_type ?? 'channel');
     const [scopeId, setScopeId] = useState(editing?.scope_id ?? '');
@@ -1181,8 +1289,7 @@ function BindingEditor({ extensions, draft, onClose }: {
         setQuotaJson(Object.keys(next).length ? JSON.stringify(next) : '');
     };
     const needsScope = scopeType !== 'global' && scopeType !== 'composite';
-    const handleCreate = (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleCreate = () => {
         if (!extensionId.trim()) return setError(t('bindings.pickExtension'));
         if (needsScope && (!scopeId.trim() || (scopeType !== 'model' && !/^[1-9]\d*$/.test(scopeId.trim())))) {
             return setError(t('bindings.pickScope', { scope: t(`bindings.scopes.${scopeType}`) }));
@@ -1238,118 +1345,121 @@ function BindingEditor({ extensions, draft, onClose }: {
     };
 
     return (
-        <form onSubmit={handleCreate} className="space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
-            <h3 className="text-lg font-bold text-card-foreground">{t(editing ? 'bindings.editTitle' : 'bindings.createTitle')}</h3>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <ResourcePicker label={t('bindings.extensionId')} value={extensionId} onChange={setExtensionId}
-                    options={extensions.map(({ extension }) => ({ id: extension.id, name: extension.name }))} />
-                <div className="min-w-0 space-y-2">
-                    <Label className="text-sm">{t('bindings.scopeType')}</Label>
-                    <Select value={scopeType} onValueChange={(v) => { setScopeType(v as ExtensionBinding['scope_type']); setScopeId(''); }}>
-                        <SelectTrigger aria-label={t('bindings.scopeType')} className="w-full">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="global">{t('bindings.scopes.global')}</SelectItem>
-                            <SelectItem value="channel">{t('bindings.scopes.channel')}</SelectItem>
-                            <SelectItem value="group">{t('bindings.scopes.group')}</SelectItem>
-                            <SelectItem value="model">{t('bindings.scopes.model')}</SelectItem>
-                            <SelectItem value="api_key">{t('bindings.scopes.api_key')}</SelectItem>
-                            <SelectItem value="composite">{t('bindings.scopes.composite')}</SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-                <ScopePicker key={scopeType} scope={scopeType} value={scopeId} onChange={setScopeId} />
-                <div className="min-w-0 space-y-2">
-                    <Label className="text-sm">{t('bindings.mode')}</Label>
-                    <Select value={mode} onValueChange={(v) => setMode(v as ExtensionBinding['mode'])}>
-                        <SelectTrigger aria-label={t('bindings.mode')} className="w-full">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="enforce">{t('bindings.modes.enforce')}</SelectItem>
-                            <SelectItem value="observe">{t('bindings.modes.observe')}</SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-                <div className="min-w-0 space-y-2">
-                    <Label className="text-sm">{t('bindings.onMismatch')}</Label>
-                    <Select value={onMismatch} onValueChange={(v) => setOnMismatch(v as ExtensionBinding['on_mismatch'])}>
-                        <SelectTrigger aria-label={t('bindings.onMismatch')} className="w-full">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="skip_candidate">{t('bindings.onMismatches.skip_candidate')}</SelectItem>
-                            <SelectItem value="reject_request">{t('bindings.onMismatches.reject_request')}</SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-                <div className="flex items-end pb-1">
+        <ExtensionEditorDialog
+            layoutId={layoutId}
+            title={t(editing ? 'bindings.editTitle' : 'bindings.createTitle')}
+            panelClassName="w-full max-w-[680px]"
+            isPending={isPending}
+            error={error}
+            submitLabel={t(editing ? 'bindings.save' : 'bindings.create')}
+            onSubmit={handleCreate}
+            onClose={onClose}
+        >
+            <div className="shrink-0 space-y-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <ResourcePicker label={t('bindings.extensionId')} value={extensionId} onChange={setExtensionId}
+                        options={extensions.map(({ extension }) => ({ id: extension.id, name: extension.name }))} />
+                    <div className="min-w-0 space-y-2">
+                        <Label className="text-sm">{t('bindings.scopeType')}</Label>
+                        <Select value={scopeType} onValueChange={(v) => { setScopeType(v as ExtensionBinding['scope_type']); setScopeId(''); }}>
+                            <SelectTrigger aria-label={t('bindings.scopeType')} className="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="global">{t('bindings.scopes.global')}</SelectItem>
+                                <SelectItem value="channel">{t('bindings.scopes.channel')}</SelectItem>
+                                <SelectItem value="group">{t('bindings.scopes.group')}</SelectItem>
+                                <SelectItem value="model">{t('bindings.scopes.model')}</SelectItem>
+                                <SelectItem value="api_key">{t('bindings.scopes.api_key')}</SelectItem>
+                                <SelectItem value="composite">{t('bindings.scopes.composite')}</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <ScopePicker key={scopeType} scope={scopeType} value={scopeId} onChange={setScopeId} />
+                    <div className="min-w-0 space-y-2">
+                        <Label className="text-sm">{t('bindings.mode')}</Label>
+                        <Select value={mode} onValueChange={(v) => setMode(v as ExtensionBinding['mode'])}>
+                            <SelectTrigger aria-label={t('bindings.mode')} className="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="enforce">{t('bindings.modes.enforce')}</SelectItem>
+                                <SelectItem value="observe">{t('bindings.modes.observe')}</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="min-w-0 space-y-2">
+                        <Label className="text-sm">{t('bindings.onMismatch')}</Label>
+                        <Select value={onMismatch} onValueChange={(v) => setOnMismatch(v as ExtensionBinding['on_mismatch'])}>
+                            <SelectTrigger aria-label={t('bindings.onMismatch')} className="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="skip_candidate">{t('bindings.onMismatches.skip_candidate')}</SelectItem>
+                                <SelectItem value="reject_request">{t('bindings.onMismatches.reject_request')}</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+                    <div className="flex items-end pb-1">
+                        <div className="flex items-center gap-2">
+                            <Switch id="binding-required" checked={required} onCheckedChange={setRequired} />
+                            <Label htmlFor="binding-required" className="text-sm">{t('bindings.required')}</Label>
+                        </div>
+                    </div>
                     <div className="flex items-center gap-2">
-                        <Switch id="binding-required" checked={required} onCheckedChange={setRequired} />
-                        <Label htmlFor="binding-required" className="text-sm">{t('bindings.required')}</Label>
+                        <Switch id="binding-enabled" checked={enabled} onCheckedChange={setEnabled} />
+                        <Label htmlFor="binding-enabled" className="text-sm">{t('bindings.enable')}</Label>
                     </div>
                 </div>
-                <div className="flex items-center gap-2">
-                    <Switch id="binding-enabled" checked={enabled} onCheckedChange={setEnabled} />
-                    <Label htmlFor="binding-enabled" className="text-sm">{t('bindings.enable')}</Label>
-                </div>
+                <p className="text-sm text-muted-foreground">{t(mode === 'observe' ? 'bindings.observeHint'
+                    : required ? 'bindings.requiredHint' : 'bindings.enforceHint')}</p>
+                {scopeType === 'global' && <p className="text-sm text-amber-700 dark:text-amber-300">{t('bindings.globalHint')}</p>}
+                <ExtensionSection inset expanded={!!editing?.quota_json} title={t('bindings.quota')} icon={Gauge}>
+                    <p className="text-xs text-muted-foreground">{t('bindings.quotaHint')}</p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <Label className="flex-col items-start">{t('bindings.accountRef')}
+                            <Input value={String(quota.accountRef ?? '')} onChange={(e) => updateQuota('accountRef', e.target.value)} />
+                        </Label>
+                        <Label className="flex-col items-start">{t('bindings.maxCalls')}
+                            <Input type="number" min="1" step="1" value={String(quota.maxCalls ?? '')} onChange={(e) => updateQuota('maxCalls', e.target.value)} />
+                        </Label>
+                    </div>
+                    {quotaJson && <Button type="button" variant="outline" size="sm" onClick={() => setQuotaJson('')}>{t('bindings.clearQuota')}</Button>}
+                </ExtensionSection>
+                <ExtensionSection inset title={t('bindings.advanced')} icon={SlidersHorizontal}
+                    expanded={scopeType === 'composite' || !!editing?.match_json || !!editing?.config_override_json}>
+                    <div className="grid gap-3 lg:grid-cols-3">
+                        <div className="min-w-0 space-y-2">
+                            <Label htmlFor="binding-matchJson" className="text-sm">{t('bindings.matchJson')}</Label>
+                            <Input id="binding-matchJson"
+                                value={matchJson}
+                                onChange={(e) => setMatchJson(e.target.value)}
+                                placeholder='{"channel_ids":[1]}'
+                                className="h-9 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                        <div className="min-w-0 space-y-2">
+                            <Label htmlFor="binding-quotaJson" className="text-sm">{t('bindings.quotaJson')}</Label>
+                            <Input id="binding-quotaJson"
+                                value={quotaJson}
+                                onChange={(e) => setQuotaJson(e.target.value)}
+                                placeholder='{"accountRef":"demo","maxCalls":100}'
+                                className="h-9 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                        <div className="min-w-0 space-y-2">
+                            <Label htmlFor="binding-configOverrideJson" className="text-sm">{t('bindings.configOverrideJson')}</Label>
+                            <Input id="binding-configOverrideJson"
+                                value={configOverrideJson}
+                                onChange={(e) => setConfigOverrideJson(e.target.value)}
+                                placeholder="{}"
+                                className="h-9 rounded-xl font-mono text-xs"
+                            />
+                        </div>
+                    </div>
+                </ExtensionSection>
             </div>
-            <p className="text-sm text-muted-foreground">{t(mode === 'observe' ? 'bindings.observeHint'
-                : required ? 'bindings.requiredHint' : 'bindings.enforceHint')}</p>
-            {scopeType === 'global' && <p className="text-sm text-amber-700 dark:text-amber-300">{t('bindings.globalHint')}</p>}
-            <ExtensionSection inset expanded={!!editing?.quota_json} title={t('bindings.quota')} icon={Gauge}>
-                <p className="text-xs text-muted-foreground">{t('bindings.quotaHint')}</p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <Label className="flex-col items-start">{t('bindings.accountRef')}
-                        <Input value={String(quota.accountRef ?? '')} onChange={(e) => updateQuota('accountRef', e.target.value)} />
-                    </Label>
-                    <Label className="flex-col items-start">{t('bindings.maxCalls')}
-                        <Input type="number" min="1" step="1" value={String(quota.maxCalls ?? '')} onChange={(e) => updateQuota('maxCalls', e.target.value)} />
-                    </Label>
-                </div>
-                {quotaJson && <Button type="button" variant="outline" size="sm" onClick={() => setQuotaJson('')}>{t('bindings.clearQuota')}</Button>}
-            </ExtensionSection>
-            <ExtensionSection inset title={t('bindings.advanced')} icon={SlidersHorizontal}
-                expanded={scopeType === 'composite' || !!editing?.match_json || !!editing?.config_override_json}>
-                <div className="grid gap-3 lg:grid-cols-3">
-                    <div className="min-w-0 space-y-2">
-                        <Label htmlFor="binding-matchJson" className="text-sm">{t('bindings.matchJson')}</Label>
-                        <Input id="binding-matchJson"
-                            value={matchJson}
-                            onChange={(e) => setMatchJson(e.target.value)}
-                            placeholder='{"channel_ids":[1]}'
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                    <div className="min-w-0 space-y-2">
-                        <Label htmlFor="binding-quotaJson" className="text-sm">{t('bindings.quotaJson')}</Label>
-                        <Input id="binding-quotaJson"
-                            value={quotaJson}
-                            onChange={(e) => setQuotaJson(e.target.value)}
-                            placeholder='{"accountRef":"demo","maxCalls":100}'
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                    <div className="min-w-0 space-y-2">
-                        <Label htmlFor="binding-configOverrideJson" className="text-sm">{t('bindings.configOverrideJson')}</Label>
-                        <Input id="binding-configOverrideJson"
-                            value={configOverrideJson}
-                            onChange={(e) => setConfigOverrideJson(e.target.value)}
-                            placeholder="{}"
-                            className="h-9 rounded-xl font-mono text-xs"
-                        />
-                    </div>
-                </div>
-            </ExtensionSection>
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-            <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={onClose}>{t('bindings.cancel')}</Button>
-                <Button type="submit" disabled={createBinding.isPending || updateBinding.isPending}>
-                    {t(editing ? 'bindings.save' : 'bindings.create')}
-                </Button>
-            </div>
-        </form>
+        </ExtensionEditorDialog>
     );
 }
 
@@ -1359,18 +1469,17 @@ function BindingsPanel({ extensions, draft, setDraft }: {
     setDraft: (draft: BindingDraft | null) => void;
 }) {
     const t = useTranslations('extensions');
+    const editLayoutId = useEditLayoutId();
     const bindingsQuery = useExtensionBindings();
     const updateBinding = useUpdateExtensionBinding();
     const deleteBinding = useDeleteExtensionBinding();
     const reportError = useManagementError();
     const [invalidOnly, setInvalidOnly] = useState(false);
     const bindings = (bindingsQuery.data ?? []).filter((b) => !invalidOnly || b.valid === false);
-    if (draft) return <BindingEditor key={draft.record?.id ?? draft.extensionId} extensions={extensions}
-        draft={draft} onClose={() => setDraft(null)} />;
 
     return (
         <div className="space-y-4">
-            <section className="rounded-3xl border border-border bg-card p-4">
+            <section className="@container/management rounded-3xl border border-border bg-card p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                     <Button onClick={() => setDraft({ extensionId: '' })}>
                         <Plus className="size-4" />{t('bindings.createTitle')}
@@ -1385,7 +1494,7 @@ function BindingsPanel({ extensions, draft, setDraft }: {
                 ) : bindings.length === 0 ? (
                     <p className="py-8 text-center text-sm text-muted-foreground">{t(invalidOnly ? 'bindings.noneInvalid' : 'bindings.empty')}</p>
                 ) : (
-                    <Table>
+                    <Table className="management-table">
                         <TableHeader>
                             <TableRow>
                                 <TableHead>{t('bindings.id')}</TableHead>
@@ -1400,33 +1509,34 @@ function BindingsPanel({ extensions, draft, setDraft }: {
                         <TableBody>
                             {bindings.map((b) => (
                                 <TableRow key={b.id}>
-                                    <TableCell className="font-mono text-xs">{b.id}</TableCell>
-                                    <TableCell className="text-sm">{extensions.find(({ extension }) => extension.id === b.extension_id)?.extension.name || b.extension_id}</TableCell>
-                                    <TableCell className="text-xs">
+                                    <TableCell className="font-mono text-xs @max-3xl/management:hidden">{b.id}</TableCell>
+                                    <TableCell className="management-name text-sm">
+                                        {extensions.find(({ extension }) => extension.id === b.extension_id)?.extension.name || b.extension_id}
+                                        <span className="ml-2 font-mono text-xs font-normal text-muted-foreground @3xl/management:hidden">#{b.id}</span>
+                                    </TableCell>
+                                    <TableCell className="text-xs" data-label={t('bindings.scopeType')}>
                                         {t.has(`bindings.scopes.${b.scope_type}`) ? t(`bindings.scopes.${b.scope_type}`) : b.scope_type}
                                         {b.scope_id ? `:${b.scope_id}` : ''}
                                     </TableCell>
-                                    <TableCell className="text-xs">
+                                    <TableCell className="text-xs" data-label={t('bindings.mode')}>
                                         <Badge variant="outline" className="text-[10px]" title={b.mode}>
                                             {t.has(`bindings.modes.${b.mode}`) ? t(`bindings.modes.${b.mode}`) : b.mode}
                                         </Badge>
                                         {b.required && <Badge variant="secondary" className="ml-1 text-[10px]">{t('bindings.required')}</Badge>}
                                     </TableCell>
-                                    <TableCell className="text-xs" title={b.on_mismatch}>
+                                    <TableCell className="text-xs" data-label={t('bindings.onMismatch')} title={b.on_mismatch}>
                                         {t.has(`bindings.onMismatches.${b.on_mismatch}`) ? t(`bindings.onMismatches.${b.on_mismatch}`) : b.on_mismatch}
                                     </TableCell>
-                                    <TableCell className="text-xs">
+                                    <TableCell className="management-status text-xs">
                                         <Badge variant={b.valid === false ? 'destructive' : 'outline'} className="text-[10px]">
                                             {b.status_reason
                                                 ? (t.has(`bindings.reasons.${b.status_reason}`) ? t(`bindings.reasons.${b.status_reason}`) : b.status_reason)
                                                 : t(b.enabled ? 'status.enabled' : 'status.disabled')}
                                         </Badge>
                                     </TableCell>
-                                    <TableCell className="text-right">
-                                        <Button type="button" variant="ghost" size="sm" className="size-9 rounded-lg" aria-label={t('bindings.edit')}
-                                            onClick={() => setDraft({ extensionId: b.extension_id, record: b })}>
-                                            <Pencil className="size-3.5" />
-                                        </Button>
+                                    <TableCell className="management-actions text-right">
+                                        <ExtensionEditButton layoutId={editLayoutId(b.id)} editing={draft?.record?.id === b.id}
+                                            onClick={() => setDraft({ extensionId: b.extension_id, record: b })} />
                                         {b.enabled && b.valid === false && <Button type="button" variant="ghost" size="sm" className="h-7 rounded-lg text-xs"
                                             disabled={updateBinding.isPending} onClick={() => updateBinding.mutate({ id: b.id, payload: { enabled: false, expected_revision: b.revision } }, {
                                                 onSuccess: () => { toast.success(t('bindings.toast.updated')); }, onError: reportError,
@@ -1446,6 +1556,12 @@ function BindingsPanel({ extensions, draft, setDraft }: {
                 )}
             </section>
             <ConfigurationPanel />
+            <AnimatePresence>
+                {draft && (
+                    <BindingEditor key={draft.record?.id ?? `new-${draft.extensionId}`} extensions={extensions}
+                        draft={draft} layoutId={editLayoutId(draft.record?.id)} onClose={() => setDraft(null)} />
+                )}
+            </AnimatePresence>
         </div>
     );
 }
@@ -1881,6 +1997,7 @@ decision:
 
 function PoliciesPanel() {
     const t = useTranslations('extensions');
+    const editLayoutId = useEditLayoutId();
     const reportError = useManagementError();
     const policiesQuery = useExtensionPolicies();
     const savePolicy = useSaveExtensionPolicy();
@@ -1913,8 +2030,7 @@ function PoliciesPanel() {
         setPriority(String(p.priority));
     };
 
-    const handleSave = (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleSave = () => {
         const trimmed = policyText.trim();
         if (!trimmed) {
             toast.error(t('policies.emptyInput'));
@@ -1974,177 +2090,168 @@ function PoliciesPanel() {
 
     return (
         <div className="space-y-4">
-            {editing || creating ? (
-                <form onSubmit={handleSave} className="space-y-4 rounded-3xl border border-border bg-card p-4 sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                            <h3 className="text-lg font-bold text-card-foreground">{t(editing ? 'policies.editTitle' : 'policies.createTitle')}</h3>
-                            <p className="text-xs text-muted-foreground">{t('policies.subtitle')}</p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3">
-                            <div className="flex items-center gap-2">
-                                <Switch id="policy-enabled" checked={enabled} onCheckedChange={setEnabled} />
-                                <Label htmlFor="policy-enabled" className="text-xs">{t('bindings.enable')}</Label>
+            <section className="@container/management rounded-3xl border border-border bg-card p-4">
+                <Button className="mb-3" onClick={() => setCreating(true)}>
+                    <Plus />{t('policies.createTitle')}
+                </Button>
+                {policiesQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : policiesQuery.isError ? (
+                    <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={policiesQuery.refetch} />
+                ) : policies.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-muted-foreground">{t('policies.empty')}</p>
+                ) : (
+                    <Table className="management-table">
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead>{t('policies.id')}</TableHead>
+                                <TableHead>{t('policies.version')}</TableHead>
+                                <TableHead>{t('policies.priority')}</TableHead>
+                                <TableHead>{t('bindings.status')}</TableHead>
+                                <TableHead>{t('policies.updatedAt')}</TableHead>
+                                <TableHead className="text-right">{t('bindings.actions')}</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {policies.map((p) => (
+                                <TableRow key={p.id}>
+                                    <TableCell className="management-name font-mono text-xs">
+                                        {p.id}
+                                        {p.name && <div className="font-sans text-xs font-normal text-muted-foreground">{p.name}</div>}
+                                    </TableCell>
+                                    <TableCell className="font-mono text-xs" data-label={t('policies.version')}>v{p.version}</TableCell>
+                                    <TableCell className="font-mono text-xs" data-label={t('policies.priority')}>{p.priority}</TableCell>
+                                    <TableCell className="management-status text-xs">
+                                        <Badge variant={p.enabled ? 'secondary' : 'outline'} className="text-[10px]">
+                                            {t(p.enabled ? 'status.enabled' : 'status.disabled')}
+                                        </Badge>
+                                    </TableCell>
+                                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground" data-label={t('policies.updatedAt')}>
+                                        {formatTimestamp(p.updated_at)}
+                                    </TableCell>
+                                    <TableCell className="management-actions text-right">
+                                        <ExtensionEditButton layoutId={editLayoutId(p.id)} editing={editing?.id === p.id}
+                                            onClick={() => startEdit(p)} />
+                                        <ConfirmDelete name={p.id} pending={deletePolicy.isPending}
+                                            onConfirm={() =>
+                                                deletePolicy.mutate(
+                                                    { id: p.id, expected_revision: p.revision },
+                                                    {
+                                                        onSuccess: () => {
+                                                            toast.success(t('policies.toast.deleted'));
+                                                        },
+                                                        onError: reportError,
+                                                    },
+                                                )
+                                            } />
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                )}
+            </section>
+            <ExtensionSection title={t('policies.importExportTitle')} icon={FileJson}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 gap-1.5 rounded-xl text-xs"
+                        disabled={exportPolicies.isPending}
+                        onClick={() =>
+                            exportPolicies.mutate(undefined, {
+                                onSuccess: (data) => {
+                                    const json = JSON.stringify(data, null, 2);
+                                    setImportText(json);
+                                    setImportResult(null);
+                                    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+                                    const link = document.createElement('a');
+                                    link.href = url;
+                                    link.download = 'routing-policies.json';
+                                    link.click();
+                                    URL.revokeObjectURL(url);
+                                },
+                                onError: reportError,
+                            })
+                        }
+                    >
+                        <Download className="size-3.5" />
+                        {t('policies.export')}
+                    </Button>
+                </div>
+                <textarea
+                    rows={4}
+                    value={importText}
+                    onChange={(e) => {
+                        setImportText(e.target.value);
+                        setImportResult(null);
+                    }}
+                    placeholder={t('policies.importPlaceholder')}
+                    className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs"
+                />
+                <div className="flex justify-end">
+                    <Button
+                        type="button"
+                        size="sm"
+                        className="h-9 rounded-xl text-xs"
+                        disabled={!importText.trim() || importPolicies.isPending}
+                        onClick={handleImport}
+                    >
+                        {t('policies.import')}
+                    </Button>
+                </div>
+                {importResult && (
+                    <div role="status" className="text-xs text-muted-foreground">
+                        {t('policies.importResult', {
+                            created: importResult.created?.length ?? 0,
+                            updated: importResult.updated?.length ?? 0,
+                            errors: importResult.errors?.length ?? 0,
+                        })}
+                    </div>
+                )}
+            </ExtensionSection>
+            <AnimatePresence>
+                {(editing || creating) && (
+                    <ExtensionEditorDialog
+                        layoutId={editLayoutId(editing?.id)}
+                        title={t(editing ? 'policies.editTitle' : 'policies.createTitle')}
+                        subtitle={t('policies.subtitle')}
+                        panelClassName="h-full w-full max-w-[760px]"
+                        isPending={savePolicy.isPending}
+                        submitLabel={t('policies.save')}
+                        onSubmit={handleSave}
+                        onClose={resetEditor}
+                    >
+                        <div className="flex flex-auto flex-col gap-4">
+                            <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-border/60 bg-muted/30 px-3 py-2.5">
+                                <div className="flex items-center gap-2">
+                                    <Switch id="policy-enabled" checked={enabled} onCheckedChange={setEnabled} />
+                                    <Label htmlFor="policy-enabled" className="text-xs">{t('bindings.enable')}</Label>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                    <Label htmlFor="policy-priority" className="text-xs">{t('policies.priority')}</Label>
+                                    <Input
+                                        id="policy-priority"
+                                        type="number"
+                                        value={priority}
+                                        onChange={(e) => setPriority(e.target.value)}
+                                        className="h-8 w-20 rounded-xl font-mono text-xs"
+                                    />
+                                </div>
                             </div>
-                            <div className="flex items-center gap-1.5">
-                                <Label htmlFor="policy-priority" className="text-xs">{t('policies.priority')}</Label>
-                                <Input
-                                    id="policy-priority"
-                                    type="number"
-                                    value={priority}
-                                    onChange={(e) => setPriority(e.target.value)}
-                                    className="h-8 w-20 rounded-xl font-mono text-xs"
+                            {creating && <p className="text-sm text-muted-foreground">{t('policies.templateHint')}</p>}
+                            <div className="flex flex-1 flex-col gap-2">
+                                <Label htmlFor="routing-policy-spec" className="text-xs">{t('policies.specLabel')}</Label>
+                                <textarea
+                                    id="routing-policy-spec"
+                                    value={policyText}
+                                    onChange={(e) => setPolicyText(e.target.value)}
+                                    className="scrollbar min-h-28 w-full flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
                                 />
                             </div>
                         </div>
-                    </div>
-                    {creating && <p className="text-sm text-muted-foreground">{t('policies.templateHint')}</p>}
-                    <Label htmlFor="routing-policy-spec" className="text-xs">{t('policies.specLabel')}</Label>
-                    <textarea
-                        id="routing-policy-spec"
-                        rows={10}
-                        value={policyText}
-                        onChange={(e) => setPolicyText(e.target.value)}
-                        className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
-                    />
-                    <div className="flex justify-end gap-2">
-                        <Button type="button" variant="outline" onClick={resetEditor}>
-                            {t('bindings.cancel')}
-                        </Button>
-                        <Button type="submit" disabled={savePolicy.isPending}>
-                            {t('policies.save')}
-                        </Button>
-                    </div>
-                </form>
-            ) : <>
-                <section className="rounded-3xl border border-border bg-card p-4">
-                    <Button className="mb-3" onClick={() => setCreating(true)}>
-                        <Plus />{t('policies.createTitle')}
-                    </Button>
-                    {policiesQuery.isLoading ? <p role="status">{t('bindings.loading')}</p> : policiesQuery.isError ? (
-                        <ListRequestError description={t('bindings.loadFailed')} retryLabel={t('refresh')} onRetry={policiesQuery.refetch} />
-                    ) : policies.length === 0 ? (
-                        <p className="py-8 text-center text-xs text-muted-foreground">{t('policies.empty')}</p>
-                    ) : (
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead>{t('policies.id')}</TableHead>
-                                    <TableHead>{t('policies.version')}</TableHead>
-                                    <TableHead>{t('policies.priority')}</TableHead>
-                                    <TableHead>{t('bindings.status')}</TableHead>
-                                    <TableHead>{t('policies.updatedAt')}</TableHead>
-                                    <TableHead className="text-right">{t('bindings.actions')}</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {policies.map((p) => (
-                                    <TableRow key={p.id}>
-                                        <TableCell className="font-mono text-xs">
-                                            {p.id}
-                                            {p.name && <div className="text-[11px] text-muted-foreground">{p.name}</div>}
-                                        </TableCell>
-                                        <TableCell className="font-mono text-xs">v{p.version}</TableCell>
-                                        <TableCell className="font-mono text-xs">{p.priority}</TableCell>
-                                        <TableCell className="text-xs">
-                                            <Badge variant={p.enabled ? 'secondary' : 'outline'} className="text-[10px]">
-                                                {t(p.enabled ? 'status.enabled' : 'status.disabled')}
-                                            </Badge>
-                                        </TableCell>
-                                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                                            {formatTimestamp(p.updated_at)}
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                className="h-7 rounded-lg"
-                                                aria-label={t('bindings.edit')}
-                                                onClick={() => startEdit(p)}
-                                            >
-                                                <Pencil className="size-3.5" />
-                                            </Button>
-                                            <ConfirmDelete name={p.id} pending={deletePolicy.isPending}
-                                                onConfirm={() =>
-                                                    deletePolicy.mutate(
-                                                        { id: p.id, expected_revision: p.revision },
-                                                        {
-                                                            onSuccess: () => {
-                                                                toast.success(t('policies.toast.deleted'));
-                                                            },
-                                                            onError: reportError,
-                                                        },
-                                                    )
-                                                } />
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
-                    )}
-                </section>
-                <ExtensionSection title={t('policies.importExportTitle')} icon={FileJson}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-9 gap-1.5 rounded-xl text-xs"
-                            disabled={exportPolicies.isPending}
-                            onClick={() =>
-                                exportPolicies.mutate(undefined, {
-                                    onSuccess: (data) => {
-                                        const json = JSON.stringify(data, null, 2);
-                                        setImportText(json);
-                                        setImportResult(null);
-                                        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-                                        const link = document.createElement('a');
-                                        link.href = url;
-                                        link.download = 'routing-policies.json';
-                                        link.click();
-                                        URL.revokeObjectURL(url);
-                                    },
-                                    onError: reportError,
-                                })
-                            }
-                        >
-                            <Download className="size-3.5" />
-                            {t('policies.export')}
-                        </Button>
-                    </div>
-                    <textarea
-                        rows={4}
-                        value={importText}
-                        onChange={(e) => {
-                            setImportText(e.target.value);
-                            setImportResult(null);
-                        }}
-                        placeholder={t('policies.importPlaceholder')}
-                        className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs"
-                    />
-                    <div className="flex justify-end">
-                        <Button
-                            type="button"
-                            size="sm"
-                            className="h-9 rounded-xl text-xs"
-                            disabled={!importText.trim() || importPolicies.isPending}
-                            onClick={handleImport}
-                        >
-                            {t('policies.import')}
-                        </Button>
-                    </div>
-                    {importResult && (
-                        <div role="status" className="text-xs text-muted-foreground">
-                            {t('policies.importResult', {
-                                created: importResult.created?.length ?? 0,
-                                updated: importResult.updated?.length ?? 0,
-                                errors: importResult.errors?.length ?? 0,
-                            })}
-                        </div>
-                    )}
-                </ExtensionSection>
-            </>}
+                    </ExtensionEditorDialog>
+                )}
+            </AnimatePresence>
         </div>
     );
 }

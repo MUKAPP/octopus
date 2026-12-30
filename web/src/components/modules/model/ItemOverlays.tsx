@@ -11,11 +11,7 @@ import { useUpdateModel, type LLMInfo } from '@/api/model';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import {
-    MorphingDialogClose,
-    MorphingDialogDescription,
-    MorphingDialogTitle,
-} from '@/components/ui/morphing-dialog';
+import { PriceDialogBody } from './PriceDialogBody';
 import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
 import { toast } from '@/components/common/Toast';
 import { SPRING } from '@/lib/animations/fluid-transitions';
@@ -129,134 +125,124 @@ export function ModelEditDialogContent({ model, models }: { model: LLMInfo; mode
         });
     };
 
+    if (copying) {
+        return <CopyPrices bodyRef={bodyRef} models={models} target={model.name} rate={rules.exchange?.per_usd ?? 1}
+            cancel={() => setCopying(false)} apply={copyPrices} />;
+    }
+
     return (
-        <>
-            <MorphingDialogTitle className="shrink-0">
-                <header className="mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                    <div className="min-w-0">
-                        <h2 className="truncate text-2xl font-bold text-card-foreground">{model.name}</h2>
-                        <p className={`mt-0.5 text-xs text-muted-foreground ${copying ? '' : 'hidden sm:block'}`}>{copying ? pricing('copyFrom') : t('subtitle')}</p>
-                    </div>
-                    {!copying && <Button type="button" size="sm" variant="ghost" disabled={updateModel.isPending}
+        <form onSubmit={handleSubmit} className="price-reveal flex min-h-0 min-w-0 flex-1 flex-col">
+            <PriceDialogBody
+                title={model.name}
+                subtitle={t('subtitle')}
+                action={
+                    <Button type="button" size="sm" variant="ghost" disabled={updateModel.isPending}
                         className="-ml-2 row-start-2 justify-self-start gap-1 rounded-xl px-2 text-primary sm:row-start-1 sm:col-start-2 sm:ml-0" onClick={() => setCopying(true)}>
                         <Copy className="size-4" />{pricing('copyFrom')}
-                    </Button>}
-                    <MorphingDialogClose
-                        className="relative right-0 top-0 col-start-[-2] row-start-1 shrink-0"
-                        variants={{
-                            initial: { opacity: 0, scale: 0.8 },
-                            animate: { opacity: 1, scale: 1 },
-                            exit: { opacity: 0, scale: 0.8 },
+                    </Button>
+                }
+            >
+                <FieldGroup ref={bodyRef} className="gap-3">
+                    <fieldset className="min-w-0">
+                        <legend className="sr-only">{pricing('source')}</legend>
+                        <div className="relative grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1">
+                            <span aria-hidden className={`pointer-events-none absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 rounded-xl bg-card shadow-sm transition-transform duration-200 ease-emphasized motion-reduce:transition-none dark:bg-accent ${source === 'auto' ? 'translate-x-[calc(100%+0.25rem)]' : source === 'free' ? 'translate-x-[calc(200%+0.5rem)]' : ''}`} />
+                            {(['manual', 'auto', 'free'] as const).map(mode => (
+                                <label key={mode} className="relative flex cursor-pointer">
+                                    <input type="radio" name={`${baseId}-source`} className="peer sr-only" checked={source === mode} onChange={() => setSource(mode)} />
+                                    <span className="flex min-h-10 w-full items-center justify-center rounded-xl px-1 text-center text-sm font-medium text-muted-foreground hover:text-foreground transition-colors duration-150 motion-reduce:transition-none peer-checked:text-primary dark:peer-checked:text-accent-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                                        {pricing(mode)}
+                                    </span>
+                                </label>
+                            ))}
+                        </div>
+                    </fieldset>
+                    {source === 'free' && <p className="rounded-xl bg-muted/50 p-3 text-sm leading-relaxed">{pricing('freeHint')}</p>}
+                    {source === 'auto' && !model.preset && <p className="text-xs text-muted-foreground">{pricing('noPreset')}</p>}
+                    {source !== 'free' && <Currency rules={rules} change={setRules} usd={source === 'auto' ? model.preset : payload} />}
+                    <fieldset disabled={source !== 'manual'} className={source === 'free' ? 'hidden' : 'grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4'}>
+                        <Field>
+                            <FieldLabel htmlFor={`${baseId}-input`}>{t('input')}</FieldLabel>
+                            <Input
+                                id={`${baseId}-input`}
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={source === 'auto' ? preset?.input ?? 0 : editValues.input}
+                                onChange={(e) => setEditValues({ ...editValues, input: e.target.value })}
+                                className="rounded-xl tabular-nums text-base sm:text-sm"
+                            />
+                        </Field>
+                        <Field>
+                            <FieldLabel htmlFor={`${baseId}-output`}>{t('output')}</FieldLabel>
+                            <Input
+                                id={`${baseId}-output`}
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={source === 'auto' ? preset?.output ?? 0 : editValues.output}
+                                onChange={(e) => setEditValues({ ...editValues, output: e.target.value })}
+                                className="rounded-xl tabular-nums text-base sm:text-sm"
+                            />
+                        </Field>
+                        <Field>
+                            <FieldLabel htmlFor={`${baseId}-cache-read`}>{t('cacheRead')}</FieldLabel>
+                            <Input
+                                id={`${baseId}-cache-read`}
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={source === 'auto' ? preset?.cache_read ?? 0 : editValues.cache_read}
+                                onChange={(e) => setEditValues({ ...editValues, cache_read: e.target.value })}
+                                className="rounded-xl tabular-nums text-base sm:text-sm"
+                            />
+                        </Field>
+                        <Field>
+                            <FieldLabel htmlFor={`${baseId}-cache-write`}>{t('cacheWrite')}</FieldLabel>
+                            <Input
+                                id={`${baseId}-cache-write`}
+                                type="number"
+                                step="any"
+                                min="0"
+                                value={source === 'auto' ? preset?.cache_write ?? 0 : editValues.cache_write}
+                                onChange={(e) => setEditValues({ ...editValues, cache_write: e.target.value })}
+                                className="rounded-xl tabular-nums text-base sm:text-sm"
+                            />
+                        </Field>
+                    </fieldset>
+                    {source !== 'free' && <PriceScheduleEditor
+                        value={schedule}
+                        onChange={setSchedule}
+                        basePrice={source === 'auto' ? preset ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 } : {
+                            input: Number(editValues.input) || 0,
+                            output: Number(editValues.output) || 0,
+                            cache_read: Number(editValues.cache_read) || 0,
+                            cache_write: Number(editValues.cache_write) || 0,
                         }}
-                    />
-                </header>
-            </MorphingDialogTitle>
-            {copying ? <CopyPrices bodyRef={bodyRef} models={models} target={model.name} rate={rules.exchange?.per_usd ?? 1}
-                cancel={() => setCopying(false)} apply={copyPrices} /> :
-            <form onSubmit={handleSubmit} className="price-reveal flex min-h-0 min-w-0 flex-1 flex-col">
-                <MorphingDialogDescription className="scrollbar -mx-1 flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
-                    <FieldGroup ref={bodyRef} className="gap-3">
-                        <fieldset className="min-w-0">
-                            <legend className="sr-only">{pricing('source')}</legend>
-                            <div className="relative grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1">
-                                <span aria-hidden className={`pointer-events-none absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 rounded-xl bg-card shadow-sm transition-transform duration-200 ease-emphasized motion-reduce:transition-none dark:bg-accent ${source === 'auto' ? 'translate-x-[calc(100%+0.25rem)]' : source === 'free' ? 'translate-x-[calc(200%+0.5rem)]' : ''}`} />
-                                {(['manual', 'auto', 'free'] as const).map(mode => (
-                                    <label key={mode} className="relative flex cursor-pointer">
-                                        <input type="radio" name={`${baseId}-source`} className="peer sr-only" checked={source === mode} onChange={() => setSource(mode)} />
-                                        <span className="flex min-h-10 w-full items-center justify-center rounded-xl px-1 text-center text-sm font-medium text-muted-foreground hover:text-foreground transition-colors duration-150 motion-reduce:transition-none peer-checked:text-primary dark:peer-checked:text-accent-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
-                                            {pricing(mode)}
-                                        </span>
-                                    </label>
-                                ))}
-                            </div>
-                        </fieldset>
-                        {source === 'free' && <p className="rounded-xl bg-muted/50 p-3 text-sm leading-relaxed">{pricing('freeHint')}</p>}
-                        {source === 'auto' && !model.preset && <p className="text-xs text-muted-foreground">{pricing('noPreset')}</p>}
-                        {source !== 'free' && <Currency rules={rules} change={setRules} usd={source === 'auto' ? model.preset : payload} />}
-                        <fieldset disabled={source !== 'manual'} className={source === 'free' ? 'hidden' : 'grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:grid-cols-4'}>
-                            <Field>
-                                <FieldLabel htmlFor={`${baseId}-input`}>{t('input')}</FieldLabel>
-                                <Input
-                                    id={`${baseId}-input`}
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    value={source === 'auto' ? preset?.input ?? 0 : editValues.input}
-                                    onChange={(e) => setEditValues({ ...editValues, input: e.target.value })}
-                                    className="rounded-xl tabular-nums text-base sm:text-sm"
-                                />
-                            </Field>
-                            <Field>
-                                <FieldLabel htmlFor={`${baseId}-output`}>{t('output')}</FieldLabel>
-                                <Input
-                                    id={`${baseId}-output`}
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    value={source === 'auto' ? preset?.output ?? 0 : editValues.output}
-                                    onChange={(e) => setEditValues({ ...editValues, output: e.target.value })}
-                                    className="rounded-xl tabular-nums text-base sm:text-sm"
-                                />
-                            </Field>
-                            <Field>
-                                <FieldLabel htmlFor={`${baseId}-cache-read`}>{t('cacheRead')}</FieldLabel>
-                                <Input
-                                    id={`${baseId}-cache-read`}
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    value={source === 'auto' ? preset?.cache_read ?? 0 : editValues.cache_read}
-                                    onChange={(e) => setEditValues({ ...editValues, cache_read: e.target.value })}
-                                    className="rounded-xl tabular-nums text-base sm:text-sm"
-                                />
-                            </Field>
-                            <Field>
-                                <FieldLabel htmlFor={`${baseId}-cache-write`}>{t('cacheWrite')}</FieldLabel>
-                                <Input
-                                    id={`${baseId}-cache-write`}
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    value={source === 'auto' ? preset?.cache_write ?? 0 : editValues.cache_write}
-                                    onChange={(e) => setEditValues({ ...editValues, cache_write: e.target.value })}
-                                    className="rounded-xl tabular-nums text-base sm:text-sm"
-                                />
-                            </Field>
-                        </fieldset>
-                        {source !== 'free' && <PriceScheduleEditor
-                            value={schedule}
-                            onChange={setSchedule}
-                            basePrice={source === 'auto' ? preset ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 } : {
-                                input: Number(editValues.input) || 0,
-                                output: Number(editValues.output) || 0,
-                                cache_read: Number(editValues.cache_read) || 0,
-                                cache_write: Number(editValues.cache_write) || 0,
-                            }}
-                        />}
-                        {source !== 'free' && <Advanced value={rules} change={setRules} base={source === 'auto' && preset ? preset : entered} />}
-                        <Estimate model={payload} />
-                    </FieldGroup>
-                </MorphingDialogDescription>
-                <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={updateModel.isPending}
-                        className="h-11 flex-1 rounded-xl"
-                        onClick={() => setIsOpen(false)}
-                    >
-                        {t('cancel')}
-                    </Button>
-                    <Button
-                        type="submit"
-                        disabled={updateModel.isPending}
-                        className="h-11 flex-1 rounded-xl"
-                    >
-                        {updateModel.isPending ? t('saving') : t('save')}
-                    </Button>
-                </div>
-            </form>}
-        </>
+                    />}
+                    {source !== 'free' && <Advanced value={rules} change={setRules} base={source === 'auto' && preset ? preset : entered} />}
+                    <Estimate model={payload} />
+                </FieldGroup>
+            </PriceDialogBody>
+            <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
+                <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={updateModel.isPending}
+                    className="h-11 flex-1 rounded-xl"
+                    onClick={() => setIsOpen(false)}
+                >
+                    {t('cancel')}
+                </Button>
+                <Button
+                    type="submit"
+                    disabled={updateModel.isPending}
+                    className="h-11 flex-1 rounded-xl"
+                >
+                    {updateModel.isPending ? t('saving') : t('save')}
+                </Button>
+            </div>
+        </form>
     );
 }
 
@@ -274,8 +260,8 @@ function CopyPrices({ bodyRef, models, target, rate, cancel, apply }: {
     const from = matches.find(m => m.name === selected);
     const invalidRate = !all && !(rate >= 1e-8 && rate <= 1e8);
     return <>
-        <MorphingDialogDescription className="price-reveal scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 text-sm">
-            <div ref={bodyRef} className="space-y-3">
+        <PriceDialogBody title={target} subtitle={t('copyFrom')}>
+            <div ref={bodyRef} className="price-reveal space-y-3 text-sm">
                 <Input className="rounded-xl" autoFocus type="search" placeholder={t('copySearch')} aria-label={t('copySearch')} value={query}
                     onChange={e => { setQuery(e.target.value); setSelected(''); }} />
                 <fieldset className="min-w-0">
@@ -299,8 +285,8 @@ function CopyPrices({ bodyRef, models, target, rate, cancel, apply }: {
                     {invalidRate ? t('copyRateHint') : all && from?.price_source === 'free' ? t('freeHint') : t('copyManualHint')}
                 </p>
             </div>
-        </MorphingDialogDescription>
-        <div className="price-reveal mt-3 flex shrink-0 gap-2 border-t pt-4">
+        </PriceDialogBody>
+        <div className="price-reveal flex shrink-0 gap-2 border-t pt-4">
             <Button type="button" variant="secondary" className="h-11 flex-1 rounded-xl" onClick={cancel}>{t('overlay.cancel')}</Button>
             <Button type="button" className="h-11 flex-1 rounded-xl" disabled={!from || invalidRate} onClick={() => from && apply(from, all)}>{t('copyDraft')}</Button>
         </div>

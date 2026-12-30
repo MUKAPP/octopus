@@ -15,11 +15,8 @@ import { buildChannelNameByModelKey, modelChannelKey, MODE_LABELS } from './util
 import { GroupMode, type GroupUpdateRequest } from '@/api/group';
 import {
     MorphingDialog,
-    MorphingDialogClose,
     MorphingDialogContainer,
     MorphingDialogContent,
-    MorphingDialogDescription,
-    MorphingDialogTitle,
     MorphingDialogTrigger,
 } from '@/components/ui/morphing-dialog';
 import { useMorphingDialog } from '@/components/ui/morphing-dialog-context';
@@ -36,34 +33,23 @@ function EditDialogContent({ group, displayMembers, isSubmitting, onSubmit }: Ed
     const { setIsOpen } = useMorphingDialog();
     const t = useTranslations('group');
     return (
-        <>
-            <MorphingDialogTitle className="shrink-0">
-                <header className="mb-4 flex items-center justify-between">
-                    <h2 className="text-2xl font-bold text-card-foreground">
-                        {t('detail.actions.edit')}
-                    </h2>
-                    <MorphingDialogClose className="relative right-0 top-0" />
-                </header>
-            </MorphingDialogTitle>
-            <MorphingDialogDescription className="flex-1 min-h-0 overflow-hidden">
-                <GroupEditor
-                    key={`edit-group-${group.id}`}
-                    initial={{
-                        name: group.name,
-                        match_regex: group.match_regex ?? '',
-                        mode: group.mode,
-                        first_token_time_out: group.first_token_time_out ?? 0,
-                        session_keep_time: group.session_keep_time ?? 0,
-                        members: displayMembers,
-                    }}
-                    submitText={t('detail.actions.save')}
-                    submittingText={t('create.submitting')}
-                    isSubmitting={isSubmitting}
-                    onCancel={() => setIsOpen(false)}
-                    onSubmit={(v) => onSubmit(v, () => setIsOpen(false))}
-                />
-            </MorphingDialogDescription>
-        </>
+        <GroupEditor
+            title={t('detail.actions.edit')}
+            key={`edit-group-${group.id}`}
+            initial={{
+                name: group.name,
+                match_regex: group.match_regex ?? '',
+                mode: group.mode,
+                first_token_time_out: group.first_token_time_out ?? 0,
+                session_keep_time: group.session_keep_time ?? 0,
+                members: displayMembers,
+            }}
+            submitText={t('detail.actions.save')}
+            submittingText={t('create.submitting')}
+            isSubmitting={isSubmitting}
+            onCancel={() => setIsOpen(false)}
+            onSubmit={(v) => onSubmit(v, () => setIsOpen(false))}
+        />
     );
 }
 

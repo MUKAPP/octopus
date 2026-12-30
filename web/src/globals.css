@@ -358,6 +358,15 @@ html.dark,
   cursor: grabbing;
 }
 
+/* 给开关的外扩热区留出空间；触屏用原生滚动，避免拖动轨道抢走边缘点按。 */
+.api-key-form-panel > .overlay-scroll-host > .overlay-scroll-rail[data-axis='y'] {
+  translate: 6px 0;
+
+  @media (pointer: coarse) {
+    pointer-events: none;
+  }
+}
+
 .overlay-scroll-rail::before {
   content: '';
   position: absolute;
@@ -473,15 +482,16 @@ html.dark,
 }
 
 .progressive-blur-top {
+  --blur-surface: var(--background);
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
   background: linear-gradient(
     to bottom,
-    var(--background) 0%,
-    color-mix(in srgb, var(--background) 84%, transparent) 46%,
-    color-mix(in srgb, var(--background) 48%, transparent) 76%,
+    var(--blur-surface) 0%,
+    color-mix(in srgb, var(--blur-surface) 84%, transparent) 46%,
+    color-mix(in srgb, var(--blur-surface) 48%, transparent) 76%,
     transparent 100%
   );
 }
@@ -560,6 +570,19 @@ html.dark,
       linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%),
       linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
   }
+}
+
+/* 内部标题随滚动容器吸顶。仅装饰层伸入标题下方的留白，不遮挡列表交互。 */
+.progressive-blur-card {
+  --blur-surface: var(--card);
+  inset-inline: 0.75rem;
+  bottom: var(--blur-card-bottom, -1rem);
+  border-radius: 1rem 1rem 0 0;
+}
+
+/* 顶部由渐变底色遮住，让滤镜避开卡片圆角内沿的抗锯齿像素。 */
+.progressive-blur-card > span {
+  top: 0.25rem;
 }
 
 .mobile-bottom-fade {

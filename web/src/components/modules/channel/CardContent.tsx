@@ -28,6 +28,7 @@ import { cn, formatMoney, formatMoneyParts, formatMoneyText } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge';
 
 import { toast } from '@/components/common/Toast';
+import { ProgressiveBlurCard } from '@/components/common/ProgressiveBlurCard';
 import { ChannelExtensionBindingsSection, ExtensionBoundary } from '@/extensions';
 
 function buildInitialFormData(channel: Channel): ChannelFormData {
@@ -262,325 +263,328 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
 
     return (
         <>
-            <MorphingDialogTitle className="shrink-0">
-                <header className="mb-4 flex items-center justify-between">
-                    <h2 className="text-2xl font-bold text-card-foreground">
-                        {isEditing ? t('title.edit') : t('title.view')}
-                    </h2>
-                    <MorphingDialogClose
-                        className="relative top-0 right-0"
-                        variants={{
-                            initial: { opacity: 0, scale: 0.8 },
-                            animate: { opacity: 1, scale: 1 },
-                            exit: { opacity: 0, scale: 0.8 }
-                        }}
-                    />
-                </header>
-            </MorphingDialogTitle>
+            <div className="scrollbar -mx-4 -mt-5 min-h-0 flex-1 scroll-pt-19 overflow-y-auto overscroll-contain px-4 pb-3 sm:-mx-6 sm:px-6">
+                <MorphingDialogTitle className="sticky top-0 z-10 -mx-4 mb-5 px-4 pt-5 sm:-mx-6 sm:px-6">
+                    <ProgressiveBlurCard />
+                    <header className="flex items-center justify-between">
+                        <h2 className="text-2xl font-bold text-card-foreground">
+                            {isEditing ? t('title.edit') : t('title.view')}
+                        </h2>
+                        <MorphingDialogClose
+                            className="relative top-0 right-0"
+                            variants={{
+                                initial: { opacity: 0, scale: 0.8 },
+                                animate: { opacity: 1, scale: 1 },
+                                exit: { opacity: 0, scale: 0.8 }
+                            }}
+                        />
+                    </header>
+                </MorphingDialogTitle>
 
-            <MorphingDialogDescription disableLayoutAnimation className="scrollbar -mx-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
-                <Tabs value={currentView}>
-                    <TabsContents>
-                        <TabsContent value="viewing" >
-                            <div className="space-y-4 sm:space-y-5">
-                                <dl className="grid gap-3 grid-cols-1 sm:grid-cols-3">
-                                    <div className="rounded-2xl border bg-chart-1/10 p-3 sm:p-4">
-                                        <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
-                                            <Activity className="size-4 text-chart-1" />
-                                            {t('metrics.totalRequests')}
-                                        </dt>
-                                        <dd className="text-xl sm:text-2xl font-bold text-chart-1">
-                                            {stats.request_count.formatted.value}
-                                            <span className="text-xs font-normal ml-1 text-muted-foreground">{stats.request_count.formatted.unit}</span>
-                                        </dd>
-                                    </div>
-
-                                    <div className="rounded-2xl border bg-chart-3/10 p-3 sm:p-4">
-                                        <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
-                                            <FileText className="size-4 text-chart-3" />
-                                            {t('metrics.totalToken')}
-                                        </dt>
-                                        <dd className="text-xl sm:text-2xl font-bold text-chart-3">
-                                            {stats.total_token.formatted.value}
-                                            <span className="text-xs font-normal ml-1 text-muted-foreground">{stats.total_token.formatted.unit}</span>
-                                        </dd>
-                                    </div>
-
-                                    <div className="rounded-2xl border bg-chart-5/10 p-3 sm:p-4">
-                                        <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
-                                            <DollarSign className="size-4 text-chart-5" />
-                                            {t('metrics.totalCost')}
-                                        </dt>
-                                        <dd className="text-xl sm:text-2xl font-bold tabular-nums text-chart-5">
-                                            {(() => {
-                                                const parts = formatMoneyParts(stats.total_cost);
-                                                return (
-                                                    <>
-                                                        {parts.prefix && <span className="mr-0.5 text-xs font-normal text-muted-foreground">{parts.prefix}</span>}
-                                                        {parts.value}
-                                                        {parts.suffix && <span className="ml-0.5 text-xs font-normal text-muted-foreground">{parts.suffix}</span>}
-                                                    </>
-                                                );
-                                            })()}
-                                        </dd>
-                                    </div>
-                                </dl>
-
-                                {/* 请求详情 */}
-                                <section className="space-y-3">
-                                    <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                        <TrendingUp className="size-3.5" />
-                                        {t('sections.requests')}
-                                    </h4>
-                                    <dl className="grid gap-3 grid-cols-1 sm:grid-cols-2">
-                                        <div className="rounded-2xl border bg-card p-3 sm:p-4">
-                                            <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
-                                                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
-                                                {t('metrics.successRequests')}
+                <MorphingDialogDescription disableLayoutAnimation>
+                    <Tabs value={currentView}>
+                        <TabsContents>
+                            <TabsContent value="viewing" >
+                                <div className="space-y-4 sm:space-y-5">
+                                    <dl className="grid gap-3 grid-cols-1 sm:grid-cols-3">
+                                        <div className="rounded-2xl border bg-chart-1/10 p-3 sm:p-4">
+                                            <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
+                                                <Activity className="size-4 text-chart-1" />
+                                                {t('metrics.totalRequests')}
                                             </dt>
-                                            <dd className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                                                {stats.request_success.formatted.value}
-                                                <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.request_success.formatted.unit}</span>
+                                            <dd className="text-xl sm:text-2xl font-bold text-chart-1">
+                                                {stats.request_count.formatted.value}
+                                                <span className="text-xs font-normal ml-1 text-muted-foreground">{stats.request_count.formatted.unit}</span>
                                             </dd>
                                         </div>
 
-                                        <div className="rounded-2xl border bg-card p-3 sm:p-4">
-                                            <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
-                                                <XCircle className="size-4 text-destructive" />
-                                                {t('metrics.failedRequests')}
+                                        <div className="rounded-2xl border bg-chart-3/10 p-3 sm:p-4">
+                                            <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
+                                                <FileText className="size-4 text-chart-3" />
+                                                {t('metrics.totalToken')}
                                             </dt>
-                                            <dd className="text-2xl font-bold text-destructive">
-                                                {stats.request_failed.formatted.value}
-                                                <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.request_failed.formatted.unit}</span>
-                                            </dd>
-                                        </div>
-                                    </dl>
-                                </section>
-
-                                {/* Token 使用 */}
-                                <section className="space-y-3">
-                                    <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                        <FileText className="size-3.5" />
-                                        {t('sections.tokens')}
-                                    </h4>
-                                    <dl className="grid gap-3 grid-cols-1 sm:grid-cols-2">
-                                        <div className="rounded-2xl border bg-card p-3 sm:p-4">
-                                            <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
-                                                <div className="size-2 rounded-full bg-chart-1" />
-                                                {t('metrics.inputToken')}
-                                            </dt>
-                                            <dd className="text-2xl font-bold text-card-foreground">
-                                                {stats.input_token.formatted.value}
-                                                <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.input_token.formatted.unit}</span>
+                                            <dd className="text-xl sm:text-2xl font-bold text-chart-3">
+                                                {stats.total_token.formatted.value}
+                                                <span className="text-xs font-normal ml-1 text-muted-foreground">{stats.total_token.formatted.unit}</span>
                                             </dd>
                                         </div>
 
-                                        <div className="rounded-2xl border bg-card p-3 sm:p-4">
-                                            <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
-                                                <div className="size-2 rounded-full bg-chart-3" />
-                                                {t('metrics.outputToken')}
+                                        <div className="rounded-2xl border bg-chart-5/10 p-3 sm:p-4">
+                                            <dt className="flex items-center gap-2 mb-2 text-xs font-medium text-muted-foreground">
+                                                <DollarSign className="size-4 text-chart-5" />
+                                                {t('metrics.totalCost')}
                                             </dt>
-                                            <dd className="text-2xl font-bold text-card-foreground">
-                                                {stats.output_token.formatted.value}
-                                                <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.output_token.formatted.unit}</span>
-                                            </dd>
-                                        </div>
-                                    </dl>
-                                </section>
-
-                                {/* 成本详情 */}
-                                <section className="space-y-3">
-                                    <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                        <DollarSign className="size-3.5" />
-                                        {t('sections.costs')}
-                                    </h4>
-                                    <dl className="grid gap-3 grid-cols-1 sm:grid-cols-2">
-                                        <div className="rounded-2xl border bg-card p-3 sm:p-4">
-                                            <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
-                                                <div className="size-2 rounded-full bg-chart-2" />
-                                                {t('metrics.inputCost')}
-                                            </dt>
-                                            <dd className="text-2xl font-bold tabular-nums text-card-foreground">
+                                            <dd className="text-xl sm:text-2xl font-bold tabular-nums text-chart-5">
                                                 {(() => {
-                                                    const parts = formatMoneyParts(stats.input_cost);
+                                                    const parts = formatMoneyParts(stats.total_cost);
                                                     return (
                                                         <>
-                                                            {parts.prefix && <span className="mr-0.5 text-sm font-normal text-muted-foreground">{parts.prefix}</span>}
+                                                            {parts.prefix && <span className="mr-0.5 text-xs font-normal text-muted-foreground">{parts.prefix}</span>}
                                                             {parts.value}
-                                                            {parts.suffix && <span className="ml-0.5 text-sm font-normal text-muted-foreground">{parts.suffix}</span>}
-                                                        </>
-                                                    );
-                                                })()}
-                                            </dd>
-                                        </div>
-
-                                        <div className="rounded-2xl border bg-card p-3 sm:p-4">
-                                            <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
-                                                <div className="size-2 rounded-full bg-chart-5" />
-                                                {t('metrics.outputCost')}
-                                            </dt>
-                                            <dd className="text-2xl font-bold tabular-nums text-card-foreground">
-                                                {(() => {
-                                                    const parts = formatMoneyParts(stats.output_cost);
-                                                    return (
-                                                        <>
-                                                            {parts.prefix && <span className="mr-0.5 text-sm font-normal text-muted-foreground">{parts.prefix}</span>}
-                                                            {parts.value}
-                                                            {parts.suffix && <span className="ml-0.5 text-sm font-normal text-muted-foreground">{parts.suffix}</span>}
+                                                            {parts.suffix && <span className="ml-0.5 text-xs font-normal text-muted-foreground">{parts.suffix}</span>}
                                                         </>
                                                     );
                                                 })()}
                                             </dd>
                                         </div>
                                     </dl>
-                                </section>
 
-                                {/* Base URLs */}
-                                <section className="space-y-3">
-                                    <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                        <Globe className="size-3.5" />
-                                        {t('sections.baseUrls')}
-                                    </h4>
-                                    <div className="rounded-2xl border bg-card overflow-hidden">
-                                        {channel.base_urls?.map((url, i) => (
-                                            <div key={i} className="flex items-center justify-between p-3 sm:p-4 border-b last:border-0">
-                                                <div className="flex flex-col gap-1 min-w-0">
-                                                    <span className="font-mono text-sm truncate select-all">{url.url}</span>
-                                                </div>
-                                                <Badge
-                                                    variant="secondary"
-                                                    className={cn(
-                                                        "h-5 px-1.5 text-xs",
-                                                        url.delay < 300
-                                                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                                                            : url.delay < 1000
-                                                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                                                                : "bg-destructive/15 text-destructive"
-                                                    )}
-                                                >
-                                                    {url.delay}ms
-                                                </Badge>
+                                    {/* 请求详情 */}
+                                    <section className="space-y-3">
+                                        <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                            <TrendingUp className="size-3.5" />
+                                            {t('sections.requests')}
+                                        </h4>
+                                        <dl className="grid gap-3 grid-cols-1 sm:grid-cols-2">
+                                            <div className="rounded-2xl border bg-card p-3 sm:p-4">
+                                                <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
+                                                    <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
+                                                    {t('metrics.successRequests')}
+                                                </dt>
+                                                <dd className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                                                    {stats.request_success.formatted.value}
+                                                    <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.request_success.formatted.unit}</span>
+                                                </dd>
                                             </div>
-                                        ))}
-                                        {(!channel.base_urls || channel.base_urls.length === 0) && (
-                                            <div className="p-4 text-sm text-muted-foreground text-center">{t('noBaseUrls')}</div>
-                                        )}
-                                    </div>
-                                </section>
 
-                                {/* Keys */}
-                                <section className="space-y-3">
-                                    <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                                        <Key className="size-3.5" />
-                                        {t('sections.keys')}
-                                    </h4>
-                                    <div className="rounded-2xl border bg-card overflow-hidden">
-                                        {channel.keys?.map((key) => (
-                                            <div key={key.id} className="flex items-center gap-3 p-3 sm:p-4 border-b last:border-0">
-                                                <div className={cn("size-2 shrink-0 rounded-full", key.enabled ? "bg-emerald-500" : "bg-destructive")} />
+                                            <div className="rounded-2xl border bg-card p-3 sm:p-4">
+                                                <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
+                                                    <XCircle className="size-4 text-destructive" />
+                                                    {t('metrics.failedRequests')}
+                                                </dt>
+                                                <dd className="text-2xl font-bold text-destructive">
+                                                    {stats.request_failed.formatted.value}
+                                                    <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.request_failed.formatted.unit}</span>
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                    </section>
 
-                                                <span className="font-mono text-sm truncate min-w-0 flex-1">
-                                                    {key.channel_key.length > 10
-                                                        ? `${key.channel_key.slice(0, 4)}...${key.channel_key.slice(-4)}`
-                                                        : key.channel_key}
-                                                </span>
+                                    {/* Token 使用 */}
+                                    <section className="space-y-3">
+                                        <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                            <FileText className="size-3.5" />
+                                            {t('sections.tokens')}
+                                        </h4>
+                                        <dl className="grid gap-3 grid-cols-1 sm:grid-cols-2">
+                                            <div className="rounded-2xl border bg-card p-3 sm:p-4">
+                                                <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
+                                                    <div className="size-2 rounded-full bg-chart-1" />
+                                                    {t('metrics.inputToken')}
+                                                </dt>
+                                                <dd className="text-2xl font-bold text-card-foreground">
+                                                    {stats.input_token.formatted.value}
+                                                    <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.input_token.formatted.unit}</span>
+                                                </dd>
+                                            </div>
 
-                                                {key.remark && (
-                                                    <span className="text-xs text-muted-foreground truncate max-w-24" title={key.remark}>
-                                                        {key.remark}
+                                            <div className="rounded-2xl border bg-card p-3 sm:p-4">
+                                                <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
+                                                    <div className="size-2 rounded-full bg-chart-3" />
+                                                    {t('metrics.outputToken')}
+                                                </dt>
+                                                <dd className="text-2xl font-bold text-card-foreground">
+                                                    {stats.output_token.formatted.value}
+                                                    <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.output_token.formatted.unit}</span>
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                    </section>
+
+                                    {/* 成本详情 */}
+                                    <section className="space-y-3">
+                                        <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                            <DollarSign className="size-3.5" />
+                                            {t('sections.costs')}
+                                        </h4>
+                                        <dl className="grid gap-3 grid-cols-1 sm:grid-cols-2">
+                                            <div className="rounded-2xl border bg-card p-3 sm:p-4">
+                                                <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
+                                                    <div className="size-2 rounded-full bg-chart-2" />
+                                                    {t('metrics.inputCost')}
+                                                </dt>
+                                                <dd className="text-2xl font-bold tabular-nums text-card-foreground">
+                                                    {(() => {
+                                                        const parts = formatMoneyParts(stats.input_cost);
+                                                        return (
+                                                            <>
+                                                                {parts.prefix && <span className="mr-0.5 text-sm font-normal text-muted-foreground">{parts.prefix}</span>}
+                                                                {parts.value}
+                                                                {parts.suffix && <span className="ml-0.5 text-sm font-normal text-muted-foreground">{parts.suffix}</span>}
+                                                            </>
+                                                        );
+                                                    })()}
+                                                </dd>
+                                            </div>
+
+                                            <div className="rounded-2xl border bg-card p-3 sm:p-4">
+                                                <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
+                                                    <div className="size-2 rounded-full bg-chart-5" />
+                                                    {t('metrics.outputCost')}
+                                                </dt>
+                                                <dd className="text-2xl font-bold tabular-nums text-card-foreground">
+                                                    {(() => {
+                                                        const parts = formatMoneyParts(stats.output_cost);
+                                                        return (
+                                                            <>
+                                                                {parts.prefix && <span className="mr-0.5 text-sm font-normal text-muted-foreground">{parts.prefix}</span>}
+                                                                {parts.value}
+                                                                {parts.suffix && <span className="ml-0.5 text-sm font-normal text-muted-foreground">{parts.suffix}</span>}
+                                                            </>
+                                                        );
+                                                    })()}
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                    </section>
+
+                                    {/* Base URLs */}
+                                    <section className="space-y-3">
+                                        <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                            <Globe className="size-3.5" />
+                                            {t('sections.baseUrls')}
+                                        </h4>
+                                        <div className="rounded-2xl border bg-card overflow-hidden">
+                                            {channel.base_urls?.map((url, i) => (
+                                                <div key={i} className="flex items-center justify-between p-3 sm:p-4 border-b last:border-0">
+                                                    <div className="flex flex-col gap-1 min-w-0">
+                                                        <span className="font-mono text-sm truncate select-all">{url.url}</span>
+                                                    </div>
+                                                    <Badge
+                                                        variant="secondary"
+                                                        className={cn(
+                                                            "h-5 px-1.5 text-xs",
+                                                            url.delay < 300
+                                                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                                                                : url.delay < 1000
+                                                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                                                    : "bg-destructive/15 text-destructive"
+                                                        )}
+                                                    >
+                                                        {url.delay}ms
+                                                    </Badge>
+                                                </div>
+                                            ))}
+                                            {(!channel.base_urls || channel.base_urls.length === 0) && (
+                                                <div className="p-4 text-sm text-muted-foreground text-center">{t('noBaseUrls')}</div>
+                                            )}
+                                        </div>
+                                    </section>
+
+                                    {/* Keys */}
+                                    <section className="space-y-3">
+                                        <h4 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                            <Key className="size-3.5" />
+                                            {t('sections.keys')}
+                                        </h4>
+                                        <div className="rounded-2xl border bg-card overflow-hidden">
+                                            {channel.keys?.map((key) => (
+                                                <div key={key.id} className="flex items-center gap-3 p-3 sm:p-4 border-b last:border-0">
+                                                    <div className={cn("size-2 shrink-0 rounded-full", key.enabled ? "bg-emerald-500" : "bg-destructive")} />
+
+                                                    <span className="font-mono text-sm truncate min-w-0 flex-1">
+                                                        {key.channel_key.length > 10
+                                                            ? `${key.channel_key.slice(0, 4)}...${key.channel_key.slice(-4)}`
+                                                            : key.channel_key}
                                                     </span>
-                                                )}
 
-                                                <div className="flex items-center gap-2 shrink-0">
-                                                    {key.last_use_time_stamp > 0 && (
-                                                        <span className="text-xs text-muted-foreground whitespace-nowrap hidden sm:inline-block">
-                                                            {new Date(key.last_use_time_stamp * 1000).toLocaleString(locale)}
+                                                    {key.remark && (
+                                                        <span className="text-xs text-muted-foreground truncate max-w-24" title={key.remark}>
+                                                            {key.remark}
                                                         </span>
                                                     )}
 
-                                                    {key.status_code !== 0 && (
-                                                        <Badge
-                                                            variant="secondary"
-                                                            className={cn(
-                                                                "h-5 px-1.5 text-[10px]",
-                                                                key.status_code === 200
-                                                                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                                                                    : key.status_code === 401 ||
-                                                                        key.status_code === 403 ||
-                                                                        key.status_code === 429 ||
-                                                                        key.status_code >= 500
-                                                                        ? "bg-destructive/15 text-destructive"
-                                                                        : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                                                            )}
-                                                        >
-                                                            {key.status_code}
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        {key.last_use_time_stamp > 0 && (
+                                                            <span className="text-xs text-muted-foreground whitespace-nowrap hidden sm:inline-block">
+                                                                {new Date(key.last_use_time_stamp * 1000).toLocaleString(locale)}
+                                                            </span>
+                                                        )}
+
+                                                        {key.status_code !== 0 && (
+                                                            <Badge
+                                                                variant="secondary"
+                                                                className={cn(
+                                                                    "h-5 px-1.5 text-[10px]",
+                                                                    key.status_code === 200
+                                                                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                                                                        : key.status_code === 401 ||
+                                                                            key.status_code === 403 ||
+                                                                            key.status_code === 429 ||
+                                                                            key.status_code >= 500
+                                                                            ? "bg-destructive/15 text-destructive"
+                                                                            : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                                                )}
+                                                            >
+                                                                {key.status_code}
+                                                            </Badge>
+                                                        )}
+
+                                                        <Badge variant="secondary" className="h-5 px-1.5 text-[10px] tabular-nums">
+                                                            {formatMoneyText(formatMoney(key.total_cost))}
                                                         </Badge>
-                                                    )}
-
-                                                    <Badge variant="secondary" className="h-5 px-1.5 text-[10px] tabular-nums">
-                                                        {formatMoneyText(formatMoney(key.total_cost))}
-                                                    </Badge>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        ))}
-                                        {(!channel.keys || channel.keys.length === 0) && (
-                                            <div className="p-4 text-sm text-muted-foreground text-center">{t('noKeys')}</div>
-                                        )}
-                                    </div>
-                                </section>
+                                            ))}
+                                            {(!channel.keys || channel.keys.length === 0) && (
+                                                <div className="p-4 text-sm text-muted-foreground text-center">{t('noKeys')}</div>
+                                            )}
+                                        </div>
+                                    </section>
 
-                                {/* 扩展绑定 */}
-                                <ChannelExtensionBindingsSection channelId={channel.id} />
+                                    {/* 扩展绑定 */}
+                                    <ChannelExtensionBindingsSection channelId={channel.id} />
 
-                                {/* 等待时间 */}
-                                <dl className="rounded-2xl border bg-card p-3 sm:p-4">
-                                    <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
-                                        <Clock className="size-4 text-primary" />
-                                        {t('metrics.avgWaitTime')}
-                                    </dt>
-                                    <dd className="text-2xl font-bold text-primary">
-                                        {stats.wait_time.formatted.value}
-                                        <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.wait_time.formatted.unit}</span>
-                                    </dd>
-                                </dl>
-                            </div>
-                        </TabsContent>
+                                    {/* 等待时间 */}
+                                    <dl className="rounded-2xl border bg-card p-3 sm:p-4">
+                                        <dt className="flex items-center gap-2 mb-2 text-xs text-muted-foreground">
+                                            <Clock className="size-4 text-primary" />
+                                            {t('metrics.avgWaitTime')}
+                                        </dt>
+                                        <dd className="text-2xl font-bold text-primary">
+                                            {stats.wait_time.formatted.value}
+                                            <span className="text-sm font-normal ml-1 text-muted-foreground">{stats.wait_time.formatted.unit}</span>
+                                        </dd>
+                                    </dl>
+                                </div>
+                            </TabsContent>
 
-                        <TabsContent value="editing">
-                            <div className="space-y-4">
-                                <ExtensionBoundary
-                                    id="core.channel.edit.form"
-                                    instanceId={String(channel.id)}
-                                    wrapElement
-                                    defaultComponent={ChannelForm}
-                                    componentProps={{
-                                        formId: editFormId,
-                                        hideFooter: true,
-                                        formData: effectiveFormData,
-                                        onFormDataChange: handleFormDataChange,
-                                        onSubmit: handleUpdate,
-                                        isPending: updateChannel.isPending,
-                                        submitText: t('actions.save'),
-                                        pendingText: t('actions.saving'),
-                                        onCancel: () => {
-                                            setBindingsDirty(false);
-                                            setFormData({
-                                                ...buildInitialFormData(channel),
-                                                extension_bindings: initialChannelBindings,
-                                            });
-                                            setIsEditing(false);
-                                        },
-                                        cancelText: t('actions.cancel'),
-                                        idPrefix: 'channel',
-                                        allowZeroRateMultiplier: true,
-                                    }}
-                                />
-                                <ChannelExtensionBindingsSection channelId={channel.id} />
-                            </div>
-                        </TabsContent>
-                    </TabsContents>
-                </Tabs>
-            </MorphingDialogDescription>
+                            <TabsContent value="editing">
+                                <div className="space-y-4">
+                                    <ExtensionBoundary
+                                        id="core.channel.edit.form"
+                                        instanceId={String(channel.id)}
+                                        wrapElement
+                                        defaultComponent={ChannelForm}
+                                        componentProps={{
+                                            formId: editFormId,
+                                            hideFooter: true,
+                                            formData: effectiveFormData,
+                                            onFormDataChange: handleFormDataChange,
+                                            onSubmit: handleUpdate,
+                                            isPending: updateChannel.isPending,
+                                            submitText: t('actions.save'),
+                                            pendingText: t('actions.saving'),
+                                            onCancel: () => {
+                                                setBindingsDirty(false);
+                                                setFormData({
+                                                    ...buildInitialFormData(channel),
+                                                    extension_bindings: initialChannelBindings,
+                                                });
+                                                setIsEditing(false);
+                                            },
+                                            cancelText: t('actions.cancel'),
+                                            idPrefix: 'channel',
+                                            allowZeroRateMultiplier: true,
+                                        }}
+                                    />
+                                    <ChannelExtensionBindingsSection channelId={channel.id} />
+                                </div>
+                            </TabsContent>
+                        </TabsContents>
+                    </Tabs>
+                </MorphingDialogDescription>
+            </div>
 
             <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
                 {isEditing ? (

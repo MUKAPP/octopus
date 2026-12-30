@@ -18,6 +18,7 @@ import { useAPIKeyList } from '@/api/apikey';
 import { useChannelList } from '@/api/channel';
 import { useStatsAPIKey } from '@/api/stats';
 import { InlineRetry } from '@/components/common/InlineRetry';
+import { ProgressiveBlurCard } from '@/components/common/ProgressiveBlurCard';
 import { useAnalyticsViewStore } from '@/components/modules/analytics/store';
 import { useNavStore } from '@/components/modules/navbar';
 import { Badge } from '@/components/ui/badge';
@@ -434,40 +435,44 @@ export function OpsInspectorCard() {
     const BannerIcon = banner.icon;
 
     return (
-        <section className="flex min-w-0 flex-col rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground">
-            <div className="mb-3 flex items-center justify-between gap-2">
-                <h2 className="text-base font-semibold truncate">{t('title')}</h2>
-                <button
-                    type="button"
-                    onClick={() => setActiveItem('channel')}
-                    className="pressable inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                    <span>{t('manage')}</span>
-                    <ArrowRight className="size-3.5" aria-hidden="true" />
-                </button>
-            </div>
-
-            {isLoading ? (
-                <div className="flex flex-1 min-h-48 items-center justify-center">
-                    <Loader2 className="size-7 animate-spin motion-reduce:animate-none text-muted-foreground" role="status" aria-label={tHome('feedback.loading')} />
-                </div>
-            ) : isError ? (
-                <div role="alert" className="flex flex-1 min-h-48 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
-                    <p>{tHome('feedback.loadFailed')}</p>
-                    <InlineRetry
-                        onRetry={retryFailedQueries}
-                        isRetrying={requiredQueries.some((query) => query.isFetching)}
-                        label={tHome('feedback.retry')}
-                    />
-                </div>
-            ) : (
-                <div className="flex flex-1 flex-col gap-3 min-h-0">
-                    <div className={cn('flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium', bannerClass)}>
-                        <BannerIcon className="size-4 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 truncate">{banner.text}</span>
+        <section className="flex min-w-0 flex-col overflow-clip rounded-3xl border border-border bg-card text-card-foreground">
+            <div className="scrollbar flex max-h-96 flex-1 scroll-pt-27 flex-col overflow-y-auto px-4 pb-4 sm:px-5 sm:pb-5">
+                <div className="sticky top-0 z-10 -mx-4 mb-3 shrink-0 px-4 pt-4 [--blur-card-bottom:-0.75rem] sm:-mx-5 sm:px-5 sm:pt-5">
+                    <ProgressiveBlurCard />
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                        <h2 className="text-base font-semibold truncate">{t('title')}</h2>
+                        <button
+                            type="button"
+                            onClick={() => setActiveItem('channel')}
+                            className="pressable inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                            <span>{t('manage')}</span>
+                            <ArrowRight className="size-3.5" aria-hidden="true" />
+                        </button>
                     </div>
+                    {!isLoading && !isError && (
+                        <div className={cn('flex items-center gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium', bannerClass)}>
+                            <BannerIcon className="size-4 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 truncate">{banner.text}</span>
+                        </div>
+                    )}
+                </div>
 
-                    <div className="scrollbar -mb-4 box-content flex-1 max-h-[252px] min-h-[160px] space-y-1 overflow-y-auto pb-4 sm:-mb-5 sm:pb-5 lg:max-h-[254px]">
+                {isLoading ? (
+                    <div className="flex flex-1 min-h-48 items-center justify-center">
+                        <Loader2 className="size-7 animate-spin motion-reduce:animate-none text-muted-foreground" role="status" aria-label={tHome('feedback.loading')} />
+                    </div>
+                ) : isError ? (
+                    <div role="alert" className="flex flex-1 min-h-48 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+                        <p>{tHome('feedback.loadFailed')}</p>
+                        <InlineRetry
+                            onRetry={retryFailedQueries}
+                            isRetrying={requiredQueries.some((query) => query.isFetching)}
+                            label={tHome('feedback.retry')}
+                        />
+                    </div>
+                ) : (
+                    <div className="min-h-40 shrink-0 space-y-1">
                         {summary.items.length === 0 ? (
                             <div className="flex h-40 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
                                 <ShieldCheck className="size-8 opacity-35" aria-hidden="true" />
@@ -477,8 +482,8 @@ export function OpsInspectorCard() {
                             summary.items.map(renderItemRow)
                         )}
                     </div>
-                </div>
-            )}
+                )}
+            </div>
         </section>
     );
 }

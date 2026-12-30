@@ -29,8 +29,10 @@ import { cn, formatMoneyText } from '@/lib/utils';
 import { toast } from '@/components/common/Toast';
 import { CopyIconButton } from '@/components/common/CopyButton';
 import { InlineRetry } from '@/components/common/InlineRetry';
+import { ProgressiveBlurCard } from '@/components/common/ProgressiveBlurCard';
 import type { ApiError } from '@/api/client';
 import { SPRING } from '@/lib/animations/fluid-transitions';
+import { SettingDialogHeader } from './SettingDialogHeader';
 
 function toExpireAt(date: Date, time: string): number {
     const t = /^\d{2}:\d{2}$/.test(time) ? time : '00:00';
@@ -76,6 +78,7 @@ function hasModel(supported: string | undefined, model: string): boolean {
 type APIKeyFormData = Omit<APIKey, 'id'>;
 
 interface APIKeyFormProps {
+    header: React.ReactNode;
     apiKey?: APIKey;
     isPending: boolean;
     submitLabel: string;
@@ -83,7 +86,7 @@ interface APIKeyFormProps {
     onClose: () => void;
 }
 
-function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKeyFormProps) {
+function APIKeyForm({ header, apiKey, isPending, submitLabel, onSubmit, onClose }: APIKeyFormProps) {
     const t = useTranslations('setting');
     const locale = useLocale();
     const { data: groups, isLoading: groupsLoading, error: groupsError } = useGroupList();
@@ -220,240 +223,241 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
     }, [form, maxConcurrencyInput, onSubmit]);
 
     return (
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-            <div className="scrollbar -mx-1 flex-1 min-h-0 overflow-y-auto overscroll-contain px-1 pt-1 pb-3">
-                <div className="grid grid-cols-1 gap-2">
-            <label className="grid gap-1 text-xs text-muted-foreground">
-                {t('apiKey.form.name')}
-                <Input
-                    type="text"
-                    value={form.name}
-                    onChange={(e) => updateForm({ name: e.target.value })}
-                    className="h-9 text-base sm:text-sm rounded-xl"
-                    disabled={isPending}
-                    required
-                />
-            </label>
-
-            <label className="grid gap-1 text-xs text-muted-foreground">
-                {t('apiKey.form.value')}
-                <Input
-                    type="text"
-                    value={form.api_key}
-                    onChange={(e) => updateForm({ api_key: e.target.value })}
-                    placeholder={t('apiKey.form.valuePlaceholder')}
-                    className="h-9 text-base sm:text-sm rounded-xl"
-                    disabled={isPending}
-                />
-            </label>
-
-            <div className="grid gap-1 text-xs text-muted-foreground">
-                {t('apiKey.form.maxCost')}
-                <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">$</span>
+        <form onSubmit={handleSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="scrollbar min-h-0 flex-1 scroll-pt-19 overflow-y-auto overscroll-contain px-5 pb-3">
+                {header}
+                <div className="grid grid-cols-1 gap-2 pt-1">
+                    <label className="grid grid-cols-1 gap-1 text-xs text-muted-foreground">
+                        {t('apiKey.form.name')}
                         <Input
                             type="text"
-                            inputMode="decimal"
-                            placeholder={t('apiKey.form.maxCostPlaceholder')}
-                            value={maxCostInput}
-                            onChange={(e) => handleMaxCostChange(e.target.value)}
-                            aria-label={t('apiKey.form.maxCost')}
-                            className="h-9 text-base sm:text-sm rounded-xl pl-7"
+                            value={form.name}
+                            onChange={(e) => updateForm({ name: e.target.value })}
+                            className="h-9 text-base sm:text-sm rounded-xl"
+                            disabled={isPending}
+                            required
+                        />
+                    </label>
+
+                    <label className="grid grid-cols-1 gap-1 text-xs text-muted-foreground">
+                        {t('apiKey.form.value')}
+                        <Input
+                            type="text"
+                            value={form.api_key}
+                            onChange={(e) => updateForm({ api_key: e.target.value })}
+                            placeholder={t('apiKey.form.valuePlaceholder')}
+                            className="h-9 text-base sm:text-sm rounded-xl"
                             disabled={isPending}
                         />
-                    </div>
-                    <button
-                        type="button"
-                        onClick={handleClearMaxCost}
-                        disabled={isPending}
-                        aria-pressed={isUnlimitedCost}
-                        className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm shrink-0',
-                            isUnlimitedCost
-                                ? 'bg-primary text-primary-foreground border-primary/30'
-                                : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
-                            isPending && 'opacity-50 cursor-not-allowed'
-                        )}
-                    >
-                        {t('apiKey.form.unlimited')}
-                    </button>
-                </div>
-            </div>
+                    </label>
 
-            <div className="grid gap-1 text-xs text-muted-foreground">
-                <label htmlFor={maxConcurrencyId}>{t('apiKey.form.maxConcurrency')}</label>
-                <div className="flex items-center gap-2">
-                    <Input
-                        id={maxConcurrencyId}
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        step={1}
-                        max={Number.MAX_SAFE_INTEGER}
-                        value={maxConcurrencyInput}
-                        onChange={(e) => handleMaxConcurrencyChange(e.target.value)}
-                        aria-invalid={maxConcurrencyError}
-                        aria-describedby={maxConcurrencyError ? `${maxConcurrencyErrorId} ${maxConcurrencyHintId}` : maxConcurrencyHintId}
-                        className="h-9 text-base sm:text-sm rounded-xl flex-1"
-                        disabled={isPending}
-                    />
-                    <button
-                        type="button"
-                        onClick={handleClearMaxConcurrency}
-                        disabled={isPending}
-                        aria-pressed={isUnlimitedConcurrency}
-                        className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm shrink-0',
-                            isUnlimitedConcurrency
-                                ? 'bg-primary text-primary-foreground border-primary/30'
-                                : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
-                            isPending && 'opacity-50 cursor-not-allowed'
-                        )}
-                    >
-                        {t('apiKey.form.unlimited')}
-                    </button>
-                </div>
-                {maxConcurrencyError && (
-                    <div id={maxConcurrencyErrorId} role="alert" className="text-[11px] text-destructive">
-                        {t('apiKey.form.maxConcurrencyInvalid')}
-                    </div>
-                )}
-                <div id={maxConcurrencyHintId} className="text-[11px] text-muted-foreground/80">{t('apiKey.form.maxConcurrencyHint')}</div>
-            </div>
-
-            <div className="grid gap-1 text-xs text-muted-foreground">
-                {t('apiKey.form.expireAt')}
-                <div className="flex flex-wrap items-center gap-2 relative">
-                    <Popover
-                        open={expireOpen && !neverExpire}
-                        onOpenChange={setExpireOpen}
-                    >
-                        <PopoverTrigger asChild>
+                    <div className="grid grid-cols-1 gap-1 text-xs text-muted-foreground">
+                        {t('apiKey.form.maxCost')}
+                        <div className="flex items-center gap-2">
+                            <div className="relative min-w-0 flex-1">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">$</span>
+                                <Input
+                                    type="text"
+                                    inputMode="decimal"
+                                    placeholder={t('apiKey.form.maxCostPlaceholder')}
+                                    value={maxCostInput}
+                                    onChange={(e) => handleMaxCostChange(e.target.value)}
+                                    aria-label={t('apiKey.form.maxCost')}
+                                    className="h-9 text-base sm:text-sm rounded-xl pl-7"
+                                    disabled={isPending}
+                                />
+                            </div>
                             <button
                                 type="button"
-                                disabled={isPending || neverExpire}
-                                aria-label={t('apiKey.form.expireAt')}
-                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 min-w-[140px] flex-1 flex items-center justify-between gap-2 rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 text-sm text-foreground enabled:hover:border-primary/55 enabled:hover:bg-primary/5 disabled:opacity-50"
-                            >
-                                <span className="truncate">{expireLabel}</span>
-                                <CalendarDays className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
-                            </button>
-                        </PopoverTrigger>
-                        <PopoverContent
-                            align="start"
-                            side="bottom"
-                            sideOffset={8}
-                            className="z-[70] w-fit max-h-(--radix-popover-content-available-height) overflow-y-auto scrollbar border-border/60 shadow-xl p-0"
-                        >
-                            <Calendar
-                                mode="single"
-                                selected={expireDate}
-                                onSelect={handleSelectDate}
+                                onClick={handleClearMaxCost}
                                 disabled={isPending}
-                                classNames={{ today: '' }}
+                                aria-pressed={isUnlimitedCost}
+                                className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm shrink-0',
+                                    isUnlimitedCost
+                                        ? 'bg-primary text-primary-foreground border-primary/30'
+                                        : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
+                                    isPending && 'opacity-50 cursor-not-allowed'
+                                )}
+                            >
+                                {t('apiKey.form.unlimited')}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-1 text-xs text-muted-foreground">
+                        <label htmlFor={maxConcurrencyId}>{t('apiKey.form.maxConcurrency')}</label>
+                        <div className="flex items-center gap-2">
+                            <Input
+                                id={maxConcurrencyId}
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                step={1}
+                                max={Number.MAX_SAFE_INTEGER}
+                                value={maxConcurrencyInput}
+                                onChange={(e) => handleMaxConcurrencyChange(e.target.value)}
+                                aria-invalid={maxConcurrencyError}
+                                aria-describedby={maxConcurrencyError ? `${maxConcurrencyErrorId} ${maxConcurrencyHintId}` : maxConcurrencyHintId}
+                                className="h-9 text-base sm:text-sm rounded-xl flex-1"
+                                disabled={isPending}
                             />
-                        </PopoverContent>
-                    </Popover>
-
-                    <Input
-                        type="text"
-                        value={expireTime}
-                        onChange={(e) => setExpireTime(e.target.value.replace(/[^\d:]/g, '').slice(0, 5))}
-                        onBlur={handleTimeBlur}
-                        aria-label={t('apiKey.form.expireAt')}
-                        className="h-9 w-[92px] text-base sm:text-sm rounded-xl"
-                        disabled={isPending || neverExpire || !expireDate}
-                        inputMode="numeric"
-                        placeholder="HH:mm"
-                    />
-
-                    <button
-                        type="button"
-                        onClick={handleToggleNeverExpire}
-                        disabled={isPending}
-                        aria-pressed={neverExpire}
-                        className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm whitespace-nowrap shrink-0',
-                            neverExpire
-                                ? 'bg-primary text-primary-foreground border-primary/30'
-                                : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
-                            isPending && 'opacity-50 cursor-not-allowed'
+                            <button
+                                type="button"
+                                onClick={handleClearMaxConcurrency}
+                                disabled={isPending}
+                                aria-pressed={isUnlimitedConcurrency}
+                                className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm shrink-0',
+                                    isUnlimitedConcurrency
+                                        ? 'bg-primary text-primary-foreground border-primary/30'
+                                        : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
+                                    isPending && 'opacity-50 cursor-not-allowed'
+                                )}
+                            >
+                                {t('apiKey.form.unlimited')}
+                            </button>
+                        </div>
+                        {maxConcurrencyError && (
+                            <div id={maxConcurrencyErrorId} role="alert" className="text-[11px] text-destructive">
+                                {t('apiKey.form.maxConcurrencyInvalid')}
+                            </div>
                         )}
-                    >
-                        {t('apiKey.form.neverExpire')}
-                    </button>
-                </div>
-            </div>
+                        <div id={maxConcurrencyHintId} className="text-[11px] text-muted-foreground/80">{t('apiKey.form.maxConcurrencyHint')}</div>
+                    </div>
 
-            <div
-                className="grid gap-1"
-                role="group"
-                aria-labelledby={modelsLabelId}
-                aria-describedby={`${modelsHintId}${groupsError || hasUnavailableModels ? ` ${modelsStatusId}` : ''}`}
-            >
-                <div id={modelsLabelId} className="text-xs text-muted-foreground">{t('apiKey.form.supportedModels')}</div>
-                <div className="max-h-40 overflow-auto rounded-xl p-2 scrollbar">
-                    {(groupsLoading || groups === undefined) && !groupsError && (
-                        <div className="flex justify-center py-2">
-                            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" role="status" aria-label={t('apiKey.form.modelsLoading')} />
-                        </div>
-                    )}
-                    {groupsReady && modelOptions.length === 0 ? (
-                        <div className="text-xs text-muted-foreground py-2 text-center">
-                            {t('apiKey.form.noModels')}
-                        </div>
-                    ) : (
-                        <div className="flex flex-wrap gap-2">
-                            {modelOptions.map(({ name, checked, unavailable }) => (
-                                <button
-                                    key={name}
-                                    type="button"
-                                    disabled={isPending || !groupsReady}
-                                    aria-pressed={checked}
-                                    onClick={() => updateForm({ supported_models: toggleModel(form.supported_models, name) })}
-                                    className="pressable flex self-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-w-full rounded-full text-left enabled:hover:ring-2 enabled:hover:ring-primary/25 disabled:opacity-50"
-                                >
-                                    <Badge
-                                        variant={unavailable ? 'outline' : checked ? 'default' : 'outline'}
-                                        className={cn( 'max-w-full whitespace-normal select-none',
-                                            unavailable
-                                                ? 'border-amber-500/40 text-amber-600 dark:text-amber-400'
-                                                : !checked && 'bg-background/40 hover:bg-background/70',
-                                            unavailable && checked && 'bg-amber-500/10'
-                                        )}
+                    <div className="grid grid-cols-1 gap-1 text-xs text-muted-foreground">
+                        {t('apiKey.form.expireAt')}
+                        <div className="flex flex-wrap items-center gap-2 relative">
+                            <Popover
+                                open={expireOpen && !neverExpire}
+                                onOpenChange={setExpireOpen}
+                            >
+                                <PopoverTrigger asChild>
+                                    <button
+                                        type="button"
+                                        disabled={isPending || neverExpire}
+                                        aria-label={t('apiKey.form.expireAt')}
+                                        className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 min-w-[140px] flex-1 flex items-center justify-between gap-2 rounded-xl border border-input bg-transparent dark:bg-background/50 px-3 text-sm text-foreground enabled:hover:border-primary/55 enabled:hover:bg-primary/5 disabled:opacity-50"
                                     >
-                                        {unavailable && checked && <Check className="size-3 shrink-0" aria-hidden="true" />}
-                                        <span className="min-w-0 break-all whitespace-pre-wrap">{name}</span>
-                                        {unavailable && <span className="shrink-0">{t('apiKey.form.unavailableModel')}</span>}
-                                    </Badge>
-                                </button>
-                            ))}
+                                        <span className="truncate">{expireLabel}</span>
+                                        <CalendarDays className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                                    </button>
+                                </PopoverTrigger>
+                                <PopoverContent
+                                    align="start"
+                                    side="bottom"
+                                    sideOffset={8}
+                                    className="z-[70] w-fit max-h-(--radix-popover-content-available-height) overflow-y-auto scrollbar border-border/60 shadow-xl p-0"
+                                >
+                                    <Calendar
+                                        mode="single"
+                                        selected={expireDate}
+                                        onSelect={handleSelectDate}
+                                        disabled={isPending}
+                                        classNames={{ today: '' }}
+                                    />
+                                </PopoverContent>
+                            </Popover>
+
+                            <Input
+                                type="text"
+                                value={expireTime}
+                                onChange={(e) => setExpireTime(e.target.value.replace(/[^\d:]/g, '').slice(0, 5))}
+                                onBlur={handleTimeBlur}
+                                aria-label={t('apiKey.form.expireAt')}
+                                className="h-9 w-[92px] text-base sm:text-sm rounded-xl"
+                                disabled={isPending || neverExpire || !expireDate}
+                                inputMode="numeric"
+                                placeholder="HH:mm"
+                            />
+
+                            <button
+                                type="button"
+                                onClick={handleToggleNeverExpire}
+                                disabled={isPending}
+                                aria-pressed={neverExpire}
+                                className={cn("pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring", 'h-9 px-3 rounded-xl border text-sm whitespace-nowrap shrink-0',
+                                    neverExpire
+                                        ? 'bg-primary text-primary-foreground border-primary/30'
+                                        : 'border-border bg-muted/20 text-foreground hover:bg-muted/30',
+                                    isPending && 'opacity-50 cursor-not-allowed'
+                                )}
+                            >
+                                {t('apiKey.form.neverExpire')}
+                            </button>
                         </div>
-                    )}
+                    </div>
+
+                    <div
+                        className="grid grid-cols-1 gap-1"
+                        role="group"
+                        aria-labelledby={modelsLabelId}
+                        aria-describedby={`${modelsHintId}${groupsError || hasUnavailableModels ? ` ${modelsStatusId}` : ''}`}
+                    >
+                        <div id={modelsLabelId} className="text-xs text-muted-foreground">{t('apiKey.form.supportedModels')}</div>
+                        <div className="max-h-40 overflow-auto rounded-xl p-2 scrollbar">
+                            {(groupsLoading || groups === undefined) && !groupsError && (
+                                <div className="flex justify-center py-2">
+                                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none" role="status" aria-label={t('apiKey.form.modelsLoading')} />
+                                </div>
+                            )}
+                            {groupsReady && modelOptions.length === 0 ? (
+                                <div className="text-xs text-muted-foreground py-2 text-center">
+                                    {t('apiKey.form.noModels')}
+                                </div>
+                            ) : (
+                                <div className="flex flex-wrap gap-2">
+                                    {modelOptions.map(({ name, checked, unavailable }) => (
+                                        <button
+                                            key={name}
+                                            type="button"
+                                            disabled={isPending || !groupsReady}
+                                            aria-pressed={checked}
+                                            onClick={() => updateForm({ supported_models: toggleModel(form.supported_models, name) })}
+                                            className="pressable flex self-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-w-full rounded-full text-left enabled:hover:ring-2 enabled:hover:ring-primary/25 disabled:opacity-50"
+                                        >
+                                            <Badge
+                                                variant={unavailable ? 'outline' : checked ? 'default' : 'outline'}
+                                                className={cn( 'max-w-full whitespace-normal select-none',
+                                                    unavailable
+                                                        ? 'border-amber-500/40 text-amber-600 dark:text-amber-400'
+                                                        : !checked && 'bg-background/40 hover:bg-background/70',
+                                                    unavailable && checked && 'bg-amber-500/10'
+                                                )}
+                                            >
+                                                {unavailable && checked && <Check className="size-3 shrink-0" aria-hidden="true" />}
+                                                <span className="min-w-0 break-all whitespace-pre-wrap">{name}</span>
+                                                {unavailable && <span className="shrink-0">{t('apiKey.form.unavailableModel')}</span>}
+                                            </Badge>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                        {groupsError ? (
+                            <div id={modelsStatusId} role="alert" className="text-[11px] text-destructive">
+                                {t('apiKey.form.modelsLoadFailed')}
+                            </div>
+                        ) : hasUnavailableModels && (
+                            <div id={modelsStatusId} role="status" className="text-[11px] text-amber-600 dark:text-amber-400">
+                                {t('apiKey.form.unavailableModelsHint')}
+                            </div>
+                        )}
+                        <div id={modelsHintId} className="text-[11px] text-muted-foreground/80">{t('apiKey.form.modelsHint')}</div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                        <span className="text-xs text-muted-foreground">{t('apiKey.form.enabled')}</span>
+                        <Switch
+                            checked={form.enabled ?? true}
+                            onCheckedChange={(checked) => updateForm({ enabled: checked })}
+                            disabled={isPending}
+                            aria-label={t('apiKey.form.enabled')}
+                        />
+                    </div>
                 </div>
-                {groupsError ? (
-                    <div id={modelsStatusId} role="alert" className="text-[11px] text-destructive">
-                        {t('apiKey.form.modelsLoadFailed')}
-                    </div>
-                ) : hasUnavailableModels && (
-                    <div id={modelsStatusId} role="status" className="text-[11px] text-amber-600 dark:text-amber-400">
-                        {t('apiKey.form.unavailableModelsHint')}
-                    </div>
-                )}
-                <div id={modelsHintId} className="text-[11px] text-muted-foreground/80">{t('apiKey.form.modelsHint')}</div>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
-                <span className="text-xs text-muted-foreground">{t('apiKey.form.enabled')}</span>
-                <Switch
-                    checked={form.enabled ?? true}
-                    onCheckedChange={(checked) => updateForm({ enabled: checked })}
-                    disabled={isPending}
-                    aria-label={t('apiKey.form.enabled')}
-                />
-            </div>
-                </div>
-            </div>
-
-            <div className="flex shrink-0 gap-2 border-t border-border/50 pt-4">
+            <div className="mx-5 flex shrink-0 gap-2 border-t border-border/50 pt-4">
                 <Button
                     type="button"
                     variant="secondary"
@@ -494,7 +498,6 @@ function APIKeyFormOverlay({
     onSubmit: (data: APIKeyFormData) => void;
     onClose: () => void;
 }) {
-    const tCommon = useTranslations('common');
     const titleId = useId();
 
     return (
@@ -504,23 +507,10 @@ function APIKeyFormOverlay({
             ariaLabelledBy={titleId}
             dismissOnClickOutside={!isPending}
             onClose={() => { if (!isPending) onClose(); }}
-            panelClassName="flex w-[min(420px,calc(100vw-2rem))] max-h-full flex-col overflow-hidden p-5"
+            panelClassName="api-key-form-panel flex w-full max-w-[420px] flex-col overflow-hidden pb-5"
         >
-            <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
-                <h3 id={titleId} className="text-base font-semibold text-card-foreground">
-                    {title}
-                </h3>
-                <button
-                    type="button"
-                    onClick={onClose}
-                    disabled={isPending}
-                    aria-label={tCommon('close')}
-                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 items-center justify-center rounded-xl text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground disabled:opacity-50"
-                >
-                    <X className="size-4" aria-hidden="true" />
-                </button>
-            </div>
             <APIKeyForm
+                header={<SettingDialogHeader titleId={titleId} title={title} onClose={onClose} disabled={isPending} />}
                 apiKey={apiKey}
                 isPending={isPending}
                 submitLabel={submitLabel}
@@ -541,7 +531,6 @@ function APIKeyStatsCard({
     onClose: () => void;
 }) {
     const t = useTranslations('setting');
-    const tCommon = useTranslations('common');
     const titleId = useId();
     const { data: statsList = [], isLoading } = useStatsAPIKey();
     const stats = useMemo(() => statsList.find((s) => s.api_key_id === apiKey.id), [statsList, apiKey.id]);
@@ -552,23 +541,10 @@ function APIKeyStatsCard({
             transition={SPRING.morph}
             ariaLabelledBy={titleId}
             onClose={onClose}
-            panelClassName="flex w-[min(320px,calc(100vw-2rem))] max-h-full flex-col overflow-hidden p-5"
+            panelClassName="w-full max-w-[320px] scroll-pt-17 overscroll-contain px-5 pb-5"
         >
-            <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
-                <h3 id={titleId} className="text-sm font-semibold text-card-foreground line-clamp-1">
-                    {apiKey.name}
-                </h3>
-                <button
-                    type="button"
-                    onClick={onClose}
-                    aria-label={tCommon('close')}
-                    className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                    <X className="size-4" aria-hidden="true" />
-                </button>
-            </div>
-
-            <div className="scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <SettingDialogHeader titleId={titleId} title={apiKey.name} onClose={onClose} compact />
+            <div className="[overflow-wrap:anywhere]">
                 {isLoading && statsList.length === 0 ? (
                     <div className="flex justify-center py-2">
                         <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" role="status" aria-label={t('loading')} />
@@ -841,118 +817,121 @@ function APIKeyPanelBase({
 
     return (
         <div className={containerClassName}>
-            <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
-                    <KeyRound className="h-5 w-5" />
-                    {t('apiKey.title')}
-                </h2>
-                <div className="flex items-center gap-2">
-                    {isAdding ? (
-                        <div aria-hidden="true" className="h-9 w-9 shrink-0 invisible pointer-events-none" />
-                    ) : (
-                        <motion.button
-                            layoutId={shouldReduceMotion ? undefined : addLayoutId}
-                            layoutDependency={false}
-                            transition={SPRING.morph}
-                            type="button"
-                            onClick={() => setIsAdding(true)}
-                            disabled={disabledHeaderActions}
-                            className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground enabled:hover:bg-muted disabled:opacity-50"
-                            aria-label={t('apiKey.add')}
-                            title={t('apiKey.add')}
-                        >
-                            <Plus className="size-4" />
-                        </motion.button>
-                    )}
-                    {renderHeaderExtra?.({ disabled: disabledHeaderActions, onCloseAllOverlays: closeAllOverlays })}
+            <div className={cn('scrollbar flex min-h-0 scroll-pt-20 flex-col overflow-y-auto px-6 pb-6', listClassName)}>
+                <div className="sticky top-0 z-10 -mx-6 mb-5 flex shrink-0 items-center justify-between gap-3 px-6 pt-6">
+                    <ProgressiveBlurCard />
+                    <h2 className="text-lg font-bold text-card-foreground flex items-center gap-2">
+                        <KeyRound className="h-5 w-5" />
+                        {t('apiKey.title')}
+                    </h2>
+                    <div className="flex items-center gap-2">
+                        {isAdding ? (
+                            <div aria-hidden="true" className="h-9 w-9 shrink-0 invisible pointer-events-none" />
+                        ) : (
+                            <motion.button
+                                layoutId={shouldReduceMotion ? undefined : addLayoutId}
+                                layoutDependency={false}
+                                transition={SPRING.morph}
+                                type="button"
+                                onClick={() => setIsAdding(true)}
+                                disabled={disabledHeaderActions}
+                                className="pressable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring h-9 w-9 flex items-center justify-center rounded-lg bg-muted/60 text-muted-foreground enabled:hover:bg-muted disabled:opacity-50"
+                                aria-label={t('apiKey.add')}
+                                title={t('apiKey.add')}
+                            >
+                                <Plus className="size-4" />
+                            </motion.button>
+                        )}
+                        {renderHeaderExtra?.({ disabled: disabledHeaderActions, onCloseAllOverlays: closeAllOverlays })}
+                    </div>
                 </div>
-            </div>
 
-            <AnimatePresence>
-                {isAdding && (
-                    <APIKeyFormOverlay
-                        layoutId={shouldReduceMotion ? undefined : addLayoutId}
-                        title={t('apiKey.add')}
-                        isPending={createAPIKey.isPending}
-                        submitLabel={t('apiKey.form.create')}
-                        onSubmit={handleCreate}
-                        onClose={() => setIsAdding(false)}
-                    />
-                )}
-            </AnimatePresence>
-
-            <AnimatePresence>
-                {viewingStats && (
-                    <APIKeyStatsCard
-                        layoutId={shouldReduceMotion ? undefined : viewingStats.layoutId}
-                        apiKey={viewingStats.apiKey}
-                        onClose={() => setViewingStats(null)}
-                    />
-                )}
-            </AnimatePresence>
-
-            <AnimatePresence>
-                {editingKey && (
-                    <APIKeyFormOverlay
-                        layoutId={shouldReduceMotion ? undefined : editingKey.layoutId}
-                        title={tCommon('edit')}
-                        apiKey={editingKey.apiKey}
-                        isPending={updateAPIKey.isPending}
-                        submitLabel={t('apiKey.form.save')}
-                        onSubmit={(data) => handleUpdate(editingKey.apiKey, data)}
-                        onClose={() => setEditingKey(null)}
-                    />
-                )}
-            </AnimatePresence>
-
-            <div className={listClassName}>
-                {apiKeysLoading ? (
-                    <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
-                        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                    </div>
-                ) : apiKeysError ? (
-                    <div className="h-full flex flex-col items-center justify-center gap-2 text-sm text-destructive">
-                        <span>{t('apiKey.loadFailed')}</span>
-                        <InlineRetry
-                            label={tCommon('listRetry')}
-                            onRetry={() => refetchApiKeys()}
-                            isRetrying={apiKeysFetching}
+                <AnimatePresence>
+                    {isAdding && (
+                        <APIKeyFormOverlay
+                            layoutId={shouldReduceMotion ? undefined : addLayoutId}
+                            title={t('apiKey.add')}
+                            isPending={createAPIKey.isPending}
+                            submitLabel={t('apiKey.form.create')}
+                            onSubmit={handleCreate}
+                            onClose={() => setIsAdding(false)}
                         />
-                    </div>
-                ) : apiKeys?.length === 0 ? (
-                    <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
-                        {t('apiKey.empty')}
-                    </div>
-                ) : (
-                    <AnimatePresence>
-                        {sortedApiKeys.map((apiKey) => {
-                            const statsLayoutId = `${statsPrefix}-${apiKey.id}`;
-                            const editLayoutId = `${editPrefix}-${apiKey.id}`;
-                            const deleteLayoutId = `${deletePrefix}${apiKey.id}`;
-                            return (
-                                <APIKeyKeyItem
-                                    key={apiKey.id}
-                                    apiKey={apiKey}
-                                    statsLayoutId={statsLayoutId}
-                                    editLayoutId={editLayoutId}
-                                    deleteLayoutId={deleteLayoutId}
-                                    isViewingStats={viewingStats?.apiKey.id === apiKey.id}
-                                    isEditing={editingKey?.apiKey.id === apiKey.id}
-                                    onViewStats={() => {
-                                        closeAllOverlays();
-                                        setViewingStats({ apiKey, layoutId: statsLayoutId });
-                                    }}
-                                    onEdit={() => {
-                                        closeAllOverlays();
-                                        setEditingKey({ apiKey, layoutId: editLayoutId });
-                                    }}
-                                    onDelete={() => handleDelete(apiKey.id)}
-                                    isDeleting={deleteAPIKey.isPending && deletingId === apiKey.id}
-                                />
-                            );
-                        })}
-                    </AnimatePresence>
-                )}
+                    )}
+                </AnimatePresence>
+
+                <AnimatePresence>
+                    {viewingStats && (
+                        <APIKeyStatsCard
+                            layoutId={shouldReduceMotion ? undefined : viewingStats.layoutId}
+                            apiKey={viewingStats.apiKey}
+                            onClose={() => setViewingStats(null)}
+                        />
+                    )}
+                </AnimatePresence>
+
+                <AnimatePresence>
+                    {editingKey && (
+                        <APIKeyFormOverlay
+                            layoutId={shouldReduceMotion ? undefined : editingKey.layoutId}
+                            title={tCommon('edit')}
+                            apiKey={editingKey.apiKey}
+                            isPending={updateAPIKey.isPending}
+                            submitLabel={t('apiKey.form.save')}
+                            onSubmit={(data) => handleUpdate(editingKey.apiKey, data)}
+                            onClose={() => setEditingKey(null)}
+                        />
+                    )}
+                </AnimatePresence>
+
+                <div className="flex-auto space-y-2">
+                    {apiKeysLoading ? (
+                        <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+                            <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                        </div>
+                    ) : apiKeysError ? (
+                        <div className="h-full flex flex-col items-center justify-center gap-2 text-sm text-destructive">
+                            <span>{t('apiKey.loadFailed')}</span>
+                            <InlineRetry
+                                label={tCommon('listRetry')}
+                                onRetry={() => refetchApiKeys()}
+                                isRetrying={apiKeysFetching}
+                            />
+                        </div>
+                    ) : apiKeys?.length === 0 ? (
+                        <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+                            {t('apiKey.empty')}
+                        </div>
+                    ) : (
+                        <AnimatePresence>
+                            {sortedApiKeys.map((apiKey) => {
+                                const statsLayoutId = `${statsPrefix}-${apiKey.id}`;
+                                const editLayoutId = `${editPrefix}-${apiKey.id}`;
+                                const deleteLayoutId = `${deletePrefix}${apiKey.id}`;
+                                return (
+                                    <APIKeyKeyItem
+                                        key={apiKey.id}
+                                        apiKey={apiKey}
+                                        statsLayoutId={statsLayoutId}
+                                        editLayoutId={editLayoutId}
+                                        deleteLayoutId={deleteLayoutId}
+                                        isViewingStats={viewingStats?.apiKey.id === apiKey.id}
+                                        isEditing={editingKey?.apiKey.id === apiKey.id}
+                                        onViewStats={() => {
+                                            closeAllOverlays();
+                                            setViewingStats({ apiKey, layoutId: statsLayoutId });
+                                        }}
+                                        onEdit={() => {
+                                            closeAllOverlays();
+                                            setEditingKey({ apiKey, layoutId: editLayoutId });
+                                        }}
+                                        onDelete={() => handleDelete(apiKey.id)}
+                                        isDeleting={deleteAPIKey.isPending && deletingId === apiKey.id}
+                                    />
+                                );
+                            })}
+                        </AnimatePresence>
+                    )}
+                </div>
             </div>
         </div>
     );
@@ -964,8 +943,8 @@ function APIKeyDialogPanel() {
     return (
         <APIKeyPanelBase
             idPrefix="apikey-dialog"
-            containerClassName="relative space-y-5"
-            listClassName="box-content max-h-[max(0px,calc(var(--overlay-height)-8rem))] space-y-2 overflow-y-auto pb-6 scrollbar"
+            containerClassName="relative flex min-h-0 flex-1 flex-col"
+            listClassName="overscroll-contain"
             renderHeaderExtra={() => (
                 <button
                     type="button"
@@ -987,8 +966,8 @@ export function SettingAPIKey() {
     return (
         <APIKeyPanelBase
             idPrefix="apikey"
-            containerClassName="rounded-3xl border border-border bg-card px-6 pt-6 space-y-5 relative"
-            listClassName="box-content h-36 space-y-2 overflow-y-auto pb-6 scrollbar"
+            containerClassName="relative overflow-clip rounded-3xl border border-border bg-card"
+            listClassName="h-72"
             renderHeaderExtra={() => (
                 <MorphingDialog>
                     <MorphingDialogTrigger
@@ -998,7 +977,7 @@ export function SettingAPIKey() {
                         <Maximize2 className="size-4" />
                     </MorphingDialogTrigger>
                     <MorphingDialogContainer>
-                        <MorphingDialogContent className="relative max-h-full w-screen max-w-full rounded-3xl bg-card px-6 pt-6 text-card-foreground md:max-w-xl">
+                        <MorphingDialogContent className="relative flex max-h-full w-screen max-w-full flex-col rounded-3xl bg-card text-card-foreground md:max-w-xl">
                             <APIKeyDialogPanel />
                         </MorphingDialogContent>
                     </MorphingDialogContainer>

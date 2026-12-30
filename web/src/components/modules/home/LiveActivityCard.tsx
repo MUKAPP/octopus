@@ -7,6 +7,7 @@ import { formatDuration } from '@/components/modules/log/format';
 import { useLiveLogDuration } from '@/components/modules/log/use-live-duration';
 import { useNavStore } from '@/components/modules/navbar';
 import { Badge } from '@/components/ui/badge';
+import { ProgressiveBlurCard } from '@/components/common/ProgressiveBlurCard';
 import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
 import { cn } from '@/lib/utils';
 import { formatHomeMoney } from './home-ops';
@@ -154,71 +155,74 @@ export function LiveActivityCard({ activeLogs, recentLogs, status }: LiveActivit
     const hasItems = activeLogs.length > 0 || visibleRecentLogs.length > 0;
 
     return (
-        <section className="flex min-w-0 flex-col rounded-3xl border border-border bg-card p-4 sm:p-5 text-card-foreground">
-            <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                    <h2 className="text-base font-semibold truncate">{t('title')}</h2>
-                    {activeLogs.length > 0 && (
-                        <Badge variant="outline" className="h-5 border-primary/25 bg-primary/10 px-2 text-[11px] font-medium text-primary tabular-nums">
-                            {t('activeCount', { count: activeLogs.length })}
-                        </Badge>
-                    )}
+        <section className="flex min-w-0 flex-col overflow-clip rounded-3xl border border-border bg-card text-card-foreground">
+            <div className="scrollbar flex max-h-96 flex-1 scroll-pt-14 flex-col overflow-y-auto px-4 pb-4 sm:px-5 sm:pb-5">
+                <div className="sticky top-0 z-10 -mx-4 mb-3 flex shrink-0 items-center justify-between gap-2 px-4 pt-4 [--blur-card-bottom:-0.75rem] sm:-mx-5 sm:px-5 sm:pt-5">
+                    <ProgressiveBlurCard />
+                    <div className="flex items-center gap-2 min-w-0">
+                        <h2 className="text-base font-semibold truncate">{t('title')}</h2>
+                        {activeLogs.length > 0 && (
+                            <Badge variant="outline" className="h-5 border-primary/25 bg-primary/10 px-2 text-[11px] font-medium text-primary tabular-nums">
+                                {t('activeCount', { count: activeLogs.length })}
+                            </Badge>
+                        )}
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setActiveItem('log')}
+                        className="pressable inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                        <span>{t('allLogs')}</span>
+                        <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </button>
                 </div>
 
-                <button
-                    type="button"
-                    onClick={() => setActiveItem('log')}
-                    className="pressable inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                    <span>{t('allLogs')}</span>
-                    <ArrowRight className="size-3.5" aria-hidden="true" />
-                </button>
-            </div>
-
-            {!hasItems ? (
-                status === 'connecting' ? (
-                    <div className="flex flex-1 min-h-48 items-center justify-center gap-2 text-xs text-muted-foreground">
-                        <Loader2 className="size-5 animate-spin motion-reduce:animate-none" role="status" aria-label={t('connecting')} />
-                        <span>{t('connecting')}</span>
-                    </div>
+                {!hasItems ? (
+                    status === 'connecting' ? (
+                        <div className="flex flex-1 min-h-48 items-center justify-center gap-2 text-xs text-muted-foreground">
+                            <Loader2 className="size-5 animate-spin motion-reduce:animate-none" role="status" aria-label={t('connecting')} />
+                            <span>{t('connecting')}</span>
+                        </div>
+                    ) : (
+                        <div className="flex flex-1 min-h-48 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                            <Activity className="size-8 opacity-35" aria-hidden="true" />
+                            <p className="text-sm font-medium text-card-foreground/80">{t('empty')}</p>
+                            <p className="text-xs">{t('emptyHint')}</p>
+                        </div>
+                    )
                 ) : (
-                    <div className="flex flex-1 min-h-48 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-                        <Activity className="size-8 opacity-35" aria-hidden="true" />
-                        <p className="text-sm font-medium text-card-foreground/80">{t('empty')}</p>
-                        <p className="text-xs">{t('emptyHint')}</p>
+                    <div className="min-h-40 shrink-0 space-y-1.5">
+                        {activeLogs.map((log) => (
+                            <motion.div
+                                key={`active-${log.id}`}
+                                initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                                animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                                transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.2, ease: EASING.easeOutCubic }}
+                            >
+                                <ActiveActivityRow
+                                    log={log}
+                                    onOpenLogs={() => setActiveItem('log')}
+                                />
+                            </motion.div>
+                        ))}
+                        {visibleRecentLogs.map((log) => (
+                            <motion.div
+                                key={`recent-${log.id}`}
+                                initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                                animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                                transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.2, ease: EASING.easeOutCubic }}
+                            >
+                                <RecentActivityRow
+                                    log={log}
+                                    nowSec={nowSec}
+                                    onOpenLogs={() => setActiveItem('log')}
+                                />
+                            </motion.div>
+                        ))}
                     </div>
-                )
-            ) : (
-                <div className="scrollbar -mb-4 box-content flex-1 max-h-[304px] min-h-[160px] space-y-1.5 overflow-y-auto pb-4 sm:-mb-5 sm:pb-5">
-                    {activeLogs.map((log) => (
-                        <motion.div
-                            key={`active-${log.id}`}
-                            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                            animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                            transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.2, ease: EASING.easeOutCubic }}
-                        >
-                            <ActiveActivityRow
-                                log={log}
-                                onOpenLogs={() => setActiveItem('log')}
-                            />
-                        </motion.div>
-                    ))}
-                    {visibleRecentLogs.map((log) => (
-                        <motion.div
-                            key={`recent-${log.id}`}
-                            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                            animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                            transition={shouldReduceMotion ? REDUCED_MOTION_TRANSITION : { duration: 0.2, ease: EASING.easeOutCubic }}
-                        >
-                            <RecentActivityRow
-                                log={log}
-                                nowSec={nowSec}
-                                onOpenLogs={() => setActiveItem('log')}
-                            />
-                        </motion.div>
-                    ))}
-                </div>
-            )}
+                )}
+            </div>
         </section>
     );
 }
