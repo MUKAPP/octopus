@@ -156,7 +156,7 @@ class RootExtensionErrorBoundary extends Component<{ children: ReactNode }, Root
                     <h1 className="text-lg font-semibold text-destructive">{copy.title}</h1>
                     <p className="text-sm text-muted-foreground">{copy.description}</p>
                     {this.state.error?.message && (
-                        <pre className="max-h-32 overflow-auto rounded-xl bg-muted p-3 font-mono text-xs text-destructive">
+                        <pre className="scrollbar max-h-32 overflow-auto rounded-xl bg-muted p-3 font-mono text-xs text-destructive">
                             {this.state.error.message}
                         </pre>
                     )}

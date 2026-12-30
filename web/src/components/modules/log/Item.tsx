@@ -12,6 +12,7 @@ import { LogBodyContent } from './Body';
 import { LogDebugBodyPanel } from './DebugBody';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useTabAutoScroll } from '@/hooks/use-tab-auto-scroll';
 import { cn } from '@/lib/utils';
 import { CopyIconButton } from '@/components/common/CopyButton';
 import { ExtensionBoundary, ExtensionSlot, LogAttemptExtensionDecisionView } from '@/extensions';
@@ -489,41 +490,16 @@ interface AttemptPillStripProps {
     debugOnly?: boolean;
 }
 
-/**
- * 紧凑的横向尝试选择条：打开时默认滚动到最右侧（最新/最终尝试），
- * 手动点击切换后也将当前胶囊滚入视野。
- */
+/** 首次显示和切换视图时均定位到当前选中的尝试。 */
 function AttemptPillStrip({ attempts, selectedAttempt, onSelect, debugOnly = false }: AttemptPillStripProps) {
     const t = useTranslations('log.card');
     const statusT = useTranslations('log.status');
-    const shouldReduceMotion = useReducedMotion() ?? false;
-    const containerRef = useRef<HTMLDivElement | null>(null);
-    const hasInitialScrolledRef = useRef(false);
-
     const visibleAttempts = useMemo(
         () => (debugOnly ? attempts.filter((attempt) => attempt.status !== 'skipped' && attempt.status !== 'circuit_break') : attempts),
         [attempts, debugOnly],
     );
     const selectedOrder = selectedAttempt ? getAttemptOrder(selectedAttempt) : null;
-
-    useEffect(() => {
-        const container = containerRef.current;
-        if (!container || visibleAttempts.length === 0) return;
-        const scrollToEnd = () => {
-            container.scrollLeft = container.scrollWidth;
-        };
-        if (!hasInitialScrolledRef.current) {
-            hasInitialScrolledRef.current = true;
-            scrollToEnd();
-            const frame = requestAnimationFrame(scrollToEnd);
-            return () => cancelAnimationFrame(frame);
-        }
-        const frame = requestAnimationFrame(() => {
-            const activeButton = container.querySelector<HTMLElement>('[aria-pressed="true"]');
-            activeButton?.scrollIntoView({ behavior: shouldReduceMotion ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
-        });
-        return () => cancelAnimationFrame(frame);
-    }, [selectedOrder, shouldReduceMotion, visibleAttempts.length]);
+    const containerRef = useTabAutoScroll(selectedOrder);
 
     useEffect(() => {
         const container = containerRef.current;
@@ -536,7 +512,7 @@ function AttemptPillStrip({ attempts, selectedAttempt, onSelect, debugOnly = fal
         };
         container.addEventListener('wheel', handleWheel, { passive: false });
         return () => container.removeEventListener('wheel', handleWheel);
-    }, [visibleAttempts.length]);
+    }, [visibleAttempts.length, containerRef]);
 
     if (visibleAttempts.length === 0) return null;
 
@@ -545,7 +521,7 @@ function AttemptPillStrip({ attempts, selectedAttempt, onSelect, debugOnly = fal
             ref={containerRef}
             role="group"
             aria-label={t('attemptHistory')}
-            className="scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto px-1 py-1"
+            className="tab-scroll flex shrink-0 items-center gap-1.5 px-1 py-1"
         >
             {visibleAttempts.map((attempt, index) => {
                 const attemptIndex = getAttemptOrder(attempt);

@@ -395,13 +395,11 @@ export function BreakdownTable({ query }: BreakdownTableProps) {
         <div className="rounded-3xl bg-card text-card-foreground border-border border p-4">
             <Tabs value={breakdownTab} onValueChange={(value) => setBreakdownTab(value as AnalyticsBreakdownTab)}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="scrollbar max-w-full overflow-x-auto pb-0.5">
-                        <TabsList>
-                            {(Object.keys(tabLabels) as AnalyticsBreakdownTab[]).map((tab) => (
-                                <TabsTrigger key={tab} value={tab}>{tabLabels[tab]}</TabsTrigger>
-                            ))}
-                        </TabsList>
-                    </div>
+                    <TabsList className="tab-scroll max-w-full justify-start">
+                        {(Object.keys(tabLabels) as AnalyticsBreakdownTab[]).map((tab) => (
+                            <TabsTrigger key={tab} value={tab}>{tabLabels[tab]}</TabsTrigger>
+                        ))}
+                    </TabsList>
                     <div className="ml-auto flex items-center gap-2">
                         <Select value={sortMetric} onValueChange={(value) => setSortMetric(value as AnalyticsSortMetric)}>
                             <SelectTrigger aria-label={sortOptions.find((option) => option.value === sortMetric)?.label} size="sm" className="min-w-36">

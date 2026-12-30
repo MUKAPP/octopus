@@ -8,6 +8,7 @@ import {
   type HighlightProps,
 } from '@/components/animate-ui/primitives/effects/highlight';
 import { getStrictContext } from '@/lib/get-strict-context';
+import { useTabAutoScroll } from '@/hooks/use-tab-auto-scroll';
 import { Slot, type WithAsChild } from '@/components/animate-ui/primitives/animate/slot';
 
 type TabsContextType = {
@@ -177,8 +178,12 @@ type TabsListProps = React.ComponentProps<'div'> & {
   children: React.ReactNode;
 };
 
-function TabsList(props: TabsListProps) {
-  return <div role="tablist" data-slot="tabs-list" {...props} />;
+function TabsList({ ref, ...props }: TabsListProps) {
+  const { activeValue } = useTabs();
+  const listRef = useTabAutoScroll(activeValue);
+  React.useImperativeHandle(ref, () => listRef.current!, [listRef]);
+
+  return <div ref={listRef} role="tablist" data-slot="tabs-list" {...props} />;
 }
 
 type TabsHighlightItemProps = HighlightItemProps & {

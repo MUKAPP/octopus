@@ -27,6 +27,8 @@ type Viewport = {
   y: Rail;
   rtl: boolean;
   observed: Set<Element>;
+  documentBlur?: Element | null;
+  documentNav?: Element | null;
   hideTimer: number | undefined;
   restoreValue?: () => void;
 };
@@ -42,7 +44,9 @@ const DOCUMENT_SCROLLBAR_CLASS = 'overlay-scroll-document';
 const owners = new WeakMap<Node, HTMLElement>();
 const HIT_SIZE = 8;
 const GAP = 2;
+const MIN_THUMB_LENGTH = 18;
 const IDLE_DELAY = 1000;
+const PROGRESSIVE_SCROLLBAR_BOTTOM_GAP = 8;
 
 function isDocumentViewport(element: HTMLElement): boolean {
   return element === document.documentElement;
@@ -90,6 +94,17 @@ function boxParent(element: HTMLElement): HTMLElement | null {
 
 function clamp(value: number, max: number): number {
   return Math.max(0, Math.min(value, max));
+}
+
+function fitVerticalRail(top: number, length: number, blurBottom: number | undefined, bottomGap: number) {
+  if (blurBottom === undefined) return { top, length, touchInset: 0 };
+  // 矮视口至少给最小滑块留出两倍自身长度的行程，先让出底部留白。
+  const gapBudget = Math.max(0, length - 3 * MIN_THUMB_LENGTH);
+  const topGap = clamp(blurBottom + GAP - top, gapBudget);
+  top += topGap;
+  length -= topGap + Math.min(bottomGap, gapBudget - topGap);
+  // 轨道不得不伸入标题时，触屏的横向扩展热区仍须避开标题内的按钮。
+  return { top, length, touchInset: Math.max(0, blurBottom - top) };
 }
 
 function detectRtlScrollType(): RtlScrollType {
@@ -295,6 +310,11 @@ export function installOverlayScrollbars(): () => void {
     const next = new Set<Element>([viewport.element, viewport.parent.element]);
     if (isDocumentViewport(viewport.element)) {
       for (const child of document.body.children) if (!internal.has(child)) next.add(child);
+      // 主界面共用文档滚动；只跟踪外壳的顶栏和导航，不让内嵌卡片影响页面轨道。
+      viewport.documentBlur = document.querySelector('[data-octopus-id="core.layout.header"] > .progressive-blur-top');
+      viewport.documentNav = document.querySelector('[data-octopus-id="core.layout.navbar"] > nav');
+      if (viewport.documentBlur) next.add(viewport.documentBlur);
+      if (viewport.documentNav) next.add(viewport.documentNav);
     } else {
       for (const child of viewport.element.children) if (!internal.has(child)) next.add(child);
     }
@@ -420,20 +440,27 @@ export function installOverlayScrollbars(): () => void {
       const showX = docVisible && !xLocked && xRange > 1;
       const showY = docVisible && !scrollLocked && yRange > 0;
       const verticalLength = Math.max(0, height - 2 * inset - (showX ? HIT_SIZE : 0));
+      const blurBottom = showY ? viewport.documentBlur?.getBoundingClientRect().bottom : undefined;
+      const nav = viewport.documentNav;
+      // 同一个导航在桌面是侧栏，仅移动端的固定底栏占用竖向空间。
+      const navInset = blurBottom !== undefined && nav && getComputedStyle(nav).position === 'fixed'
+        ? Math.max(0, height - nav.getBoundingClientRect().top)
+        : 0;
+      const vertical = fitVerticalRail(inset, verticalLength, blurBottom, navInset + PROGRESSIVE_SCROLLBAR_BOTTOM_GAP);
       const horizontalLength = Math.max(0, width - 2 * inset - (showY ? HIT_SIZE : 0));
       const railLayout = (rail: Rail, show: boolean, length: number, range: number, client: number, extent: number, x: number, y: number, position: number) => {
-        const thumbLength = Math.min(length - Math.min(GAP, length / 2), Math.max(18, length * client / Math.max(client, extent)));
+        const thumbLength = Math.min(length - Math.min(GAP, length / 2), Math.max(MIN_THUMB_LENGTH, length * client / Math.max(client, extent)));
         return { rail, show: show && length > 0, length, range, thumbLength, x, y, position: range ? clamp(position, range) / range * (length - thumbLength) : 0 };
       };
       return {
-        viewport, opacity: 1,
+        viewport, opacity: 1, verticalTouchInset: vertical.touchInset,
         color: style.getPropertyValue('--scrollbar-thumb'),
         hoverColor: style.getPropertyValue('--scrollbar-thumb-hover'),
         dragColor: style.getPropertyValue('--scrollbar-thumb-drag'),
         dragTrackColor: style.getPropertyValue('--scrollbar-track-drag'),
         rails: [
           railLayout(viewport.x, showX, horizontalLength, xRange, width, element.scrollWidth, inset, height - HIT_SIZE, readX(viewport, xRange)),
-          railLayout(viewport.y, showY, verticalLength, yRange, height, element.scrollHeight, width - HIT_SIZE, inset, readY(viewport)),
+          railLayout(viewport.y, showY, vertical.length, yRange, height, element.scrollHeight, width - HIT_SIZE, vertical.top, readY(viewport)),
         ],
       };
     }
@@ -473,20 +500,24 @@ export function installOverlayScrollbars(): () => void {
     const showX = visible && /^(auto|scroll)$/.test(style.overflowX) && xRange > 0;
     const showY = visible && /^(auto|scroll)$/.test(style.overflowY) && yRange > 0;
     const verticalLength = Math.max(0, height - 2 * inset - (showX && !outsideY ? Math.max(HIT_SIZE, paddingBottom - inset) : 0));
+    // 只测量当前滚动容器的吸顶装饰层，排除嵌套列表自己的标题。
+    const blur = showY && element.querySelector(':scope > .sticky > .progressive-blur-card');
+    const blurBottom = blur ? (blur.getBoundingClientRect().bottom - parentRect.top) / scaleY - parent.element.clientTop : undefined;
+    const vertical = fitVerticalRail(top + inset, verticalLength, blurBottom, PROGRESSIVE_SCROLLBAR_BOTTOM_GAP / scaleY);
     const horizontalLength = Math.max(0, width - 2 * inset - (showY && !outsideX ? Math.max(HIT_SIZE, paddingRight - inset) : 0));
     const railLayout = (rail: Rail, show: boolean, length: number, range: number, client: number, extent: number, x: number, y: number, position: number) => {
-      const thumbLength = Math.min(length - Math.min(GAP, length / 2), Math.max(18, length * client / Math.max(client, extent)));
+      const thumbLength = Math.min(length - Math.min(GAP, length / 2), Math.max(MIN_THUMB_LENGTH, length * client / Math.max(client, extent)));
       return { rail, show: show && length > 0, length, range, thumbLength, x, y, position: range ? clamp(position, range) / range * (length - thumbLength) : 0 };
     };
     return {
-      viewport, opacity,
+      viewport, opacity, verticalTouchInset: vertical.touchInset,
       color: style.getPropertyValue('--scrollbar-thumb'),
       hoverColor: style.getPropertyValue('--scrollbar-thumb-hover'),
       dragColor: style.getPropertyValue('--scrollbar-thumb-drag'),
       dragTrackColor: style.getPropertyValue('--scrollbar-track-drag'),
       rails: [
         railLayout(viewport.x, showX, horizontalLength, xRange, element.clientWidth, element.scrollWidth, left + inset, useBottomPadding ? bottom - paddingBottom + GAP : outsideY ? bottom + GAP : bottom - HIT_SIZE, readX(viewport, xRange)),
-        railLayout(viewport.y, showY, verticalLength, yRange, element.clientHeight, element.scrollHeight, useRightPadding ? right - paddingRight + GAP : outsideX ? right + GAP : right - HIT_SIZE, top + inset, readY(viewport)),
+        railLayout(viewport.y, showY, vertical.length, yRange, element.clientHeight, element.scrollHeight, useRightPadding ? right - paddingRight + GAP : outsideX ? right + GAP : right - HIT_SIZE, vertical.top, readY(viewport)),
       ],
     };
   };
@@ -526,6 +557,7 @@ export function installOverlayScrollbars(): () => void {
       });
     }
     for (const layout of measurements) {
+      layout.viewport.y.element.style.setProperty('--scrollbar-touch-inset', `${layout.verticalTouchInset}px`);
       for (const { rail, show, length, range, thumbLength, x, y, position } of layout.rails) {
         rail.range = range;
         rail.length = length;

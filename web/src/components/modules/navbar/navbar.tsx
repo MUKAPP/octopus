@@ -10,6 +10,7 @@ import { DURATION, ENTRANCE_VARIANTS, REDUCED_MOTION_ENTRANCE_VARIANTS, REDUCED_
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/animate-ui/components/animate/tooltip"
 import { useTranslations } from "use-intl"
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useTabAutoScroll } from '@/hooks/use-tab-auto-scroll';
 import { ExtensionSlot } from '@/extensions';
 
 function subscribeWidth(listener: () => void) {
@@ -39,6 +40,7 @@ export function NavBar() {
     const inMore = overflowRoutes.some((route) => route.id === activeItem);
     const rawActiveIndex = inMore ? navRoutes.length - 1 : navRoutes.findIndex((route) => route.id === activeItem);
     const activeIndex = rawActiveIndex >= 0 ? rawActiveIndex : 0;
+    const navRef = useTabAutoScroll<HTMLElement>(inMore ? '__more' : activeItem);
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     const [isNavHovered, setIsNavHovered] = useState(false);
     const hoverIndicatorRef = useRef<HTMLSpanElement>(null);
@@ -46,9 +48,10 @@ export function NavBar() {
     return (
         <div className="relative z-50 md:min-h-full" data-octopus-id="core.layout.navbar">
             <motion.nav
+                ref={navRef}
                 aria-label={t('ariaLabel')}
                 className={cn(
-                    "fixed bottom-[calc(1rem+var(--safe-area-bottom))] left-1/2 isolate -translate-x-1/2 flex max-w-[calc(100vw-1rem)] items-center gap-1 overflow-x-auto p-3 transition-[bottom] duration-200 ease-emphasized motion-reduce:transition-none",
+                    "fixed bottom-[calc(1rem+var(--safe-area-bottom))] left-1/2 isolate -translate-x-1/2 flex max-w-[calc(100vw-1rem)] items-center gap-1 max-md:tab-scroll p-3 transition-[bottom] duration-200 ease-emphasized motion-reduce:transition-none",
                     "md:sticky md:top-[calc(7.5rem+var(--safe-area-top))] md:left-auto md:bottom-auto md:max-w-none md:translate-x-0 md:flex-col md:gap-3 md:overflow-visible md:transition-none",
                     "bg-sidebar/80 text-sidebar-foreground border border-sidebar-border/80 rounded-3xl backdrop-blur-md",
                 )}

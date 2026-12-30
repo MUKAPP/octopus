@@ -12,6 +12,7 @@ import { useToolbarViewOptionsStore } from '@/components/modules/toolbar/view-op
 import { PageContent } from '@/components/common/PageContent';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 import { ListRequestError } from '@/components/common/ListRequestError';
+import { useTabAutoScroll } from '@/hooks/use-tab-auto-scroll';
 
 // 与 lg 断点一致。只挂载可见的单价区域，避免一个插件在响应式的两套布局上同时运行。
 const widePriceList = window.matchMedia('(min-width: 64rem)');
@@ -30,6 +31,7 @@ export function Model() {
     const wide = useSyncExternalStore(subscribeWidePriceList, () => widePriceList.matches);
     const sortOrder = useToolbarViewOptionsStore((s) => s.getSortOrder(pageKey));
     const filter = useToolbarViewOptionsStore((s) => s.modelFilter);
+    const filterListRef = useTabAutoScroll(filter);
 
     const [selection, setSelection] = useState<string[] | null>(null);
     const [sort, setSort] = useState<{ key: RateKey; direction: number } | null>(null);
@@ -81,7 +83,7 @@ export function Model() {
                 />
             )}
             <div className="mb-3 flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:justify-between sm:gap-2">
-                <div className="scrollbar contents sm:flex sm:min-w-0 sm:flex-nowrap sm:items-center sm:gap-1 sm:overflow-x-auto">
+                <div ref={filterListRef} className="contents sm:flex sm:min-w-0 sm:flex-nowrap sm:items-center sm:gap-1 sm:tab-scroll">
                     {(['all', 'auto', 'manual', 'free', 'missing', 'scheduled', 'priced'] as const).map(key => (
                         <button key={key} type="button" aria-pressed={filter === key}
                             onClick={() => setFilter(key === filter ? 'all' : key)}

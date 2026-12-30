@@ -329,6 +329,16 @@ html.dark,
   }
 }
 
+/* 标签栏保留原生横滑，不启用浮动轨道。 */
+@utility tab-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 .overlay-scroll-host {
   position: absolute;
   margin: 0;
@@ -455,10 +465,15 @@ html.dark,
 }
 
 @media (pointer: coarse) {
+  /* 紧凑弹层的滚动条只提示位置，边缘点按和滑动仍交给选项与日历。 */
+  .scrollbar-touch-passive > .overlay-scroll-host > .overlay-scroll-rail {
+    pointer-events: none;
+  }
+
   .overlay-scroll-rail[data-axis='y']::after {
     content: '';
     position: absolute;
-    top: 0;
+    top: var(--scrollbar-touch-inset, 0px);
     bottom: 0;
     right: 0;
     width: 24px;
@@ -530,12 +545,12 @@ html.dark,
 }
 
 @media (min-width: 768px) {
-  .progressive-blur-top > span {
+  .progressive-blur-top:not(.progressive-blur-card) > span {
     -webkit-mask-composite: source-in;
     mask-composite: intersect;
   }
 
-  .progressive-blur-top > span:nth-child(1) {
+  .progressive-blur-top:not(.progressive-blur-card) > span:nth-child(1) {
     -webkit-mask-image:
       linear-gradient(to bottom, #000 0%, #000 80%, transparent 100%),
       linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
@@ -544,7 +559,7 @@ html.dark,
       linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
   }
 
-  .progressive-blur-top > span:nth-child(2) {
+  .progressive-blur-top:not(.progressive-blur-card) > span:nth-child(2) {
     -webkit-mask-image:
       linear-gradient(to bottom, #000 0%, #000 64%, transparent 90%),
       linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
@@ -553,7 +568,7 @@ html.dark,
       linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
   }
 
-  .progressive-blur-top > span:nth-child(3) {
+  .progressive-blur-top:not(.progressive-blur-card) > span:nth-child(3) {
     -webkit-mask-image:
       linear-gradient(to bottom, #000 0%, #000 48%, transparent 78%),
       linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
@@ -562,7 +577,7 @@ html.dark,
       linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
   }
 
-  .progressive-blur-top > span:nth-child(4) {
+  .progressive-blur-top:not(.progressive-blur-card) > span:nth-child(4) {
     -webkit-mask-image:
       linear-gradient(to bottom, #000 0%, #000 30%, transparent 62%),
       linear-gradient(to right, transparent 0, #000 1.25rem, #000 calc(100% - 1.25rem), transparent 100%);
@@ -572,17 +587,16 @@ html.dark,
   }
 }
 
-/* 内部标题随滚动容器吸顶。仅装饰层伸入标题下方的留白，不遮挡列表交互。 */
+/* 底色铺满上沿，由外层卡片裁圆角；只有滤镜内收，避免露出滚动内容。 */
 .progressive-blur-card {
   --blur-surface: var(--card);
-  inset-inline: 0.75rem;
   bottom: var(--blur-card-bottom, -1rem);
-  border-radius: 1rem 1rem 0 0;
+  border-top: 0.25rem solid var(--blur-surface);
 }
 
-/* 顶部由渐变底色遮住，让滤镜避开卡片圆角内沿的抗锯齿像素。 */
 .progressive-blur-card > span {
-  top: 0.25rem;
+  --blur-card-radius: calc(var(--radius-3xl) + 0.25rem);
+  border-radius: var(--blur-card-radius) var(--blur-card-radius) 0 0;
 }
 
 .mobile-bottom-fade {

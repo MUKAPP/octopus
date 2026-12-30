@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
 import { DURATION } from '@/lib/animations/fluid-transitions';
 import { useLocale, useTranslations } from 'use-intl';
@@ -64,7 +64,6 @@ export function AnalysisDetails({ query }: Props) {
     const tFilter = useTranslations('analytics.filter');
     const locale = useLocale();
     const shouldReduceMotion = useReducedMotion() ?? false;
-    const tabScrollerRef = useRef<HTMLDivElement>(null);
     const [view, setView] = useState<View>('efficiency');
     const [feature, setFeature] = useState<Feature>('stream');
     const [trafficMetric, setTrafficMetric] = useState<'requests' | 'cost'>('requests');
@@ -94,19 +93,6 @@ export function AnalysisDetails({ query }: Props) {
         : rangeStart && rangeStart < coverage.available_from
             ? t('coverage', { date: timeLabel(coverage.available_from_ms), count: coverage.sample_count })
             : t('matchingRequests', { count: coverage.sample_count });
-    const scrollEdgeTab = (tab: HTMLButtonElement) => {
-        const scroller = tabScrollerRef.current;
-        if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return;
-
-        const bounds = scroller.getBoundingClientRect();
-        const item = tab.getBoundingClientRect();
-        const margin = Math.min(item.width, bounds.width / 4);
-        if (item.left - bounds.left >= margin && bounds.right - item.right >= margin) return;
-        scroller.scrollBy({
-            left: item.left - bounds.left + (item.width - bounds.width) / 2,
-            behavior: shouldReduceMotion || tab.matches(':focus-visible') ? 'instant' : 'smooth',
-        });
-    };
     const samples = (value: number) => t('samples', { count: value });
     const distribution = (label: string, value: AnalyticsDistribution) => (
         <div className="min-w-0 rounded-2xl border border-border/70 bg-background/80 p-4">
@@ -138,11 +124,11 @@ export function AnalysisDetails({ query }: Props) {
                             {coverageLabel}
                         </span>
                     </div>
-                    <TabsList ref={tabScrollerRef} aria-label={t('viewLabel')} className="mb-0.5 min-w-0 max-w-full justify-start overflow-x-auto">
+                    <TabsList aria-label={t('viewLabel')} className="tab-scroll mb-0.5 min-w-0 max-w-full justify-start">
                         {VIEWS.map((item) => {
                             const Icon = VIEW_ICONS[item];
                             return (
-                                <TabsTrigger key={item} value={item} onClick={(event) => scrollEdgeTab(event.currentTarget)}>
+                                <TabsTrigger key={item} value={item}>
                                     <Icon aria-hidden="true" />
                                     <span>{t('view.' + item)}</span>
                                 </TabsTrigger>

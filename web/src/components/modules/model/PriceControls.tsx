@@ -33,7 +33,7 @@ function PriceCalendar(props: ComponentProps<typeof Calendar>) {
     return <Calendar autoFocus locale={locale === 'zh-Hans' ? zhCN : locale === 'zh-Hant' ? zhTW : enUS} {...props} />;
 }
 
-const panel = 'z-[70] w-auto max-h-(--radix-popover-content-available-height) overflow-y-auto rounded-2xl p-0';
+const panel = 'scrollbar scrollbar-touch-passive z-[70] w-auto max-h-(--radix-popover-content-available-height) overflow-y-auto rounded-2xl p-0';
 
 export function ExcludedDatePicker({ add }: { add: (first: string, last: string) => void }) {
     const t = useTranslations('model.schedule');

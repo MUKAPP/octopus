@@ -15,6 +15,7 @@ import {
 } from '@/api/endpoints/analytics';
 import { useAnalyticsViewStore } from './store';
 import { MetadataFilters } from './MetadataFilters';
+import { useTabAutoScroll } from '@/hooks/use-tab-auto-scroll';
 import { cn } from '@/lib/utils';
 import { InlineRetry } from '@/components/common/InlineRetry';
 import { EASING, REDUCED_MOTION_TRANSITION } from '@/lib/animations/fluid-transitions';
@@ -66,6 +67,7 @@ export function FilterBar({ query, dimensionsQuery }: FilterBarProps) {
     const [advancedOpen, setAdvancedOpen] = useState(false);
 
     const period = useAnalyticsViewStore((state) => state.period);
+    const periodListRef = useTabAutoScroll(period);
     const setPeriod = useAnalyticsViewStore((state) => state.setPeriod);
     const customStartDate = useAnalyticsViewStore((state) => state.customStartDate);
     const customEndDate = useAnalyticsViewStore((state) => state.customEndDate);
@@ -195,7 +197,7 @@ export function FilterBar({ query, dimensionsQuery }: FilterBarProps) {
             {/* 主筛选：日期分段 + 关键维度 */}
             <div className="flex flex-col gap-3">
                 <div className="flex max-w-full flex-wrap items-center gap-2">
-                    <div className="scrollbar flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl bg-muted/40 p-1">
+                    <div ref={periodListRef} className="tab-scroll flex max-w-full items-center gap-1 rounded-2xl bg-muted/40 p-1">
                         <Highlight
                             controlledItems
                             value={period}

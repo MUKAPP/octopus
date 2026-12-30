@@ -239,7 +239,7 @@ function ConfigurationPanel() {
         <p className="text-xs text-muted-foreground">{t('configuration.hint')}</p>
         <Label htmlFor="extension-configuration-json" className="text-xs">{t('configuration.json')}</Label>
         <textarea id="extension-configuration-json" value={text} onChange={(e) => { setText(e.target.value); setResult(null); }}
-            className="min-h-32 w-full rounded-xl border border-input bg-transparent p-3 font-mono text-xs" />
+            className="scrollbar min-h-32 w-full rounded-xl border border-input bg-transparent p-3 font-mono text-xs" />
         <div className="flex flex-wrap items-center justify-between gap-2">
             <Input type="file" accept=".json,application/json" aria-label={t('configuration.file')} className="max-w-xs text-xs"
                 onChange={async (e) => {
@@ -859,7 +859,7 @@ function InstalledExtensionCard({ item, onBind, onTest }: {
                                             // 保留草稿文本，点击保存时校验。
                                         }
                                     }}
-                                    className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                                    className="scrollbar w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
                                 />
                             </ExtensionSection>
                         </div>
@@ -1086,14 +1086,14 @@ function ResourcePicker({ label, options, value, onChange, loading, failed }: {
                         <span className="truncate">{selected?.name || value || t('choose')}</span>
                     </SelectTriggerContent>
                 </PopoverTrigger>
-                <PopoverContent className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] space-y-2 p-2">
+                <PopoverContent className="scrollbar-touch-passive w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] space-y-2 p-2">
                     <Input aria-label={label} placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)}
                         onKeyDown={(e) => {
                             if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
                             e.preventDefault();
                             if (matches.length === 1) choose(matches[0].id);
                         }} />
-                    <div className="max-h-56 space-y-1 overflow-y-auto">
+                    <div className="scrollbar max-h-56 space-y-1 overflow-y-auto">
                         {matches.map((item) => (
                             <button key={item.id} type="button" className="action-row block w-full rounded-lg px-3 py-2 text-left text-sm break-all hover:bg-muted focus-visible:bg-muted"
                                 onClick={() => choose(item.id)}>
@@ -1826,7 +1826,7 @@ function DryRunPanel({ extensions, initialId, active }: {
                             id="test-body" rows={5}
                             value={bodyText}
                             onChange={(e) => { setBodyText(e.target.value); setResult(null); }}
-                            className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+                            className="scrollbar w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
                         />
                     </div>
                 )}
@@ -2186,7 +2186,7 @@ function PoliciesPanel() {
                         setImportResult(null);
                     }}
                     placeholder={t('policies.importPlaceholder')}
-                    className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs"
+                    className="scrollbar w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs"
                 />
                 <div className="flex justify-end">
                     <Button
@@ -2378,8 +2378,6 @@ function ProviderRow({ provider: p }: { provider: ExtensionProviderInfo }) {
 export function Extensions() {
     const t = useTranslations('extensions');
     const queryClient = useQueryClient();
-    const reduceMotion = useReducedMotion();
-    const tabListRef = useRef<HTMLDivElement>(null);
 
     const listQuery = useExtensionList();
     const providersQuery = useExtensionProviders();
@@ -2395,22 +2393,6 @@ export function Extensions() {
         setHandledIntent(dryRunIntent);
         setActiveTab('dryrun');
     }
-
-    // 通过卡片快捷操作切换时，也只滚动页签栏，不移动整个页面。
-    useEffect(() => {
-        const list = tabListRef.current;
-        const tab = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-        if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
-
-        const bounds = list.getBoundingClientRect();
-        const item = tab.getBoundingClientRect();
-        const margin = Math.min(item.width, bounds.width / 4);
-        if (item.left - bounds.left >= margin && bounds.right - item.right >= margin) return;
-        list.scrollBy({
-            left: item.left - bounds.left + (item.width - bounds.width) / 2,
-            behavior: reduceMotion || tab.matches(':focus-visible') ? 'instant' : 'smooth',
-        });
-    }, [activeTab, reduceMotion]);
 
     const items = listQuery.data?.items ?? [];
     const providers = providersQuery.data ?? [];
@@ -2429,7 +2411,7 @@ export function Extensions() {
     const [toolsOpen, setToolsOpen] = useState(false);
     const [bindingDraft, setBindingDraft] = useState<BindingDraft | null>(null);
     const hasConflict = providers.some((p) => p.conflict);
-    const tabListClassName = 'max-w-full justify-start overflow-x-auto bg-foreground/6 pointer-fine:scrollbar **:data-[state=inactive]:text-foreground/80';
+    const tabListClassName = 'tab-scroll max-w-full justify-start bg-foreground/6 **:data-[state=inactive]:text-foreground/80';
 
     return (
         <PageContent
@@ -2438,7 +2420,7 @@ export function Extensions() {
         >
             <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 flex-1 gap-4">
                 <div className="flex min-w-0 flex-col-reverse gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <TabsList ref={tabListRef} aria-label={t('title')}
+                    <TabsList aria-label={t('title')}
                         className={cn(tabListClassName, 'min-w-0 max-sm:w-full')}>
                         <TabsTrigger value="installed">{t('tabs.installed')}</TabsTrigger>
                         <TabsTrigger value="discover">{t('tabs.discover')}</TabsTrigger>
