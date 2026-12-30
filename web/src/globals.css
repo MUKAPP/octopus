@@ -502,16 +502,21 @@ html.dark,
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+
+.progressive-blur-top:not(.progressive-blur-card),
+.progressive-blur-card::after {
   background: linear-gradient(
     to bottom,
-    var(--blur-surface) 0%,
+    var(--blur-surface) var(--blur-solid-end, 0%),
     color-mix(in srgb, var(--blur-surface) 84%, transparent) 46%,
     color-mix(in srgb, var(--blur-surface) 48%, transparent) 76%,
     transparent 100%
   );
 }
 
-.progressive-blur-top > span {
+.progressive-blur-top > span,
+.progressive-blur-card::after {
   position: absolute;
   inset: 0;
 }
@@ -587,16 +592,15 @@ html.dark,
   }
 }
 
-/* 底色铺满上沿，由外层卡片裁圆角；只有滤镜内收，避免露出滚动内容。 */
+/* 圆角由外层裁切；滤镜上方留一段实色，遮住滚动回弹时上沿的灰边。 */
 .progressive-blur-card {
   --blur-surface: var(--card);
+  --blur-solid-end: 1rem;
   bottom: var(--blur-card-bottom, -1rem);
-  border-top: 0.25rem solid var(--blur-surface);
 }
 
-.progressive-blur-card > span {
-  --blur-card-radius: calc(var(--radius-3xl) + 0.25rem);
-  border-radius: var(--blur-card-radius) var(--blur-card-radius) 0 0;
+.progressive-blur-card::after {
+  content: '';
 }
 
 .mobile-bottom-fade {

@@ -1,6 +1,9 @@
 type Axis = 'x' | 'y';
 type RtlScrollType = 'negative' | 'reverse' | 'default';
 
+// 当前 DOM 类型未声明原生滚动时间线的构造函数。
+declare const ScrollTimeline: new (options: { source: Element; axis: Axis }) => AnimationTimeline;
+
 type Rail = {
   element: HTMLDivElement;
   thumb: HTMLDivElement;
@@ -8,6 +11,7 @@ type Rail = {
   range: number;
   length: number;
   thumbLength: number;
+  animation?: Animation;
   events: AbortController;
 };
 
@@ -96,6 +100,11 @@ function clamp(value: number, max: number): number {
   return Math.max(0, Math.min(value, max));
 }
 
+function positionThumb(rail: Rail, offset: number) {
+  const position = rail.range ? clamp(offset, rail.range) / rail.range * (rail.length - rail.thumbLength) : 0;
+  rail.thumb.style.transform = rail.axis === 'x' ? `translateX(${position}px)` : `translateY(${position}px)`;
+}
+
 function fitVerticalRail(top: number, length: number, blurBottom: number | undefined, bottomGap: number) {
   if (blurBottom === undefined) return { top, length, touchInset: 0 };
   // 矮视口至少给最小滑块留出两倍自身长度的行程，先让出底部留白。
@@ -127,6 +136,7 @@ function detectRtlScrollType(): RtlScrollType {
 /** Enhances existing native viewports without moving their content, refs, or scroll roots. */
 export function installOverlayScrollbars(): () => void {
   const rtlType = detectRtlScrollType();
+  const Timeline = typeof ScrollTimeline === 'function' ? ScrollTimeline : undefined;
   const viewports = new Map<HTMLElement, Viewport>();
   const parents = new Map<HTMLElement, ParentHost>();
   const resizeOwners = new Map<Element, Set<Viewport>>();
@@ -146,9 +156,12 @@ export function installOverlayScrollbars(): () => void {
   };
 
   const showActivity = (viewport: Viewport) => {
-    window.clearTimeout(viewport.hideTimer);
-    viewport.x.element.dataset.active = '';
-    viewport.y.element.dataset.active = '';
+    if (viewport.hideTimer === undefined) {
+      viewport.x.element.dataset.active = '';
+      viewport.y.element.dataset.active = '';
+    } else {
+      window.clearTimeout(viewport.hideTimer);
+    }
     viewport.hideTimer = window.setTimeout(() => {
       viewport.hideTimer = undefined;
       viewport.x.element.removeAttribute('data-active');
@@ -175,8 +188,6 @@ export function installOverlayScrollbars(): () => void {
     }
     const target = isDocumentViewport(viewport.element) ? window : viewport.element;
     target.scrollTo({ left: x, top: clamp(y, viewport.y.range), behavior: 'instant' });
-    dirty.add(viewport);
-    schedule();
   };
 
   const stopEvent = (event: Event) => {
@@ -378,6 +389,7 @@ export function installOverlayScrollbars(): () => void {
     window.clearTimeout(viewport.hideTimer);
     viewport.restoreValue?.();
     for (const rail of [viewport.x, viewport.y]) {
+      rail.animation?.cancel();
       rail.events.abort();
       owners.delete(rail.element);
       owners.delete(rail.thumb);
@@ -408,7 +420,7 @@ export function installOverlayScrollbars(): () => void {
       const target = effect instanceof KeyframeEffect ? effect.target : null;
       if (!(target instanceof Element) || internal.has(target) || animation.playState !== 'running') continue;
       for (const viewport of viewports.values()) {
-        if (target.contains(viewport.element)) {
+        if (target.contains(viewport.element) || target === viewport.documentNav) {
           animated.add(animation);
           break;
         }
@@ -424,7 +436,15 @@ export function installOverlayScrollbars(): () => void {
     if (isDoc) {
       const bodyStyle = getComputedStyle(document.body);
       const width = element.clientWidth;
-      const height = element.clientHeight;
+      const nav = viewport.documentNav;
+      const navStyle = nav && getComputedStyle(nav);
+      const fixedNav = navStyle?.position === 'fixed';
+      // Edge-to-edge 下浏览器底栏收起时，可视区可能先于布局视口增高。
+      // 缩放或软键盘缩小可视区时，文档滚动范围仍按布局视口计算。
+      const visual = window.visualViewport;
+      const height = fixedNav && visual?.scale === 1
+        ? Math.max(element.clientHeight, Math.round(visual.height))
+        : element.clientHeight;
       const inset = GAP;
       const xRange = Math.max(0, element.scrollWidth - width);
       const yRange = Math.max(0, element.scrollHeight - height);
@@ -441,19 +461,18 @@ export function installOverlayScrollbars(): () => void {
       const showY = docVisible && !scrollLocked && yRange > 0;
       const verticalLength = Math.max(0, height - 2 * inset - (showX ? HIT_SIZE : 0));
       const blurBottom = showY ? viewport.documentBlur?.getBoundingClientRect().bottom : undefined;
-      const nav = viewport.documentNav;
-      // 同一个导航在桌面是侧栏，仅移动端的固定底栏占用竖向空间。
-      const navInset = blurBottom !== undefined && nav && getComputedStyle(nav).position === 'fixed'
-        ? Math.max(0, height - nav.getBoundingClientRect().top)
+      // 复用导航已含安全区的实时 bottom，不用布局坐标反推可视区底边。
+      const navInset = blurBottom !== undefined && nav && fixedNav
+        ? nav.getBoundingClientRect().height + parseFloat(navStyle.bottom)
         : 0;
       const vertical = fitVerticalRail(inset, verticalLength, blurBottom, navInset + PROGRESSIVE_SCROLLBAR_BOTTOM_GAP);
       const horizontalLength = Math.max(0, width - 2 * inset - (showY ? HIT_SIZE : 0));
       const railLayout = (rail: Rail, show: boolean, length: number, range: number, client: number, extent: number, x: number, y: number, position: number) => {
         const thumbLength = Math.min(length - Math.min(GAP, length / 2), Math.max(MIN_THUMB_LENGTH, length * client / Math.max(client, extent)));
-        return { rail, show: show && length > 0, length, range, thumbLength, x, y, position: range ? clamp(position, range) / range * (length - thumbLength) : 0 };
+        return { rail, show: show && length > 0, length, range, thumbLength, x, y, position };
       };
       return {
-        viewport, opacity: 1, verticalTouchInset: vertical.touchInset,
+        viewport, documentHeight: height, opacity: 1, verticalTouchInset: vertical.touchInset,
         color: style.getPropertyValue('--scrollbar-thumb'),
         hoverColor: style.getPropertyValue('--scrollbar-thumb-hover'),
         dragColor: style.getPropertyValue('--scrollbar-thumb-drag'),
@@ -507,7 +526,7 @@ export function installOverlayScrollbars(): () => void {
     const horizontalLength = Math.max(0, width - 2 * inset - (showY && !outsideX ? Math.max(HIT_SIZE, paddingRight - inset) : 0));
     const railLayout = (rail: Rail, show: boolean, length: number, range: number, client: number, extent: number, x: number, y: number, position: number) => {
       const thumbLength = Math.min(length - Math.min(GAP, length / 2), Math.max(MIN_THUMB_LENGTH, length * client / Math.max(client, extent)));
-      return { rail, show: show && length > 0, length, range, thumbLength, x, y, position: range ? clamp(position, range) / range * (length - thumbLength) : 0 };
+      return { rail, show: show && length > 0, length, range, thumbLength, x, y, position };
     };
     return {
       viewport, opacity, verticalTouchInset: vertical.touchInset,
@@ -532,14 +551,14 @@ export function installOverlayScrollbars(): () => void {
     const measurements = Array.from(dirty, measure);
     dirty.clear();
     const hostLayouts = new Map<ParentHost, { left: number; top: number; width: number; height: number; radius: string }>();
-    for (const { viewport } of measurements) {
+    for (const { viewport, documentHeight } of measurements) {
       const parent = viewport.parent;
       if (hostLayouts.has(parent)) continue;
-      if (isDocumentViewport(viewport.element)) {
+      if (documentHeight !== undefined) {
         hostLayouts.set(parent, {
           left: 0, top: 0,
           width: document.documentElement.clientWidth,
-          height: document.documentElement.clientHeight,
+          height: documentHeight,
           radius: '0px',
         });
         continue;
@@ -559,6 +578,21 @@ export function installOverlayScrollbars(): () => void {
     for (const layout of measurements) {
       layout.viewport.y.element.style.setProperty('--scrollbar-touch-inset', `${layout.verticalTouchInset}px`);
       for (const { rail, show, length, range, thumbLength, x, y, position } of layout.rails) {
+        const travel = length - thumbLength;
+        // 原生滚动可以先于主线程的 scroll 事件推进；滑块直接绑定同一个滚动源。
+        // RTL 横向滚动仍按浏览器的 scrollLeft 约定换算。
+        const useTimeline = show && Timeline && (rail.axis === 'y' || !layout.viewport.rtl);
+        if (rail.animation && (!useTimeline || travel !== rail.length - rail.thumbLength)) {
+          rail.animation.cancel();
+          rail.animation = undefined;
+        }
+        if (useTimeline && !rail.animation) {
+          const translate = rail.axis === 'x' ? 'translateX' : 'translateY';
+          rail.animation = rail.thumb.animate(
+            { transform: [`${translate}(0px)`, `${translate}(${travel}px)`] },
+            { timeline: new Timeline({ source: layout.viewport.element, axis: rail.axis }), fill: 'both' },
+          );
+        }
         rail.range = range;
         rail.length = length;
         rail.thumbLength = thumbLength;
@@ -573,7 +607,7 @@ export function installOverlayScrollbars(): () => void {
         rail.element.style.setProperty('--scrollbar-thumb-drag', layout.dragColor);
         rail.element.style.setProperty('--scrollbar-track-drag', layout.dragTrackColor);
         rail.thumb.style.setProperty('--thumb-length', `${thumbLength}px`);
-        rail.thumb.style.transform = rail.axis === 'x' ? `translateX(${position}px)` : `translateY(${position}px)`;
+        if (!rail.animation) positionThumb(rail, position);
       }
     }
     if (animated.size) schedule();
@@ -623,17 +657,18 @@ export function installOverlayScrollbars(): () => void {
 
   const onScroll = (event: Event) => {
     const target = event.target === document ? document.documentElement : event.target;
-    if (target instanceof HTMLElement) {
-      const viewport = viewports.get(target);
-      if (viewport) {
-        showActivity(viewport);
-        dirty.add(viewport);
-        for (const child of viewports.values()) if (viewport.element.contains(child.element)) dirty.add(child);
-        schedule();
-        return;
-      }
+    if (!(target instanceof HTMLElement)) return;
+    const viewport = viewports.get(target);
+    if (viewport) {
+      if (!viewport.x.animation && viewport.x.range > 0) positionThumb(viewport.x, readX(viewport));
+      if (!viewport.y.animation && viewport.y.range > 0) positionThumb(viewport.y, readY(viewport));
+      showActivity(viewport);
     }
-    markAll();
+    // 宿主所在的容器滚动时，仍需更新其中轨道相对于宿主的位置。
+    if (!isDocumentViewport(target) && parents.has(target)) {
+      for (const child of viewports.values()) if (child.parent.element === target) dirty.add(child);
+      schedule();
+    }
   };
   const onInput = (event: Event) => {
     if (!(event.target instanceof HTMLElement)) return;
