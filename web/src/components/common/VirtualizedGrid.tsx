@@ -201,7 +201,10 @@ export function VirtualizedGrid<T>({
         onReachEnd();
     }, [onReachEnd, reachEndEnabled, itemRowCount, reachEndOffset, virtualRows]);
 
-    const appliedScrollMargin = rowVirtualizer.options.scrollMargin;
+    // 只为窗口上方未挂载的行占位。窗口内的连续行按文档流排列，
+    // 日志补上错误信息时，下一行无需等到重新测量就能让出空间。
+    const firstRow = virtualRows[0];
+    const paddingTop = firstRow ? firstRow.start - rowVirtualizer.options.scrollMargin : 0;
 
     return (
         <div ref={containerRef} className="relative flex w-full flex-1 flex-col">
@@ -211,20 +214,15 @@ export function VirtualizedGrid<T>({
                 </div>
             ) : (
                 <>
-                <div className="relative w-full" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
+                <div className="relative w-full" style={{ minHeight: rowVirtualizer.getTotalSize(), paddingTop }}>
                     {virtualRows.map((virtualRow) => {
-                        const rowTop = virtualRow.start - appliedScrollMargin;
-
                         if (hasFooterRow && virtualRow.index === itemRowCount) {
                             return (
                                 <div
                                     key={virtualRow.key}
                                     data-index={virtualRow.index}
                                     ref={rowVirtualizer.measureElement}
-                                    className="absolute left-0 top-0 w-full"
-                                    style={{
-                                        transform: `translateY(${rowTop}px)`,
-                                    }}
+                                    className="relative"
                                 >
                                     {footer}
                                 </div>
@@ -241,10 +239,7 @@ export function VirtualizedGrid<T>({
                                 key={virtualRow.key}
                                 data-index={virtualRow.index}
                                 ref={rowVirtualizer.measureElement}
-                                className="absolute left-0 top-0 w-full"
-                                style={{
-                                    transform: `translateY(${rowTop}px)`,
-                                }}
+                                className="relative"
                             >
                                 <div
                                     className="grid"
