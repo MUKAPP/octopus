@@ -155,6 +155,41 @@ function formatOutputSpeed(
     const value = (((outputTokens - 1) * 1000) / generationTime).toLocaleString(locale, { maximumFractionDigits: 2 });
     return `${value} ${perSecondUnit}`;
 }
+
+function StreamMetrics({ log, totalTime, variant }: { log: RelayLog; totalTime: number; variant: 'card' | 'detail' | 'summary' }) {
+    const t = useTranslations('log.card');
+    const locale = useLocale();
+    // 旧日志可能没有响应方式，仅在实际记录了首字时保留指标。
+    const showMetrics = log.stream ?? (log.ftut > 0);
+    if (!showMetrics) return null;
+
+    const firstTokenDuration = log.ftut > 0 ? formatDuration(log.ftut) : '—';
+    if (variant === 'summary') {
+        return (
+            <span className="inline-flex shrink-0 items-center gap-1">
+                <Zap className="size-3.5 text-amber-500" aria-hidden="true" />
+                {firstTokenDuration}
+            </span>
+        );
+    }
+
+    const separator = variant === 'detail' ? ': ' : ' ';
+    const firstTokenLabel = `${t(variant === 'detail' ? 'firstTokenTime' : 'firstToken')}${separator}${firstTokenDuration}`;
+    const speedLabel = `${t('outputSpeed')}${separator}${formatOutputSpeed(log.output_tokens, totalTime, log.ftut, locale, t('tokensPerSecondUnit'))}`;
+    return (
+        <>
+            <div className="flex min-w-0 items-center gap-1.5">
+                <Zap className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span className="min-w-0 truncate" title={firstTokenLabel}>{firstTokenLabel}</span>
+            </div>
+            <div className="flex min-w-0 items-center gap-1.5">
+                <Gauge className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span className="min-w-0 truncate" title={speedLabel}>{speedLabel}</span>
+            </div>
+        </>
+    );
+}
+
 function getAttemptOrder(attempt: ChannelAttempt): number {
     const order = attempt.attempt_index ?? attempt.attempt_num;
     return Number.isFinite(order) ? order : Number.MAX_SAFE_INTEGER;
@@ -357,12 +392,8 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
     const [mobileExpanded, setMobileExpanded] = useState(false);
     const requestAPIKeyName = log.request_api_key_name?.trim() ?? '';
     const timeLabel = formatTime(log.time, locale);
-    const isActive = log.state === 'running' || log.state === 'committed';
-    const firstTokenDuration = isActive && log.ftut <= 0 ? '—' : formatDuration(log.ftut);
     const totalDuration = formatDuration(totalTime);
-    const firstTokenLabel = `${t('firstTokenTime')}: ${firstTokenDuration}`;
     const totalTimeLabel = `${t('totalTime')}: ${totalDuration}`;
-    const speedLabel = `${t('outputSpeed')}: ${formatOutputSpeed(log.output_tokens, totalTime, log.ftut, locale, t('tokensPerSecondUnit'))}`;
     const cacheRateLabel = `${t('cacheRate')}: ${formatCacheRate(log.cached_tokens, log.input_tokens, locale)}`;
     const costValue = Number(log.cost).toFixed(6);
     const costLabel = `${t('cost')}: ${costValue}`;
@@ -384,16 +415,8 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
                 </div>
             )}
             <div className="flex min-w-0 items-center gap-1.5">
-                <Zap className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span className="min-w-0 truncate" title={firstTokenLabel}>{firstTokenLabel}</span>
-            </div>
-            <div className="flex min-w-0 items-center gap-1.5">
                 <Cpu className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
                 <span className="min-w-0 truncate" title={totalTimeLabel}>{totalTimeLabel}</span>
-            </div>
-            <div className="flex min-w-0 items-center gap-1.5">
-                <Gauge className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
-                <span className="min-w-0 truncate" title={speedLabel}>{speedLabel}</span>
             </div>
             <div className="flex min-w-0 items-center gap-1.5">
                 <ArrowDownToLine className="size-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />
@@ -408,6 +431,7 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
                 <DollarSign className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span className="min-w-0 truncate font-medium text-emerald-600 dark:text-emerald-400" title={costLabel}>{costLabel}</span>
             </div>
+            <StreamMetrics log={log} totalTime={totalTime} variant="detail" />
             {log.attempts?.some((attempt) => attempt.sticky) && <Pin className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />}
         </div>
     );
@@ -429,10 +453,7 @@ function LogMetrics({ log, brandColor, totalTime = log.use_time, collapsibleMobi
                         <Cpu className="size-3.5 text-blue-500" aria-hidden="true" />
                         {totalDuration}
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1">
-                        <Zap className="size-3.5 text-amber-500" aria-hidden="true" />
-                        {firstTokenDuration}
-                    </span>
+                    <StreamMetrics log={log} totalTime={totalTime} variant="summary" />
                     <span className="inline-flex min-w-0 items-center gap-0.5 truncate font-medium text-emerald-600 dark:text-emerald-400">
                         <DollarSign className="size-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
                         {costValue}
@@ -1177,7 +1198,11 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
     const isActive = log.state === 'running' || log.state === 'committed';
     const requestState = log.state ?? (hasError ? 'failed' : 'success');
     const showRequestUpstreamStatus = requestState === 'failed' || requestState === 'canceled';
-    const firstTokenDuration = isActive && log.ftut <= 0 ? '—' : formatDuration(log.ftut);
+    const streamBadge = log.stream !== undefined && (
+        <Badge variant="secondary" className="text-[10px]">
+            {t(log.stream ? 'streaming' : 'nonStreaming')}
+        </Badge>
+    );
     const hasMultipleAttempts = log.attempts && log.attempts.length > 1;
     const orderedAttempts = useMemo(() => sortAttempts(log.attempts ?? []), [log.attempts]);
     const lastUsedKeyAttempt = useMemo(() => {
@@ -1226,6 +1251,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                 <ChannelKeyLabel attempt={lastUsedKeyAttempt} nameOnly />
                                 <LogModel log={log} kind="upstream" state={requestState} />
                                 <ModelMismatchBadge log={log} />
+                                {streamBadge}
                                 {log.is_overview && log.state && (
                                     <Badge variant="outline" className="shrink-0 text-[10px] uppercase">
                                         {statusT(log.state)}
@@ -1251,10 +1277,6 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                         </div>
                                     )}
                                     <div className="flex min-w-0 items-center gap-1.5">
-                                        <Zap className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                                        <span className="min-w-0 truncate" title={`${t('firstToken')} ${firstTokenDuration}`}>{t('firstToken')} {firstTokenDuration}</span>
-                                    </div>
-                                    <div className="flex min-w-0 items-center gap-1.5">
                                         <Cpu className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
                                         <span className="min-w-0 truncate" title={`${t('totalTime')} ${formatDuration(liveDuration)}`}>{t('totalTime')} {formatDuration(liveDuration)}</span>
                                     </div>
@@ -1275,13 +1297,10 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                                         <span className="min-w-0 truncate" title={`${t('cacheRate')} ${formatCacheRate(log.cached_tokens, log.input_tokens, locale)}`}>{t('cacheRate')} {formatCacheRate(log.cached_tokens, log.input_tokens, locale)}</span>
                                     </div>
                                     <div className="flex min-w-0 items-center gap-1.5">
-                                        <Gauge className="size-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
-                                        <span className="min-w-0 truncate" title={`${t('outputSpeed')} ${formatOutputSpeed(log.output_tokens, liveDuration, log.ftut, locale, t('tokensPerSecondUnit'))}`}>{t('outputSpeed')} {formatOutputSpeed(log.output_tokens, liveDuration, log.ftut, locale, t('tokensPerSecondUnit'))}</span>
-                                    </div>
-                                    <div className="flex min-w-0 items-center gap-1.5">
                                         <DollarSign className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                                         <span className="min-w-0 truncate font-medium text-emerald-600 dark:text-emerald-400" title={`${t('cost')} ${Number(log.cost).toFixed(6)}`}>{t('cost')} {Number(log.cost).toFixed(6)}</span>
                                     </div>
+                                    <StreamMetrics log={log} totalTime={liveDuration} variant="card" />
                                 </div>
                             </ExtensionRegion>
                             {hasError && (
@@ -1321,6 +1340,7 @@ export function BuiltinLogCard({ log }: { log: RelayLog }) {
                             )}
                             <span className="min-w-0 max-w-full break-words text-muted-foreground">{log.upstream_model_name || log.actual_model_name}</span>
                             <ModelMismatchBadge log={log} />
+                            {streamBadge}
                             {log.is_overview && log.state && (
                                 <Badge variant="outline" className="shrink-0 text-[10px] uppercase">
                                     {statusT(log.state)}

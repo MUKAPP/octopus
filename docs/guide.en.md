@@ -74,6 +74,7 @@ Only approve trusted code for same-page execution. Open `/?safe-ui=1` to recover
 
 ## Operate and recover
 
+- **Response mode:** Log cards and details label requests as **Streaming** or **Non-streaming**. Both show total duration. Only streaming requests show time to first token and output speed.
 - **Logs:** Live bodies are in memory. Up to 100 completed requests are retained, subject to a dynamic memory budget. Standard responses over 256 KiB become previews. Debug mode captures sensitive raw requests and up to 8 MiB of each upstream response. Disable it and clear logs after diagnosis. Local image previews under `log-images/` have a separate 512 MiB budget. Clearing logs does not clear persistent usage metadata or extension audits.
 - **Pin a release:** The `latest` and `dev` Docker tags track builds from `dev`. For repeatable deployment, use `mukmiuikong/octopus@sha256:<digest>` with the actual image digest in Compose or `docker run`. Record the previous digest before upgrading.
 - **Upgrade:** Stop gracefully to flush pending statistics. Back up the configuration, database and extension files. For Compose, change the pinned reference if needed, then run `docker compose pull && docker compose up -d`. For `docker run`, pull the new image and recreate the container with the same data mount, ports and environment.

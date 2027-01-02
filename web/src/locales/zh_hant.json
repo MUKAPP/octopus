@@ -887,6 +887,8 @@
         },
         "card": {
             "error": "錯誤",
+            "streaming": "串流",
+            "nonStreaming": "非串流",
             "firstToken": "首字",
             "totalTime": "總耗時",
             "input": "輸入",

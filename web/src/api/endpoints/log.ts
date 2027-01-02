@@ -258,7 +258,7 @@ export function normalizeRelayLog(value: RelayLog | RelayLogOverview | unknown):
             started_at: stringValue(record.started_at),
             completed_at: stringValue(record.completed_at),
             client_protocol: stringValue(record.client_protocol),
-            stream: boolValue(record.stream),
+            stream: typeof record.stream === 'boolean' ? record.stream : undefined,
             final_channel_name: finalChannel,
             final_rate_multiplier: finalRate,
             is_overview: true,
