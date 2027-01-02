@@ -170,6 +170,8 @@ export function useExportDB() {
  * 导入数据库（上传 JSON 文件，增量导入）
  */
 export function useImportDB() {
+    const queryClient = useQueryClient();
+
     return useMutation({
         mutationFn: async (file: File) => {
             const form = new FormData();
@@ -193,6 +195,17 @@ export function useImportDB() {
             // 支持后端标准 ApiResponse：{code,message,data:{...}}
             const nested = getDataField<DBImportResult>(data);
             return nested ?? (data as DBImportResult);
+        },
+        onSuccess: () => {
+            // 重置会取消导入前的在途查询，且重新加载期间不会把旧价格带入编辑表单。
+            return Promise.all([
+                queryClient.resetQueries({ queryKey: ['models'] }),
+                queryClient.resetQueries({ queryKey: ['stats'] }),
+                queryClient.invalidateQueries({ queryKey: ['channels'] }),
+                queryClient.invalidateQueries({ queryKey: ['groups'] }),
+                queryClient.invalidateQueries({ queryKey: ['apikeys'] }),
+                queryClient.invalidateQueries({ queryKey: ['settings'] }),
+            ]);
         },
         onError: (error) => {
             logger.error('导入数据库失败:', error);

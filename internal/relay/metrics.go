@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -47,7 +48,7 @@ type RelayMetrics struct {
 	InternalResponse     []byte
 	requestLog           requestLogSnapshot
 	truncatedStreamBytes int
-	streamDropped        map[string]int
+	streamLosses         streamLogLosses
 
 	// 统计指标
 	ActualModel        string
@@ -229,28 +230,34 @@ func (m *RelayMetrics) buildRelayLog(err error, duration time.Duration, attempts
 	relayLog.RequestContent = m.requestContent()
 	// 大图在正文裁剪前单独保留，正文仍按原上限和损失规则保存。
 	relayLog.ResponseImages = extractRelayLogImages(m.InternalRequest, m.InternalResponse)
-	relayLog.ResponseContent, relayLog.ResponseContentTruncated, relayLog.ResponseContentPreview = buildRelayLogContent(m.InternalResponse, responseLogMaxBytes)
-	if m.truncatedStreamBytes > 0 && relayLog.ResponseContentPreview != nil {
-		preview := relayLog.ResponseContentPreview
-		preview.OriginalBytes = m.truncatedStreamBytes
-		preview.Reason = previewReasonSizeLimit
-		matched := 0
-		for i := range preview.Omissions {
-			omission := &preview.Omissions[i]
-			if dropped := m.streamDropped[omission.Path]; dropped > 0 {
-				omission.OriginalBytes += dropped
-				matched++
-			}
-		}
-		if matched < len(m.streamDropped) || len(m.streamDropped) == 0 {
-			preview.OmittedDetails += max(1, len(m.streamDropped)-matched)
-		}
-		relayLog.ResponseContentTruncated = true
-	}
+	relayLog.ResponseContent, relayLog.ResponseContentTruncated, relayLog.ResponseContentPreview = m.responseContent()
 	if err != nil {
 		relayLog.Error = compactRelayMessage(err.Error())
 	}
 	return relayLog
+}
+
+func (m *RelayMetrics) responseContent() (string, bool, *model.RelayLogContentPreview) {
+	// 工具参数可能在流式聚合时已缩小到正文上限以内，仍须按原规则裁剪各字段。
+	if m.truncatedStreamBytes > 0 && json.Valid(m.InternalResponse) {
+		losses := m.streamLosses
+		w := previewWriter{
+			budget:         responseLogMaxBytes,
+			streamDropped:  maps.Clone(losses.dropped),
+			omissions:      slices.Clone(losses.omittedInputs),
+			omittedDetails: losses.omittedDetails,
+		}
+		if stored, preview, ok := w.build(m.InternalResponse); ok {
+			preview.OriginalBytes = m.truncatedStreamBytes
+			// 未遍历到的路径（例如整个父项被省略）仍需计入汇总。
+			preview.OmittedDetails += len(w.streamDropped)
+			if len(losses.dropped) == 0 && len(losses.omittedInputs) == 0 && losses.omittedDetails == 0 {
+				preview.OmittedDetails++ // 整块跳过，无法定位到具体字段。
+			}
+			return stored, true, preview
+		}
+	}
+	return buildRelayLogContent(m.InternalResponse, responseLogMaxBytes)
 }
 
 func (m *RelayMetrics) saveLog(ctx context.Context, err error, duration time.Duration, attempts []model.ChannelAttempt, channelID int, channelName string, rateMultiplier float64, apiKeyName string) {

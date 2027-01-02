@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/log"
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/httpclient"
@@ -72,15 +73,20 @@ func (s *streamLog) finish(m *RelayMetrics) {
 	} else if s.budget.droppedJSON > 0 {
 		m.truncatedStreamBytes = len(body) + s.budget.droppedJSON
 	}
-	m.streamDropped = s.budget.dropped
+	m.streamLosses = s.budget.streamLogLosses
 }
 
 // 流式日志与普通日志使用相同的正文上限。结构字段单独计数，避免大量空块、工具或引用绕过上限。
 type streamLogBudget struct {
 	text, fields int
+	open         int // 交错写入时，为各工具未闭合的容器各留一个字节
 	truncated    bool
 	droppedJSON  int
-	dropped      map[string]int
+	streamLogLosses
+}
+
+func (b *streamLogBudget) textLeft() int {
+	return 2*responseLogMaxBytes - b.text - b.open
 }
 
 func (b *streamLogBudget) reserve(n int) bool {
@@ -100,12 +106,12 @@ type streamText struct {
 func (b *streamLogBudget) append(dst *streamText, text string) {
 	// 正文超限后，仍给后续字段（如思考后的回答）留有界的预览空间。
 	// 多保留一个码点，让结构化预览按原有规则生成裁剪路径和字节数。
-	left := responseLogMaxBytes - b.text
+	left := responseLogMaxBytes - b.text - b.open
 	if dst.dropped != 0 {
 		left = 0
 	} else if len(text) > left {
 		prefix := previewMaxStringBytes + utf8.UTFMax - dst.Len()
-		left = min(max(0, left, prefix), 2*responseLogMaxBytes-b.text)
+		left = min(max(0, left, prefix), b.textLeft())
 	}
 	if len(text) > left {
 		for left > 0 && !utf8.RuneStart(text[left]) {
@@ -127,14 +133,50 @@ func (b *streamLogBudget) append(dst *streamText, text string) {
 	dst.WriteString(text)
 }
 
-func (b *streamLogBudget) record(text *streamText, path string, indexes ...any) {
-	if text.dropped == 0 || len(b.dropped) >= previewMaxOmissions {
+type streamLogLosses struct {
+	dropped        map[string]int
+	omittedInputs  []model.RelayLogContentOmission
+	omittedDetails int
+}
+
+func (b *streamLogLosses) reserveDetail() bool {
+	if len(b.dropped)+len(b.omittedInputs) >= previewMaxOmissions {
+		b.omittedDetails++
+		return false
+	}
+	return true
+}
+
+func (b *streamLogLosses) omitInput(pos, received int) {
+	if !b.reserveDetail() {
+		return
+	}
+	// 整段省略的 input 不会被最终 JSON 扫描到，直接记录原始片段的字节数。
+	b.omittedInputs = append(b.omittedInputs, model.RelayLogContentOmission{
+		Path:          fmt.Sprintf("/content/%d/input", pos),
+		Kind:          previewKindString,
+		OriginalBytes: received,
+	})
+}
+
+func (b *streamLogLosses) record(dropped int, path string, indexes ...any) {
+	if dropped == 0 || !b.reserveDetail() {
+		return
+	}
+	b.trackDropped(dropped, path, indexes...)
+}
+
+// 路径供最终预览合并同一字段的损失，展示条数由 previewWriter 限制。
+func (b *streamLogLosses) trackDropped(dropped int, path string, indexes ...any) {
+	path = fmt.Sprintf(path, indexes...)
+	if len(path) > previewMaxPathBytes {
+		b.omittedDetails++
 		return
 	}
 	if b.dropped == nil {
 		b.dropped = make(map[string]int)
 	}
-	b.dropped[fmt.Sprintf(path, indexes...)] = text.dropped
+	b.dropped[path] = dropped
 }
 
 // 上游可能在 finish_reason 前正常 EOF。此时转换器没有完成帧，按输出项保留在途内容；
@@ -210,7 +252,7 @@ func (p *partialResponsesLog) finish(budget *streamLogBudget) *responses.Respons
 				"function_call":    "/output/%d/arguments",
 				"custom_tool_call": "/output/%d/input",
 			}
-			budget.record(&output.delta, path[item.Type], len(p.start.Output))
+			budget.record(output.delta.dropped, path[item.Type], len(p.start.Output))
 		}
 		if text := output.delta.String(); text != "" {
 			switch item.Type {
@@ -377,8 +419,8 @@ func (s *chatStreamLog) finish(budget *streamLogBudget) *llm.Response {
 	for _, index := range slices.Sorted(maps.Keys(s.choices)) {
 		c := s.choices[index]
 		pos := len(s.response.Choices)
-		budget.record(&c.content, "/choices/%d/message/content", pos)
-		budget.record(&c.reasoning, "/choices/%d/message/reasoning_content", pos)
+		budget.record(c.content.dropped, "/choices/%d/message/content", pos)
+		budget.record(c.reasoning.dropped, "/choices/%d/message/reasoning_content", pos)
 		if c.content.Len() > 0 {
 			c.message.Content.Content = new(c.content.String())
 		}
@@ -387,7 +429,7 @@ func (s *chatStreamLog) finish(budget *streamLogBudget) *llm.Response {
 		}
 		for _, i := range slices.Sorted(maps.Keys(c.tools)) {
 			t := c.tools[i]
-			budget.record(&t.args, "/choices/%d/message/tool_calls/%d/function/arguments", pos, len(c.message.ToolCalls))
+			budget.record(t.args.dropped, "/choices/%d/message/tool_calls/%d/function/arguments", pos, len(c.message.ToolCalls))
 			t.call.Function.Arguments = t.args.String()
 			c.message.ToolCalls = append(c.message.ToolCalls, t.call)
 		}
@@ -408,8 +450,9 @@ type messageStreamLog struct {
 }
 
 type messageLogBlock struct {
-	block                            anthropic.MessageContentBlock
-	text, thinking, signature, input streamText
+	block                     anthropic.MessageContentBlock
+	text, thinking, signature streamText
+	input                     streamToolInput
 }
 
 func (s *messageStreamLog) add(chunk *anthropic.StreamEvent, size int, budget *streamLogBudget) {
@@ -469,7 +512,7 @@ func (s *messageStreamLog) add(chunk *anthropic.StreamEvent, size int, budget *s
 			budget.append(&b.signature, *d.Signature)
 		}
 		if d.PartialJSON != nil {
-			budget.append(&b.input, *d.PartialJSON)
+			b.input.append(*d.PartialJSON, budget)
 		}
 		if d.Citation != nil && budget.reserve(size) {
 			b.block.Citations = append(b.block.Citations, *d.Citation)
@@ -481,24 +524,14 @@ func (s *messageStreamLog) finish(budget *streamLogBudget) *anthropic.Message {
 	for _, index := range slices.Sorted(maps.Keys(s.blocks)) {
 		b := s.blocks[index]
 		pos := len(s.message.Content)
-		budget.record(&b.text, "/content/%d/text", pos)
-		budget.record(&b.thinking, "/content/%d/thinking", pos)
-		budget.record(&b.signature, "/content/%d/signature", pos)
+		budget.record(b.text.dropped, "/content/%d/text", pos)
+		budget.record(b.thinking.dropped, "/content/%d/thinking", pos)
+		budget.record(b.signature.dropped, "/content/%d/signature", pos)
 		appendLogText(&b.block.Text, &b.text)
 		appendLogText(&b.block.Thinking, &b.thinking)
 		appendLogText(&b.block.Signature, &b.signature)
-		if b.input.dropped > 0 {
-			b.block.Input = nil
-			budget.truncated = true
-		} else if b.input.Len() > 0 {
-			input := json.RawMessage(b.input.String())
-			if json.Valid(input) {
-				b.block.Input = input
-			} else {
-				// 不完整的工具参数不能破坏其余日志的 JSON 结构。
-				b.block.Input = nil
-				budget.truncated = true
-			}
+		if b.input.received > 0 {
+			b.block.Input = b.input.finish(pos, budget)
 		}
 		s.message.Content = append(s.message.Content, b.block)
 	}

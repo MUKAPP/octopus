@@ -104,13 +104,18 @@ func previewFormat(content []byte) string {
 // 不再完整解码成 AST：丢弃的超大数组/标量只扫描计数，不物化每个无用节点；
 // 对象先写小型排障字段，其余字段按源顺序写出，放不下的字段跳过并记录有损信息。
 func buildJSONStructurePreview(content []byte, maxBytes int) (string, *model.RelayLogContentPreview, bool) {
+	writer := previewWriter{budget: maxBytes}
+	return writer.build(content)
+}
+
+func (writer *previewWriter) build(content []byte) (string, *model.RelayLogContentPreview, bool) {
 	scanner := &previewScanner{src: content}
 	scanner.skipWS()
 	if scanner.pos >= len(content) {
 		return "", nil, false
 	}
 	// 大型数组的预览通常只有几 KiB，按实际写入量扩容，不为每次预览预留整个上限。
-	writer := &previewWriter{budget: maxBytes, buf: make([]byte, 0, min(maxBytes, len(content), 4096))}
+	writer.buf = make([]byte, 0, min(writer.budget, len(content), 4096))
 	writer.writeValue(scanner, "", true, "", 0)
 	if len(writer.buf) == 0 || !json.Valid(writer.buf) {
 		return "", nil, false
@@ -416,7 +421,15 @@ type previewWriter struct {
 	budget         int
 	open           int
 	omissions      []model.RelayLogContentOmission
+	streamDropped  map[string]int // 流式聚合时已丢弃的字符串字节数或容器条目数
 	omittedDetails int
+}
+
+func (w *previewWriter) dropped(path string, valid bool) int {
+	if !valid {
+		return 0
+	}
+	return w.streamDropped[path]
 }
 
 // room 判断再写入 n 字节、并最终补齐所有已打开容器后仍不超预算。
@@ -551,6 +564,7 @@ func (w *previewWriter) writeObject(s *previewScanner, path string, pathValid bo
 	s.pos++ // '}'
 	w.buf = append(w.buf, '}')
 	w.open--
+	total += w.dropped(path, pathValid)
 	if written < total {
 		w.recordOmission(path, pathValid, previewKindObject, 0, 0, total, written)
 	}
@@ -615,6 +629,7 @@ func (w *previewWriter) writeArray(s *previewScanner, path string, pathValid boo
 	s.pos++ // ']'
 	w.buf = append(w.buf, ']')
 	w.open--
+	total += w.dropped(path, pathValid)
 	if written < total {
 		w.recordOmission(path, pathValid, previewKindArray, 0, 0, total, written)
 	}
@@ -627,6 +642,7 @@ func (w *previewWriter) writeArray(s *previewScanner, path string, pathValid boo
 func (w *previewWriter) writeString(s *previewScanner, path string, pathValid bool, key string) bool {
 	raw := s.scanRawString()
 	decodedLen, dataURL := measureJSONString(raw)
+	decodedLen += w.dropped(path, pathValid)
 	binary := key == "b64_json" || dataURL
 	limit := previewMaxStringBytes
 	if binary {
@@ -637,15 +653,11 @@ func (w *previewWriter) writeString(s *previewScanner, path string, pathValid bo
 	}
 	w.buf = append(w.buf, '"')
 	used := 0
-	truncated := false
-	if binary && decodedLen > limit {
-		truncated = true
-	} else {
+	if !binary || decodedLen <= limit {
 		for index := 0; index < len(raw); {
 			r, next := decodeJSONStringRune(raw, index)
 			size := utf8.RuneLen(r)
 			if used+size > limit || !w.room(escapedRuneLen(r)+1) {
-				truncated = true
 				break
 			}
 			w.buf = appendJSONEscapedRune(w.buf, r)
@@ -654,7 +666,7 @@ func (w *previewWriter) writeString(s *previewScanner, path string, pathValid bo
 		}
 	}
 	w.buf = append(w.buf, '"')
-	if truncated {
+	if used < decodedLen {
 		kind := previewKindString
 		if binary {
 			kind = previewKindBinary
@@ -687,6 +699,10 @@ func (w *previewWriter) writeKey(raw []byte) bool {
 
 // recordOmission 记录一处有损裁剪；路径过长或超过条数上限时只累加计数，不伪造可寻址路径。
 func (w *previewWriter) recordOmission(path string, pathValid bool, kind string, originalBytes, storedBytes, originalItems, storedItems int) {
+	// 无论展示明细还是只累加计数，同一路径的流式损失都已合并，不能再次汇总。
+	if pathValid {
+		delete(w.streamDropped, path)
+	}
 	if !pathValid || len(path) > previewMaxPathBytes || len(w.omissions) >= previewMaxOmissions {
 		w.omittedDetails++
 		return

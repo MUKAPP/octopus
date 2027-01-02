@@ -85,6 +85,7 @@ export function useStatsToday() {
 export function useStatsDaily() {
     return useQuery({
         ...statsDailyQueryOptions,
+        refetchOnWindowFocus: true,
         select: (data) => data.map((item): StatsDailyFormatted => ({
             input_token: formatCount(item.input_token),
             output_token: formatCount(item.output_token),
