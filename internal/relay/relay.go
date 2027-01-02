@@ -463,23 +463,12 @@ func (r *relayRun) writeSSEEvent(event *httpclient.StreamEvent) error {
 	return nil
 }
 
-func (r *relayRun) emitAttemptsSince(start int) {
+// 每次 Skip 只追加一条决策，直接使用当前 Key 的备注，不再按 ID 扫描整个渠道。
+func (r *relayRun) emitSkippedAttempt(keyRemark string) {
 	attempts := r.iter.Attempts()
-	if start < 0 || start >= len(attempts) {
-		return
-	}
-	for index := start; index < len(attempts); index++ {
-		// Skipped decisions still retain the selected key identity without retaining its value.
-		if r.candidateChannel != nil && attempts[index].ChannelKeyID != 0 {
-			for _, key := range r.candidateChannel.Keys {
-				if key.ID == attempts[index].ChannelKeyID {
-					attempts[index].ChannelKeyRemark = strings.TrimSpace(key.Remark)
-					break
-				}
-			}
-		}
-		op.RelayLogStoreAttemptFinished(r.metrics.ID, index, attempts[index])
-	}
+	index := len(attempts) - 1
+	attempts[index].ChannelKeyRemark = strings.TrimSpace(keyRemark)
+	op.RelayLogStoreAttemptFinished(r.metrics.ID, index, attempts[index])
 }
 
 func (r *relayRun) resetCandidate() {
@@ -491,20 +480,13 @@ func (r *relayRun) resetCandidate() {
 	r.candidateChannel = nil
 }
 
-func (r *relayRun) hasDeferredItem(item dbmodel.GroupItem) bool {
-	for key := range r.deferred {
-		if key.channelID == item.ChannelID && key.modelName == item.ModelName {
-			return true
-		}
-	}
-	return false
-}
-
 func (r *relayRun) deferSelection(key relaySelectionKey, reason relayDeferReason) {
 	if r.deferred == nil {
 		r.deferred = make(map[relaySelectionKey]relayDeferReason)
+		r.deferredItems = make(map[relayItemKey]bool)
 	}
 	r.deferred[key] = reason
+	r.deferredItems[relayItemKey{key.channelID, key.modelName}] = true
 }
 
 // 探测轮仍执行所有裁决和配额检查，只忽略软延后，避免确定性策略无限推迟发送。
@@ -623,7 +605,7 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 	if r.candidateDone {
 		return nil, nil
 	}
-	if r.probe && !r.hasDeferredItem(item) {
+	if r.probe && !r.deferredItems[relayItemKey{item.ChannelID, item.ModelName}] {
 		r.candidateDone = true
 		return nil, nil
 	}
@@ -637,17 +619,15 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		channel, err := op.ChannelGet(item.ChannelID, r.c.Request.Context())
 		if err != nil {
 			log.Warnf("failed to get channel %d: %v", item.ChannelID, err)
-			start := len(r.iter.Attempts())
 			r.iter.Skip(item.ChannelID, 0, fmt.Sprintf("channel_%d", item.ChannelID), fmt.Sprintf("channel not found: %v", err))
-			r.emitAttemptsSince(start)
+			r.emitSkippedAttempt("")
 			r.candidateDone = true
 			return nil, err
 		}
 		r.candidateChannel = channel
 		if !channel.Enabled {
-			start := len(r.iter.Attempts())
 			r.iter.Skip(channel.ID, 0, channel.Name, "channel disabled")
-			r.emitAttemptsSince(start)
+			r.emitSkippedAttempt("")
 			r.candidateDone = true
 			return nil, nil
 		}
@@ -661,9 +641,8 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 			}
 		}
 		if !hasKey {
-			start := len(r.iter.Attempts())
 			r.iter.Skip(channel.ID, 0, channel.Name, "no available key")
-			r.emitAttemptsSince(start)
+			r.emitSkippedAttempt("")
 			r.candidateDone = true
 			return nil, nil
 		}
@@ -698,16 +677,14 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 			state, remaining := balancer.GetCircuitState(channel.ID, usedKey.ID, item.ModelName)
 			if state == balancer.StateHalfOpen || (state == balancer.StateOpen && remaining > 0) {
 				r.deferSelection(selection, relayDeferCircuit)
-				start := len(r.iter.Attempts())
-				r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name)
-				r.emitAttemptsSince(start)
+				r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name, remaining)
+				r.emitSkippedAttempt(usedKey.Remark)
 				continue
 			}
 			if usedKey.IsCoolingDown(nowSec) {
 				r.deferSelection(selection, relayDeferCooldown)
-				start := len(r.iter.Attempts())
 				r.iter.Skip(channel.ID, usedKey.ID, channel.Name, "key is in 429 cooldown")
-				r.emitAttemptsSince(start)
+				r.emitSkippedAttempt(usedKey.Remark)
 				continue
 			}
 		}
@@ -715,9 +692,8 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 		// 适配器准备完成后才占用探针，避免构造失败留下无人完成的 HalfOpen。
 		outAdapter, err := newOutbound(channel.Type, r.internalRequest, item.ModelName, channel.GetBaseUrl(), usedKey.ChannelKey)
 		if err != nil {
-			start := len(r.iter.Attempts())
 			r.iter.Skip(channel.ID, usedKey.ID, channel.Name, err.Error())
-			r.emitAttemptsSince(start)
+			r.emitSkippedAttempt(usedKey.Remark)
 			continue
 		}
 
@@ -746,9 +722,8 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 						r.candidateDone = true
 						return nil, r.extRejectedErr
 					}
-					start := len(r.iter.Attempts())
 					r.iter.SkipWithExtension(channel.ID, usedKey.ID, channel.Name, extension.DescribeDecision(v), v.AttemptDecision(extension.HookBeforeCandidate))
-					r.emitAttemptsSince(start)
+					r.emitSkippedAttempt(usedKey.Remark)
 					if v.Action == extension.ActionDeferCandidate {
 						r.deferByExtension(selection, v.SkipScope)
 						continue
@@ -771,9 +746,8 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 					var prepErr error
 					preparedOutbound, preparedReq, preparedOverride, preparedAppend, quotaLeases, verdict, prepErr = r.prepareCandidateWithExtensions(r.c.Request.Context(), item, channel, usedKey, outAdapter, scope, candIn, &debugStages)
 					if prepErr != nil {
-						start := len(r.iter.Attempts())
 						r.iter.Skip(channel.ID, usedKey.ID, channel.Name, prepErr.Error())
-						r.emitAttemptsSince(start)
+						r.emitSkippedAttempt(usedKey.Remark)
 						continue
 					}
 					if verdict != nil {
@@ -782,13 +756,12 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 							r.candidateDone = true
 							return nil, r.extRejectedErr
 						}
-						start := len(r.iter.Attempts())
 						hookName := extension.HookBeforeDispatch
 						if verdict.Reason == "non_json_body" || verdict.Reason == "patch_conflict" || verdict.Reason == "patch_error" || verdict.Reason == "header_patch_conflict" || verdict.Reason == "header_patch_error" {
 							hookName = extension.HookOnOutboundRequest
 						}
 						r.iter.SkipWithExtension(channel.ID, usedKey.ID, channel.Name, extension.DescribeDecision(verdict), verdict.AttemptDecision(hookName))
-						r.emitAttemptsSince(start)
+						r.emitSkippedAttempt(usedKey.Remark)
 						if verdict.Action == extension.ActionDeferCandidate {
 							r.deferByExtension(selection, verdict.SkipScope)
 							continue
@@ -812,15 +785,15 @@ func (r *relayRun) prepareAttempt() (*relayAttempt, error) {
 				probeTaken = true
 			} else {
 				var tripped bool
-				tripped, _, probeTaken = balancer.AcquireProbe(channel.ID, usedKey.ID, item.ModelName)
+				var remaining time.Duration
+				tripped, remaining, probeTaken = balancer.AcquireProbe(channel.ID, usedKey.ID, item.ModelName)
 				if tripped {
 					for _, lease := range quotaLeases {
 						_, _ = r.extManager.State().RollbackQuota(context.WithoutCancel(r.c.Request.Context()), lease.DispatchID)
 					}
 					r.deferSelection(selection, relayDeferCircuit)
-					start := len(r.iter.Attempts())
-					r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name)
-					r.emitAttemptsSince(start)
+					r.iter.SkipCircuitBreak(channel.ID, usedKey.ID, channel.Name, remaining)
+					r.emitSkippedAttempt(usedKey.Remark)
 					continue
 				}
 			}
@@ -863,7 +836,11 @@ func (ra *relayAttempt) run() (bool, error) {
 		ra.endAttemptContext()
 	}()
 	span := ra.iter.StartAttempt(ra.channel.ID, ra.usedKey.ID, ra.channel.Name, strings.TrimSpace(ra.usedKey.Remark))
-	op.RelayLogStoreAttemptStarted(ra.metrics.ID, attemptIndex, span.Attempt())
+	if len(ra.quotaLeases) > 0 {
+		op.RelayLogStoreAttemptPending(ra.metrics.ID, attemptIndex, span.Attempt())
+	} else {
+		op.RelayLogStoreAttemptStarted(ra.metrics.ID, attemptIndex, span.Attempt())
+	}
 	op.RelayLogStoreRegisterAttemptCancel(ra.metrics.ID, attemptIndex, cancel)
 
 	upstreamStatusCode, fwdErr := ra.forward()
@@ -912,7 +889,8 @@ func (ra *relayAttempt) run() (bool, error) {
 			RequestSuccess: 1,
 		})
 		balancer.RecordSuccess(ra.channel.ID, ra.usedKey.ID, attemptModel)
-		balancer.SetSticky(ra.metrics.APIKeyID, ra.metrics.RequestModel, ra.channel.ID, ra.usedKey.ID)
+		stickyTTL := time.Duration(ra.group.SessionKeepTime) * time.Second
+		balancer.SetSticky(ra.metrics.APIKeyID, ra.metrics.RequestModel, ra.channel.ID, ra.usedKey.ID, stickyTTL)
 		ra.notifyAttemptFinished(ra.c.Request.Context(), ra, string(dbmodel.AttemptSuccess), observedStatusCode, span.Duration().Milliseconds(), "")
 		return false, nil
 	}

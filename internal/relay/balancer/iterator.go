@@ -157,14 +157,8 @@ func (it *Iterator) FilterAndReorder(allow func(model.GroupItem) bool, preferred
 	it.index = -1
 }
 
-// SkipCircuitBreak 检查熔断状态，若已熔断自动记录（含剩余冷却时间）并返回 true。
-// 状态读取不会抢占 Open -> HalfOpen 的探针；探针由调用方在准备完成后单独取得。
-func (it *Iterator) SkipCircuitBreak(channelID, channelKeyID int, channelName string) bool {
-	modelName := it.candidates[it.index].ModelName
-	state, remaining := GetCircuitState(channelID, channelKeyID, modelName)
-	if state == StateClosed {
-		return false
-	}
+// SkipCircuitBreak 使用本次调度裁决的剩余冷却时间，避免重复查询时熔断状态已变化。
+func (it *Iterator) SkipCircuitBreak(channelID, channelKeyID int, channelName string, remaining time.Duration) {
 	msg := "circuit breaker tripped"
 	if remaining > 0 {
 		msg = fmt.Sprintf("circuit breaker tripped, remaining cooldown: %ds", int(remaining.Seconds()))
@@ -174,14 +168,13 @@ func (it *Iterator) SkipCircuitBreak(channelID, channelKeyID int, channelName st
 		ChannelID:      channelID,
 		ChannelKeyID:   channelKeyID,
 		ChannelName:    channelName,
-		ModelName:      modelName,
+		ModelName:      it.candidates[it.index].ModelName,
 		RateMultiplier: it.candidates[it.index].RateMultiplier,
 		AttemptNum:     it.count,
 		Status:         model.AttemptCircuitBreak,
 		Sticky:         it.IsSticky(),
 		Msg:            msg,
 	})
-	return true
 }
 
 // StartAttempt 开始一次真实转发尝试，返回 Span 用于记录结果

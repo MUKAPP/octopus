@@ -110,10 +110,11 @@ const (
 )
 
 type relayLogStoreRecord struct {
-	overview    RelayLogOverview
-	cancel      context.CancelFunc
-	cancelIndex int
-	committed   bool
+	overview        RelayLogOverview
+	cancel          context.CancelFunc
+	cancelIndex     int
+	committed       bool
+	pendingDispatch bool // 等待发送门放行，暂不发布包含完整历史的快照
 	// responseImages 只保存图片的私有元信息（本地文件路径或远程 URL）；不进入 overview、
 	// 订阅快照或列表，也不保留输入 Base64，仅由正文按需接口与图片路由读取。
 	responseImages []relayLogStoredImage
@@ -201,25 +202,6 @@ func relayLogAttemptFromModel(index int, attempt model.ChannelAttempt) RelayLogA
 		RateMultiplier:     attempt.RateMultiplier,
 		Sticky:             attempt.Sticky,
 		AttemptNum:         attempt.AttemptNum,
-		Msg:                attempt.Msg,
-		UpstreamStatusCode: attempt.UpstreamStatusCode,
-		ExtensionDecision:  cloneExtensionDecision(attempt.ExtensionDecision),
-	}
-}
-
-func modelAttemptFromRelay(attempt RelayLogAttempt) model.ChannelAttempt {
-	return model.ChannelAttempt{
-		ChannelID:          attempt.ChannelID,
-		ChannelKeyID:       attempt.ChannelKeyID,
-		ChannelKeyRemark:   attempt.ChannelKeyRemark,
-		ChannelName:        attempt.ChannelName,
-		ModelName:          attempt.ModelName,
-		RateMultiplier:     attempt.RateMultiplier,
-		AttemptNum:         attempt.AttemptNum,
-		Status:             attempt.Status,
-		Duration:           attempt.Duration,
-		StartedAtMS:        attempt.StartedAtMS,
-		Sticky:             attempt.Sticky,
 		Msg:                attempt.Msg,
 		UpstreamStatusCode: attempt.UpstreamStatusCode,
 		ExtensionDecision:  cloneExtensionDecision(attempt.ExtensionDecision),
@@ -445,86 +427,93 @@ func RelayLogStoreUnsubscribeDetail(id int64, ch chan RelayLogDetailEvent) {
 }
 
 func RelayLogStoreAttemptStarted(id int64, attemptIndex int, attempt model.ChannelAttempt) {
-	relayLogStore.Lock()
-	record, ok := relayLogStore.records[id]
-	if !ok {
-		relayLogStore.Unlock()
-		return
-	}
-	entry := relayLogAttemptFromModel(attemptIndex, attempt)
-	entry.Status = model.AttemptStatus("running")
-	if attemptIndex < 0 {
-		attemptIndex = 0
-		entry.AttemptIndex = 0
-	}
-	for len(record.overview.History) <= attemptIndex {
-		record.overview.History = append(record.overview.History, RelayLogAttempt{})
-	}
-	record.overview.History[attemptIndex] = entry
-	record.overview.CurrentAttemptIndex = attemptIndex
-	record.overview.UpstreamModelName = ""
-	record.overview.ResponseModelName = ""
-	record.overview.Ftut = 0
-	record.overview.Attempts = appendModelAttempts(record.overview.History)
-	record.overview.TotalAttempts = len(record.overview.History)
-	record.overview.ChannelId = entry.ChannelID
-	record.overview.ChannelName = entry.ChannelName
-	record.overview.RateMultiplier = entry.RateMultiplier
-	record.overview.ActualModelName = entry.ModelName
-	record.overview.ActualModel = entry.ModelName
-	record.overview.FinalChannelName = entry.ChannelName
-	record.overview.FinalRateMultiplier = entry.RateMultiplier
-	snapshot := relayLogStoreSnapshotLocked(record)
-	relayLogStore.Unlock()
-	attemptCopy := entry
-	notifyRelayLogDetail(id, RelayLogDetailEvent{Type: RelayLogEventAttemptStarted, ID: id, Attempt: &attemptCopy})
-	notifyRelayLogOverview(snapshot)
+	storeRelayLogAttempt(id, attemptIndex, attempt, RelayLogEventAttemptStarted, false)
 }
 
-func appendModelAttempts(history []RelayLogAttempt) []model.ChannelAttempt {
-	if len(history) == 0 {
-		return nil
-	}
-	attempts := make([]model.ChannelAttempt, len(history))
-	for index, attempt := range history {
-		attempts[index] = modelAttemptFromRelay(attempt)
-	}
-	return attempts
+// RelayLogStoreAttemptPending 先登记尝试并发送详情，调试和取消仍按当前索引工作。
+func RelayLogStoreAttemptPending(id int64, attemptIndex int, attempt model.ChannelAttempt) {
+	storeRelayLogAttempt(id, attemptIndex, attempt, RelayLogEventAttemptStarted, true)
 }
 
 func RelayLogStoreAttemptFinished(id int64, attemptIndex int, attempt model.ChannelAttempt) {
+	storeRelayLogAttempt(id, attemptIndex, attempt, RelayLogEventAttemptFinished, false)
+}
+
+func storeRelayLogAttempt(id int64, attemptIndex int, attempt model.ChannelAttempt, eventType string, pendingDispatch bool) {
 	relayLogStore.Lock()
 	record, ok := relayLogStore.records[id]
 	if !ok {
 		relayLogStore.Unlock()
 		return
 	}
+
+	// 详情和旧版 attempts 在同一索引增量更新，重试结束时覆盖 running 条目。
+	overview := &record.overview
+	attemptIndex = max(attemptIndex, 0)
+	if eventType == RelayLogEventAttemptStarted {
+		attempt.Status = "running"
+	}
 	entry := relayLogAttemptFromModel(attemptIndex, attempt)
-	if attemptIndex < 0 {
-		attemptIndex = 0
-		entry.AttemptIndex = 0
+	for len(overview.History) <= attemptIndex {
+		overview.History = append(overview.History, RelayLogAttempt{})
+		overview.Attempts = append(overview.Attempts, model.ChannelAttempt{})
 	}
-	for len(record.overview.History) <= attemptIndex {
-		record.overview.History = append(record.overview.History, RelayLogAttempt{})
+	overview.History[attemptIndex] = entry
+	attempt.ExtensionDecision = cloneExtensionDecision(attempt.ExtensionDecision)
+	overview.Attempts[attemptIndex] = attempt
+	overview.TotalAttempts = len(overview.History)
+	if eventType == RelayLogEventAttemptStarted {
+		record.pendingDispatch = pendingDispatch
+		overview.CurrentAttemptIndex = attemptIndex
+		overview.UpstreamModelName = ""
+		overview.ResponseModelName = ""
+		overview.Ftut = 0
+	} else if overview.CurrentAttemptIndex == attemptIndex {
+		record.pendingDispatch = false
+		overview.CurrentAttemptIndex = -1
 	}
-	record.overview.History[attemptIndex] = entry
-	record.overview.Attempts = appendModelAttempts(record.overview.History)
-	record.overview.TotalAttempts = len(record.overview.History)
-	if record.overview.CurrentAttemptIndex == attemptIndex {
-		record.overview.CurrentAttemptIndex = -1
+	overview.ChannelId = entry.ChannelID
+	overview.ChannelName = entry.ChannelName
+	overview.RateMultiplier = entry.RateMultiplier
+	overview.ActualModelName = entry.ModelName
+	overview.ActualModel = entry.ModelName
+	overview.FinalChannelName = entry.ChannelName
+	overview.FinalRateMultiplier = entry.RateMultiplier
+
+	// 跳过的详情仍逐条发送。概览只在历史长度为 2 的幂时推送进度，
+	// 使连续跳过的快照总量为线性；真实尝试和请求终态仍推送完整历史。
+	skipped := attempt.Status == model.AttemptSkipped || attempt.Status == model.AttemptCircuitBreak
+	n := overview.TotalAttempts
+	publish := !pendingDispatch && len(relayLogStore.overviewSubs) > 0 && (!skipped || n&(n-1) == 0)
+	var snapshot RelayLogOverview
+	if publish {
+		snapshot = relayLogStoreSnapshotLocked(record)
 	}
-	record.overview.ChannelId = entry.ChannelID
-	record.overview.ChannelName = entry.ChannelName
-	record.overview.RateMultiplier = entry.RateMultiplier
-	record.overview.ActualModelName = entry.ModelName
-	record.overview.ActualModel = entry.ModelName
-	record.overview.FinalChannelName = entry.ChannelName
-	record.overview.FinalRateMultiplier = entry.RateMultiplier
+	relayLogStore.Unlock()
+
+	notifyRelayLogDetail(id, RelayLogDetailEvent{Type: eventType, ID: id, Attempt: &entry})
+	if publish {
+		notifyRelayLogOverview(snapshot)
+	}
+}
+
+// RelayLogStoreDispatchReady 合并扣额前的尝试开始和模型名变更，只在放行时发布。
+func RelayLogStoreDispatchReady(id int64, attemptIndex int) {
+	relayLogStore.Lock()
+	record, ok := relayLogStore.records[id]
+	if !ok || !record.pendingDispatch || record.overview.CurrentAttemptIndex != attemptIndex {
+		relayLogStore.Unlock()
+		return
+	}
+	record.pendingDispatch = false
+	if len(relayLogStore.overviewSubs) == 0 && len(relayLogStore.detailSubs[id]) == 0 {
+		relayLogStore.Unlock()
+		return
+	}
 	snapshot := relayLogStoreSnapshotLocked(record)
 	relayLogStore.Unlock()
-	attemptCopy := entry
-	notifyRelayLogDetail(id, RelayLogDetailEvent{Type: RelayLogEventAttemptFinished, ID: id, Attempt: &attemptCopy})
 	notifyRelayLogOverview(snapshot)
+	notifyRelayLogDetail(id, RelayLogDetailEvent{Type: RelayLogEventOverview, ID: id, Overview: &snapshot})
 }
 
 // RelayLogStoreModelNames publishes raw model names owned by the current active attempt.
@@ -541,6 +530,10 @@ func RelayLogStoreModelNames(id int64, attemptIndex int, upstreamModel, response
 	}
 	record.overview.UpstreamModelName = upstreamModel
 	record.overview.ResponseModelName = responseModel
+	if record.pendingDispatch || (len(relayLogStore.overviewSubs) == 0 && len(relayLogStore.detailSubs[id]) == 0) {
+		relayLogStore.Unlock()
+		return
+	}
 	snapshot := relayLogStoreSnapshotLocked(record)
 	relayLogStore.Unlock()
 	notifyRelayLogOverview(snapshot)

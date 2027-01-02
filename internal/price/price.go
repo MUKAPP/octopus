@@ -185,6 +185,7 @@ func UpdateLLMPrice(ctx context.Context) error {
 	for modelID, modelPrice := range updatedPrices {
 		llmPrice[modelID] = modelPrice
 	}
+	fuzzyPresets = sync.OnceValue(buildPresetIndex)
 	llmPriceLock.Unlock()
 	report := model.PriceSync{ID: 1, At: time.Now(), Fetched: len(updatedPrices), Changes: []model.PriceChange{}}
 	if _, err := op.RefreshPrices(ctx, Preset, &report); err != nil {
@@ -214,58 +215,20 @@ func GetLLMPriceWithSnapshot(modelName string, mgr *extension.Manager, snap *ext
 func Preset(modelName string) *model.LLMPrice {
 	modelName = strings.ToLower(strings.TrimSpace(modelName))
 	llmPriceLock.RLock()
-	defer llmPriceLock.RUnlock()
 	if modelPrice, ok := llmPrice[modelName]; ok {
+		llmPriceLock.RUnlock()
 		return &modelPrice
 	}
+	index := fuzzyPresets()
+	llmPriceLock.RUnlock()
 
-	// Match a preset model ID as a complete, contiguous sequence of model-name
-	// segments so provider prefixes and deployment suffixes remain supported.
-	modelNameSegments := strings.FieldsFunc(modelName, func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '.'
-	})
-	if len(modelNameSegments) == 0 {
+	matched := index.lookup(modelName)
+	if matched == nil {
 		return nil
 	}
-
-	matchedModelID := ""
-	matchedSegmentCount := 0
-	var matchedPrice model.LLMPrice
-	ambiguous := false
-	for modelID, candidatePrice := range llmPrice {
-		modelID = strings.ToLower(strings.TrimSpace(modelID))
-		modelIDSegments := strings.Split(modelID, "-")
-		if modelID == "" || len(modelIDSegments) == 0 {
-			continue
-		}
-		for start := 0; start+len(modelIDSegments) <= len(modelNameSegments); start++ {
-			matched := true
-			for i, segment := range modelIDSegments {
-				if segment == "" || modelNameSegments[start+i] != segment {
-					matched = false
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
-
-			segmentCount := len(modelIDSegments)
-			if segmentCount > matchedSegmentCount {
-				matchedModelID = modelID
-				matchedSegmentCount = segmentCount
-				matchedPrice = candidatePrice
-				ambiguous = false
-			} else if segmentCount == matchedSegmentCount && matchedModelID != modelID && matchedPrice != candidatePrice {
-				ambiguous = true
-			}
-			break
-		}
-	}
-	if matchedModelID == "" || ambiguous {
-		return nil
-	}
-	return &matchedPrice
+	// 调用方会设置 PriceSource 等字段，不能直接返回缓存中的指针。
+	price := *matched
+	return &price
 }
 
 func Prepare(info *model.LLMInfo) error {

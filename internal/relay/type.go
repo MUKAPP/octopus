@@ -20,6 +20,11 @@ import (
 
 type relayAttemptContextKey struct{}
 
+type relayItemKey struct {
+	channelID int
+	modelName string
+}
+
 type relaySelectionKey struct {
 	channelID int
 	keyID     int
@@ -65,8 +70,9 @@ type relayRun struct {
 	extDeferredChannels  map[int]bool
 	extRejectedErr       *relayExtensionRejectError
 
-	tried    map[relaySelectionKey]struct{}
-	deferred map[relaySelectionKey]relayDeferReason
+	tried         map[relaySelectionKey]struct{}
+	deferred      map[relaySelectionKey]relayDeferReason
+	deferredItems map[relayItemKey]bool
 
 	candidateStarted   bool
 	candidateItemIndex int

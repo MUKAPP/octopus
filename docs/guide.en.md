@@ -47,9 +47,11 @@ Under `/v1`, POST to `/chat/completions`, `/responses`, `/messages`, `/embedding
 
 Groups support round robin, random, failover, weighted and lowest-multiplier-first routing. A lower multiplier wins in the last mode, with lower channel priority numbers breaking ties. The multiplier affects routing, **not billing**. Costs use the actual model, applicable channel, tier and time rules, and upstream usage before extension rewrites. An API key's concurrency limit is per process; `0` means unlimited. Excess requests wait in order, including while a stream holds its slot.
 
+Session affinity favors the last successful channel for the same Octopus key and group. Each success refreshes the timer. Set the duration to `0` to disable both lookups and writes. A shorter duration also applies to existing entries; increasing it does not extend them until the next success.
+
 ## Troubleshoot a request
 
-Read the gateway's `message` before changing provider settings. If an upstream actually responded, inspect its status and the individual attempt in Logs.
+Read the gateway's `message` before changing provider settings. If an upstream actually responded, inspect its status and the individual attempt in Logs. When routing skips several keys in a row, the list groups progress updates. The request history still records each decision.
 
 | Gateway error | Check |
 | --- | --- |

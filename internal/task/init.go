@@ -8,6 +8,7 @@ import (
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/op"
 	"github.com/bestruirui/octopus/internal/price"
+	"github.com/bestruirui/octopus/internal/relay/balancer"
 	"github.com/bestruirui/octopus/internal/utils/log"
 )
 
@@ -17,6 +18,7 @@ const (
 	TaskRelayLogCleanup       = "relay_log_cleanup"
 	TaskExtensionAuditCleanup = "extension_audit_cleanup"
 	TaskRelayLogMemory        = "relay_log_memory"
+	TaskStickySessionCleanup  = "sticky_session_cleanup"
 	TaskSQLiteReclaim         = "sqlite_reclaim"
 	TaskSyncLLM               = "sync_llm"
 	TaskCleanLLM              = "clean_llm"
@@ -28,6 +30,7 @@ func Init() {
 	Register(TaskRelayLogCleanup, 24*time.Hour, true, op.RelayLogCleanupTask)
 	Register(TaskExtensionAuditCleanup, 24*time.Hour, true, op.ExtensionAuditCleanupTask)
 	Register(TaskRelayLogMemory, 5*time.Second, true, op.RelayLogMemoryTrimTask)
+	Register(TaskStickySessionCleanup, time.Minute, false, balancer.CleanupStickySessions)
 	Register(TaskSQLiteReclaim, 10*time.Minute, true, db.SQLiteReclaimTask)
 	priceUpdateIntervalHours, err := op.SettingGetInt(model.SettingKeyModelInfoUpdateInterval)
 	if err != nil {

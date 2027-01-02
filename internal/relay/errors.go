@@ -55,6 +55,7 @@ func (t *relayStatusTransport) RoundTrip(request *http.Request) (*http.Response,
 			t.statusCode.Store(0)
 			return nil, &quotaChargeGateError{cause: err}
 		}
+		op.RelayLogStoreDispatchReady(attempt.metrics.ID, attempt.attemptIndex)
 	}
 	if attempt := t.debugAttempt; attempt != nil && attempt.auditCorrelation != nil {
 		if err := attempt.extManager.Audit().StartDispatch(context.WithoutCancel(request.Context()), attempt.auditCorrelation); err != nil {

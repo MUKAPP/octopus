@@ -14,6 +14,7 @@
 
 - `main.go`、`cmd/`：Cobra 命令入口；服务通过 `go run main.go start` 启动。
 - `internal/`：后端领域实现。`server/` 提供 HTTP 路由和中间件，`relay/` 处理上游 API 转发，`op/` 编排业务操作，`model/` 定义持久化模型，`db/` 管理数据库，`conf/` 管理运行配置。
+- `internal/price/presets.go` 由 `scripts/updatePrice.py` 联网合并生成，保留下架型号的精确价格（见[构建发布包](docs/deployment.md#构建发布包)）。运行时同步在同一把 `llmPriceLock` 写锁下更新内存预设、重置匹配索引及结果缓存，释放锁后再由 `op.RefreshPrices` 刷新自动报价。
 - 首页累计和分析页的无明细筛选汇总以 `stats_usages` 加未落库增量为准，与独立保存的 `stats_totals` 不等价。口径见 [首页与数据分析](web/README.md#首页与数据分析)。现有统计测试使用 SQLite，不覆盖 MySQL 8+ 和 PostgreSQL 的分位数窗口查询。
 - `web/`：React 19、TypeScript、Vite 前端；`src/api/` 为 API 客户端，`src/components/` 为界面，`src/locales/` 为所有用户可见文本的翻译。
 - `internal/extension/`、`web/src/extensions/`：服务端扩展运行时与管理端界面 SDK。开发指南见 [docs/extensions/README.md](docs/extensions/README.md)，可加载示例在 `examples/extensions/`。
