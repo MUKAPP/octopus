@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
+import { apiKeyListQueryOptions } from './queries';
 import { logger } from '@/lib/logger';
 import { useAuthStore } from './user';
 import { StatsAPIKey, StatsAPIKeyFormatted } from './stats';
@@ -105,10 +106,7 @@ export type UpdateAPIKeyRequest = Pick<APIKey, 'id'> & CreateAPIKeyRequest;
  */
 export function useAPIKeyList() {
     return useQuery({
-        queryKey: ['apikeys', 'list'],
-        queryFn: async () => {
-            return apiRequest<APIKey[]>('/api/v1/apikey/list');
-        },
+        ...apiKeyListQueryOptions,
         refetchInterval: 30000,
     });
 }

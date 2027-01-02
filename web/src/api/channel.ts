@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from './client';
+import { channelListQueryOptions } from './queries';
 import { logger } from "@/lib/logger";
 import { formatCount, formatMoney, formatTime } from "@/lib/utils";
 import { StatsChannel, type StatsMetricsFormatted } from "./stats";
@@ -175,10 +176,7 @@ export type FetchModelRequest = {
  */
 export function useChannelList() {
 	return useQuery({
-		queryKey: ["channels", "list"],
-		queryFn: async () => {
-			return apiRequest<ChannelServer[]>('/api/v1/channel/list');
-		},
+		...channelListQueryOptions,
 		select: (data) =>
 			data.map((item) => ({
 				raw: {
@@ -207,7 +205,6 @@ export function useChannelList() {
 				},
 			})) as Array<{ raw: Channel; formatted: StatsMetricsFormatted }>,
 		refetchInterval: 30000,
-		refetchOnMount: "always",
 	});
 }
 

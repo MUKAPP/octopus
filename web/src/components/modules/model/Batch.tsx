@@ -1,5 +1,6 @@
 import { PriceSelect } from './PriceControls';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { motion, useReducedMotion } from 'motion/react';
 import { useTranslations } from 'use-intl';
 import { rateKeys, useModelChannelList, usePriceBatch, type LLMInfo, type PriceChange } from '@/api/model';
@@ -42,9 +43,12 @@ export function Batch({ models, selected, visibleCount, selectAll, close }: {
     const [action, setAction] = useState<Action>('scale');
     const [factor, setFactor] = useState('1');
     const [from, setFrom] = useState('');
-    const [draft, setDraft] = useState<{ names: string; changes: PriceChange[] } | null>(null);
-    const names = JSON.stringify(selected.map(row => row.name).sort());
-    const preview = draft?.names === names ? draft.changes : null;
+    const [draft, setDraft] = useState<{ names: Set<string>; changes: PriceChange[] } | null>(null);
+    // 选中范围变化后丢弃旧草稿，避免切回筛选时用新操作确认旧价格。
+    if (draft && (draft.names.size !== selected.length || selected.some(row => !draft.names.has(row.name)))) {
+        setDraft(null);
+    }
+    const preview = draft?.changes;
     const { data: channels } = useModelChannelList();
     const source = models.find(m => m.name === from);
     const requiresSource = action === 'copy' || action === 'template';
@@ -52,16 +56,15 @@ export function Batch({ models, selected, visibleCount, selectAll, close }: {
     const prepare = () => {
         const used = new Set(channels?.map(c => c.name.trim().toLowerCase()));
         const changes: PriceChange[] = [];
+        const names = new Set<string>();
         for (const row of selected) {
+            names.add(row.name);
             if (cleanup && used.has(row.name)) continue;
             const after = proposal(row, action, Number(factor), source);
             if (after) changes.push({ name: row.name, before: row, after });
         }
         setDraft({ names, changes });
     };
-    const describe = (m: LLMInfo) => [t(m.price_source ?? 'manual'), rateKeys.map(k => m[k]).join(' / '),
-        ...(m.rules?.tiers ?? []).map(tier => '> ' + tier.above + ': ' + rateKeys.map(k => tier[k]).join('/')),
-        ...(m.price_schedule?.rules ?? []).map(r => r.start + '–' + r.end + ' ' + (r.multiplier === undefined ? rateKeys.map(k => r[k]).join('/') : r.multiplier + '×'))].join(' · ');
     return <motion.div
         initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
         animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
@@ -86,10 +89,38 @@ export function Batch({ models, selected, visibleCount, selectAll, close }: {
                     onError: error => toast.error(t('toast.updateFailed'), { description: error.message }),
                 })}>{t('confirm', { count: preview.length })}</Button>
             </div>
-            <div className="scrollbar max-h-48 space-y-2 overflow-auto rounded-xl bg-card p-3 text-xs tabular-nums">
-                <p>{t('order')}</p>
-                {preview.map(c => <p key={c.name} className="break-words"><strong>{c.name}</strong> · {describe(c.before)} → {cleanup ? t('card.delete') : describe(c.after)}</p>)}
-            </div>
+            <BatchPreview changes={preview} cleanup={cleanup} />
         </>}
     </motion.div>;
+}
+
+function BatchPreview({ changes, cleanup }: { changes: PriceChange[]; cleanup: boolean }) {
+    'use no memo';
+    const t = useTranslations('model');
+    const scrollRef = useRef<HTMLDivElement>(null);
+    // eslint-disable-next-line react-hooks/incompatible-library -- 本组件已用 'use no memo' 隔离可变的虚拟列表实例。
+    const virtualizer = useVirtualizer({
+        count: changes.length,
+        getScrollElement: () => scrollRef.current,
+        estimateSize: () => 24,
+        overscan: 4,
+    });
+    const rows = virtualizer.getVirtualItems();
+    const describe = (m: LLMInfo) => [t(m.price_source ?? 'manual'), rateKeys.map(k => m[k]).join(' / '),
+        ...(m.rules?.tiers ?? []).map(tier => '> ' + tier.above + ': ' + rateKeys.map(k => tier[k]).join('/')),
+        ...(m.price_schedule?.rules ?? []).map(r => r.start + '–' + r.end + ' ' + (r.multiplier === undefined ? rateKeys.map(k => r[k]).join('/') : r.multiplier + '×'))].join(' · ');
+
+    return <div className="rounded-xl bg-card p-3 text-xs tabular-nums">
+        <p>{t('order')}</p>
+        <div ref={scrollRef} className="scrollbar max-h-40 overflow-auto">
+            <div style={{ minHeight: virtualizer.getTotalSize(), paddingTop: rows[0]?.start }}>
+                {rows.map(row => {
+                    const change = changes[row.index];
+                    return <p key={change.name} data-index={row.index} ref={virtualizer.measureElement} className="break-words pt-2">
+                        <strong>{change.name}</strong> · {describe(change.before)} → {cleanup ? t('card.delete') : describe(change.after)}
+                    </p>;
+                })}
+            </div>
+        </div>
+    </div>;
 }

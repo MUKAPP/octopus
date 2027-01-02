@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
+import { modelListQueryOptions } from './queries';
 import { logger } from '@/lib/logger';
 
 /**
@@ -70,12 +71,8 @@ export interface LLMChannel {
  */
 export function useModelList() {
     return useQuery({
-        queryKey: ['models', 'list'],
-        queryFn: async () => {
-            return apiRequest<LLMInfo[]>('/api/v1/model/list');
-        },
+        ...modelListQueryOptions,
         refetchInterval: 30000,
-        refetchOnMount: 'always',
     });
 }
 

@@ -1,5 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiRequest } from './client';
+import {
+    statsAPIKeyQueryOptions,
+    statsDailyQueryOptions,
+    statsHourlyQueryOptions,
+    statsTodayQueryOptions,
+    statsTotalQueryOptions,
+} from './queries';
 import { formatCount, formatMoney, formatTime } from '@/lib/utils';
 
 /**
@@ -68,12 +74,8 @@ export interface StatsAPIKeyFormatted extends StatsMetricsFormatted {
  */
 export function useStatsToday() {
     return useQuery({
-        queryKey: ['stats', 'today'],
-        queryFn: async () => {
-            return apiRequest<StatsDaily>('/api/v1/stats/today');
-        },
+        ...statsTodayQueryOptions,
         refetchInterval: 10000,
-        refetchOnMount: 'always',
     });
 }
 
@@ -82,10 +84,7 @@ export function useStatsToday() {
  */
 export function useStatsDaily() {
     return useQuery({
-        queryKey: ['stats', 'daily'],
-        queryFn: async () => {
-            return apiRequest<StatsDaily[]>('/api/v1/stats/daily');
-        },
+        ...statsDailyQueryOptions,
         select: (data) => data.map((item): StatsDailyFormatted => ({
             input_token: formatCount(item.input_token),
             output_token: formatCount(item.output_token),
@@ -100,7 +99,6 @@ export function useStatsDaily() {
             date: item.date,
         })),
         refetchInterval: 3600000, // 1 小时
-        refetchOnMount: 'always',
     });
 }
 /**
@@ -108,10 +106,7 @@ export function useStatsDaily() {
  */
 export function useStatsHourly() {
     return useQuery({
-        queryKey: ['stats', 'hourly'],
-        queryFn: async () => {
-            return apiRequest<StatsHourly[]>('/api/v1/stats/hourly');
-        },
+        ...statsHourlyQueryOptions,
         select: (data) => data.map((item): StatsHourlyFormatted => ({
             hour: item.hour,
             date: item.date,
@@ -127,16 +122,12 @@ export function useStatsHourly() {
             request_count: formatCount(item.request_success + item.request_failed),
         })),
         refetchInterval: 10000,// 10 秒
-        refetchOnMount: 'always',
     });
 }
 
 export function useStatsTotal() {
     return useQuery({
-        queryKey: ['stats', 'total'],
-        queryFn: async () => {
-            return apiRequest<StatsTotal>('/api/v1/stats/total');
-        },
+        ...statsTotalQueryOptions,
         select: (data) => ({
             input_token: formatCount(data.input_token),
             output_token: formatCount(data.output_token),
@@ -150,7 +141,6 @@ export function useStatsTotal() {
             request_count: formatCount(data.request_success + data.request_failed),
         }),
         refetchInterval: 10000,// 10 秒
-        refetchOnMount: 'always',
     });
 }
 
@@ -161,10 +151,7 @@ export function useStatsTotal() {
  */
 export function useStatsAPIKey() {
     return useQuery({
-        queryKey: ['stats', 'apikey'],
-        queryFn: async () => {
-            return apiRequest<StatsAPIKey[]>('/api/v1/stats/apikey');
-        },
+        ...statsAPIKeyQueryOptions,
         select: (data) => data.map((item): StatsAPIKeyFormatted => ({
             api_key_id: item.api_key_id,
             input_token: formatCount(item.input_token),
@@ -179,6 +166,5 @@ export function useStatsAPIKey() {
             request_count: formatCount(item.request_success + item.request_failed),
         })),
         refetchInterval: 30000,
-        refetchOnMount: 'always',
     });
 }

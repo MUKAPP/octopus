@@ -33,9 +33,15 @@ export function Model() {
     const filter = useToolbarViewOptionsStore((s) => s.modelFilter);
     const filterListRef = useTabAutoScroll(filter);
 
-    const [selection, setSelection] = useState<string[] | null>(null);
+    const [selection, setSelection] = useState<Set<string> | null>(null);
     const [sort, setSort] = useState<{ key: RateKey; direction: number } | null>(null);
     const close = () => setSelection(null);
+    const toggle = (name: string) => setSelection(current => {
+        if (!current) return null;
+        const next = new Set(current);
+        if (!next.delete(name)) next.add(name);
+        return next;
+    });
     const sortedModels = useMemo(() => {
         if (!models) return [];
         if (sort && layout === 'list') return [...models].sort((a, b) =>
@@ -69,7 +75,8 @@ export function Model() {
         };
     }, [sortedModels, searchTerm]);
     const visibleModels = groups[filter];
-    const selected = visibleModels.filter(row => selection?.includes(row.name));
+    const selected = useMemo(() => selection ? visibleModels.filter(row => selection.has(row.name)) : [],
+        [visibleModels, selection]);
 
     return (
         <PageContent isLoading={isLoading}>
@@ -102,13 +109,13 @@ export function Model() {
                             ? 'border-border hover:bg-foreground/[0.06] dark:bg-muted/80 dark:hover:bg-muted'
                             : 'hover:bg-foreground/[0.05] dark:hover:bg-muted',
                     )}
-                    onClick={() => setSelection(selection ? null : [])}
+                    onClick={() => setSelection(selection ? null : new Set())}
                 >
                     {selection ? <X /> : <ListChecks />}{selection ? t('overlay.cancel') : t('batch')}
                 </Button>
             </div>
             {selection && <Batch models={sortedModels} selected={selected} visibleCount={visibleModels.length} close={close}
-                selectAll={() => setSelection(selected.length === visibleModels.length ? [] : visibleModels.map(row => row.name))} />}
+                selectAll={() => setSelection(new Set(selected.length === visibleModels.length ? [] : visibleModels.map(row => row.name)))} />}
             <p className="mb-2 px-1 text-xs text-muted-foreground">{t('create.priceHint')}</p>
             {layout === 'list' && <div className={cn('mb-2 hidden grid-cols-[minmax(0,1fr)_repeat(4,15%)] rounded-xl bg-muted/60 py-1 text-xs text-muted-foreground lg:grid', selection ? 'pl-[97px] pr-[17px]' : 'pl-[69px] pr-[105px]')}>
                 <button type="button" className="pressable text-left hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded-md" onClick={() => setSort(null)}>{t('create.name')}</button>
@@ -144,8 +151,8 @@ export function Model() {
                 getItemKey={(model) => `model-${model.name}`}
                 renderItem={(model) => (
                     <ExtensionRegion id="core.model.row" instanceId={model.name} context={{ model, active: model.active ?? model, layout }}>
-                        <ModelItem model={model} models={sortedModels} layout={layout} wide={wide} selected={selection?.includes(model.name)}
-                            toggle={selection ? () => setSelection(selection.includes(model.name) ? selection.filter(n => n !== model.name) : [...selection, model.name]) : undefined} />
+                        <ModelItem model={model} models={sortedModels} layout={layout} wide={wide} selected={selection?.has(model.name)}
+                            toggle={selection ? () => toggle(model.name) : undefined} />
                     </ExtensionRegion>
                 )}
             />
