@@ -588,6 +588,7 @@ export function LogBodyContent({
                             className="p-4"
                         >
                             <JsonView
+                                className="wrap-anywhere"
                                 value={parsed.data as object}
                                 style={{
                                     ...(resolvedTheme === 'dark' ? githubDarkTheme : githubLightTheme),
