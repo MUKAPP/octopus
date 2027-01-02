@@ -2,6 +2,7 @@ package op
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 
@@ -13,9 +14,9 @@ import (
 // StatsUsageRecordRequest makes a completed request indivisible to usage backups/imports.
 // Preserve the aggregate delta even if metadata persistence fails, and report the error to the relay.
 func StatsUsageRecordRequest(ctx context.Context, usage model.StatsUsage, row *model.RequestMetadata) error {
-	statsUsageDeltaCacheLock.Lock()
-	defer statsUsageDeltaCacheLock.Unlock()
-	if err := statsUsageUpdateLocked(usage); err != nil {
+	statsUsageBackupLock.RLock()
+	defer statsUsageBackupLock.RUnlock()
+	if err := statsUsageUpdate(usage); err != nil {
 		return fmt.Errorf("update usage stats: %w", err)
 	}
 	if err := db.GetDB().WithContext(ctx).Create(row).Error; err != nil {
@@ -162,63 +163,6 @@ func metadataRank(samples int64, percentile float64) int64 {
 	return int64(math.Ceil(float64(samples) * percentile))
 }
 
-// Quantiles use nearest rank over the complete filtered request population. Only two scalar
-// rows cross the wire on remote databases. SQLite shares sorted scans across groups instead.
-func metadataDistribution(query metadataQueryBuilder, expression string) (StatsDistribution, error) {
-	var out StatsDistribution
-	if err := query().Count(&out.SampleCount).Error; err != nil {
-		return out, err
-	}
-	if out.SampleCount == 0 {
-		return out, nil
-	}
-	for _, point := range []struct {
-		p      float64
-		target **float64
-	}{{0.5, &out.P50}, {0.95, &out.P95}} {
-		offset := int(metadataRank(out.SampleCount, point.p)) - 1
-		var row struct{ Value float64 }
-		if err := query().Select(expression + " AS value").Order(expression + " ASC").Offset(offset).Limit(1).Scan(&row).Error; err != nil {
-			return out, err
-		}
-		value := row.Value
-		*point.target = &value
-	}
-	return out, nil
-}
-
-func metadataPerformance(query metadataQueryBuilder) (StatsPerformance, error) {
-	var out StatsPerformance
-	var err error
-	if out.TotalDurationMS, err = metadataDistribution(query, "total_duration_ms"); err != nil {
-		return out, err
-	}
-	ttftQuery := func() *gorm.DB {
-		return query().Where(metadataTTFTFilter)
-	}
-	if out.TTFTMS, err = metadataDistribution(ttftQuery, "ttft_ms"); err != nil {
-		return out, err
-	}
-	speedQuery := func() *gorm.DB {
-		return query().Where(metadataSpeedFilter)
-	}
-	if out.StreamOutputTokensPerSecond.StatsDistribution, err = metadataDistribution(speedQuery, metadataSpeedExpr); err != nil {
-		return out, err
-	}
-	if out.StreamOutputTokensPerSecond.SampleCount > 0 {
-		var row struct {
-			OutputToken float64
-			Duration    float64
-		}
-		if err := speedQuery().Select("SUM(output_token) AS output_token, SUM(total_duration_ms - ttft_ms) AS duration").Scan(&row).Error; err != nil {
-			return out, err
-		}
-		value := 1000 * row.OutputToken / row.Duration
-		out.StreamOutputTokensPerSecond.Value = &value
-	}
-	return out, nil
-}
-
 const metadataTotalsSelect = "COALESCE(SUM(input_token),0) AS input_token,COALESCE(SUM(output_token),0) AS output_token," +
 	"COALESCE(SUM(input_cost),0) AS input_cost,COALESCE(SUM(output_cost),0) AS output_cost," +
 	"COALESCE(SUM(CASE WHEN success THEN 1 ELSE 0 END),0) AS request_success," +
@@ -333,41 +277,34 @@ func metadataPeaks(ctx context.Context, query metadataQueryBuilder) (StatsPeaks,
 
 func metadataPerformanceAndBreakdowns(ctx context.Context, f StatsAnalyticsFilter, out *StatsAnalyticsDetails) error {
 	conn := db.GetDB().WithContext(ctx)
-	if conn.Dialector.Name() == "sqlite" {
-		// Keep counts and ranks on the same snapshot while the relay writes.
-		return conn.Transaction(func(tx *gorm.DB) error {
+	// 计数、排序和各维度必须读取同一快照，不能依赖 MySQL 的默认隔离级别。
+	var opts *sql.TxOptions
+	if conn.Dialector.Name() != "sqlite" {
+		opts = &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	}
+	return conn.Transaction(func(tx *gorm.DB) error {
+		if tx.Dialector.Name() == "sqlite" || legacyMySQL(tx) {
 			query := func() *gorm.DB { return metadataQueryOn(tx, f, true) }
 			if err := metadataBreakdownTotals(query, out); err != nil {
 				return err
 			}
-			return sqliteMetadataPerformance(query, out)
-		})
-	}
+			return scanMetadataPerformance(query, out)
+		}
 
-	// On remote databases keep the ranks server-side and avoid transferring every sample.
-	query := func() *gorm.DB { return metadataQueryOn(conn, f, true) }
-	var err error
-	if out.Performance, err = metadataPerformance(query); err != nil {
-		return err
-	}
-	if err := metadataBreakdownTotals(query, out); err != nil {
-		return err
-	}
-	for _, dim := range out.breakdowns() {
-		for i := range *dim.rows {
-			row := &(*dim.rows)[i]
-			rowQuery := func() *gorm.DB {
-				if dim.column == "stream" {
-					return query().Where("stream = ?", row.Name == "true")
-				}
-				return query().Where(dim.column+" = ?", row.Name)
-			}
-			if row.StatsPerformance, err = metadataPerformance(rowQuery); err != nil {
+		overall, err := metadataPerformanceGroups(tx, f, "''")
+		if err != nil {
+			return err
+		}
+		if len(overall) != 0 {
+			out.Performance = overall[0].StatsPerformance
+		}
+		for _, dim := range out.breakdowns() {
+			if *dim.rows, err = metadataPerformanceGroups(tx, f, dim.expression()); err != nil {
 				return err
 			}
 		}
-	}
-	return nil
+		return nil
+	}, opts)
 }
 
 type metadataBreakdown struct {
@@ -389,11 +326,20 @@ func (d metadataBreakdown) expression() string {
 	return d.column
 }
 
+// 排序扫描按 Go 字符串匹配分组，旧版 MySQL 的默认排序规则可能忽略大小写。
+func (d metadataBreakdown) scanExpression(conn *gorm.DB) string {
+	if legacyMySQL(conn) && d.column != "stream" {
+		return "CAST(COALESCE(" + d.column + ", '') AS BINARY)"
+	}
+	return d.expression()
+}
+
 func metadataBreakdownTotals(query metadataQueryBuilder, out *StatsAnalyticsDetails) error {
 	for _, dim := range out.breakdowns() {
 		*dim.rows = []StatsDetailBreakdown{}
-		if err := query().Select(dim.expression() + " AS name,COUNT(*) AS sample_count,SUM(cache_write_token) AS cache_write_token," + metadataTotalsSelect).
-			Group(dim.column).Order(dim.column).Scan(dim.rows).Error; err != nil {
+		q := query()
+		if err := q.Select(dim.scanExpression(q) + " AS name,COUNT(*) AS sample_count,SUM(cache_write_token) AS cache_write_token," + metadataTotalsSelect).
+			Group("name").Order("name").Scan(dim.rows).Error; err != nil {
 			return err
 		}
 	}

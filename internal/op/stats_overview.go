@@ -9,7 +9,52 @@ import (
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
+	"gorm.io/gorm"
 )
+
+// 首页累计与分析页同源，不能用独立保存的 stats_totals 代替。Delta 锁保护
+// 总计和待写行的同步累加，定时落库不改变总计。定期校准以纳入其他实例的写入。
+var statsUsageTotalCache struct {
+	source    *gorm.DB
+	refreshAt time.Time
+	metrics   model.StatsMetrics
+}
+
+func cachedStatsUsageTotal() (model.StatsTotal, bool) {
+	statsUsageDeltaCacheLock.RLock()
+	defer statsUsageDeltaCacheLock.RUnlock()
+	cache := statsUsageTotalCache
+	return model.StatsTotal{ID: 1, StatsMetrics: cache.metrics}, cache.source == db.GetDB() && time.Now().Before(cache.refreshAt)
+}
+
+// StatsUsageTotalGet 在缓存命中时只复制总计，不查询或构造日趋势。
+func StatsUsageTotalGet(ctx context.Context) (model.StatsTotal, error) {
+	if total, ok := cachedStatsUsageTotal(); ok {
+		return total, nil
+	}
+
+	// 合并并发冷加载，阻止刷盘或导入跨越 SQL 与增量快照；请求仍可更新增量。
+	statsUsageStoreLock.Lock()
+	defer statsUsageStoreLock.Unlock()
+	if total, ok := cachedStatsUsageTotal(); ok {
+		return total, nil
+	}
+	conn := db.GetDB()
+	var row model.StatsUsage
+	if err := conn.WithContext(ctx).Table("stats_usages").Select(statsUsageSumSelect).Scan(&row).Error; err != nil {
+		return model.StatsTotal{}, fmt.Errorf("usage total: %w", err)
+	}
+
+	statsUsageDeltaCacheLock.Lock()
+	defer statsUsageDeltaCacheLock.Unlock()
+	for _, delta := range statsUsageDeltaCache {
+		row.StatsMetrics.Add(delta.StatsMetrics)
+	}
+	statsUsageTotalCache.source = conn
+	statsUsageTotalCache.refreshAt = time.Now().Add(time.Minute)
+	statsUsageTotalCache.metrics = row.StatsMetrics
+	return model.StatsTotal{ID: 1, StatsMetrics: row.StatsMetrics}, nil
+}
 
 type statsUsageSeries struct {
 	summary       model.StatsUsage
@@ -17,9 +62,9 @@ type statsUsageSeries struct {
 	availableFrom string
 }
 
-// statsUsageSeriesLocked 是主页与分析页共用的日聚合；调用方持有 usage 读锁，
+// statsUsageSeriesLocked 是主页与分析页共用的日聚合；调用方持有 StoreLock 读锁，
 // 数据库历史与尚未落库的增量只合并一次，日期沿用请求开始时的服务器业务日。
-func statsUsageSeriesLocked(ctx context.Context, filter StatsAnalyticsFilter) (statsUsageSeries, error) {
+func statsUsageSeriesLocked(ctx context.Context, filter StatsAnalyticsFilter, deltas []model.StatsUsage) (statsUsageSeries, error) {
 	series := statsUsageSeries{daily: make(map[string]model.StatsUsage)}
 	var rows []model.StatsUsage
 	if err := db.GetDB().WithContext(ctx).Table("stats_usages").Scopes(statsUsageFilterScope(filter)).
@@ -29,7 +74,7 @@ func statsUsageSeriesLocked(ctx context.Context, filter StatsAnalyticsFilter) (s
 	for _, row := range rows {
 		series.daily[row.Date] = row
 	}
-	for _, delta := range statsUsageDeltaFiltered(filter) {
+	for _, delta := range deltas {
 		row := series.daily[delta.Date]
 		row.Date = delta.Date
 		row.Add(delta)
@@ -51,9 +96,9 @@ type StatsUsageOverview struct {
 }
 
 func StatsUsageOverviewGet(ctx context.Context, filter StatsAnalyticsFilter) (StatsUsageOverview, error) {
-	statsUsageDeltaCacheLock.RLock()
-	defer statsUsageDeltaCacheLock.RUnlock()
-	series, err := statsUsageSeriesLocked(ctx, filter)
+	statsUsageStoreLock.RLock()
+	defer statsUsageStoreLock.RUnlock()
+	series, err := statsUsageSeriesLocked(ctx, filter, statsUsageDeltaFiltered(filter))
 	if err != nil {
 		return StatsUsageOverview{}, err
 	}

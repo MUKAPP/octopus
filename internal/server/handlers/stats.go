@@ -77,12 +77,12 @@ func getStatsHourly(c *gin.Context) {
 }
 
 func getStatsTotal(c *gin.Context) {
-	stats, err := op.StatsUsageOverviewGet(c.Request.Context(), op.StatsAnalyticsFilter{})
+	stats, err := op.StatsUsageTotalGet(c.Request.Context())
 	if err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}
-	resp.Success(c, model.StatsTotal{ID: 1, StatsMetrics: stats.Summary})
+	resp.Success(c, stats)
 }
 
 func getStatsAPIKey(c *gin.Context) {

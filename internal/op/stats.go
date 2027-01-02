@@ -40,21 +40,25 @@ var statsAPIKeyCache = cache.New[int, model.StatsAPIKey](16)
 var statsAPIKeyCacheNeedUpdate = make(map[int]struct{})
 var statsAPIKeyCacheNeedUpdateLock sync.Mutex
 
-// statsUsageDeltaCache 只保存上次成功落库后的增量，不在启动时载入历史，
-// 内存大小受一个保存周期内出现的维度组合数约束。
+// StoreLock 隔离历史查询和增量落库；BackupLock 仅在导入导出时独占，
+// 保证一次请求的增量和元数据不会跨越备份边界。请求不等待历史查询或定时落库。
+// 需要多把锁时按 Store → Backup → Delta 的顺序获取，Delta 锁内不做 I/O。
+var statsUsageStoreLock sync.RWMutex
+var statsUsageBackupLock sync.RWMutex
+
+// 仅保留一个保存周期内出现的维度组合。
 var statsUsageDeltaCache = make(map[model.StatsUsageKey]model.StatsUsage)
 var statsUsageDeltaCacheLock sync.RWMutex
 
 // StatsUsageUpdate 把一行多维日聚合增量并入有界 delta cache。
 // hash 生成失败时原样返回且不改动 cache，绝不退化为只累加 metrics 的零值身份。
 func StatsUsageUpdate(usage model.StatsUsage) error {
-	statsUsageDeltaCacheLock.Lock()
-	defer statsUsageDeltaCacheLock.Unlock()
-	return statsUsageUpdateLocked(usage)
+	statsUsageBackupLock.RLock()
+	defer statsUsageBackupLock.RUnlock()
+	return statsUsageUpdate(usage)
 }
 
-// statsUsageUpdateLocked also serves the request metadata write boundary used by backups.
-func statsUsageUpdateLocked(usage model.StatsUsage) error {
+func statsUsageUpdate(usage model.StatsUsage) error {
 	key := usage.Key()
 	keyHash, err := key.Hash()
 	if err != nil {
@@ -62,29 +66,50 @@ func statsUsageUpdateLocked(usage model.StatsUsage) error {
 	}
 	usage.KeyHash = keyHash
 
+	statsUsageDeltaCacheLock.Lock()
+	defer statsUsageDeltaCacheLock.Unlock()
+	mergeStatsUsageDelta(key, usage)
+	if statsUsageTotalCache.source != nil {
+		statsUsageTotalCache.metrics.Add(usage.StatsMetrics)
+	}
+	return nil
+}
+
+// 合并失败批次时只恢复待写行，不再次累加首页总计。
+func mergeStatsUsageDelta(key model.StatsUsageKey, usage model.StatsUsage) {
 	if existing, ok := statsUsageDeltaCache[key]; ok {
 		existing.Add(usage)
 		statsUsageDeltaCache[key] = existing
 	} else {
 		statsUsageDeltaCache[key] = usage
 	}
-	return nil
 }
 
-// persistStatsUsage 把 delta cache 原子落库；事务成功后清空，失败时完整保留供下次重试。
 func persistStatsUsage(ctx context.Context) error {
-	statsUsageDeltaCacheLock.Lock()
-	defer statsUsageDeltaCacheLock.Unlock()
+	statsUsageStoreLock.Lock()
+	defer statsUsageStoreLock.Unlock()
 	return persistStatsUsageLocked(ctx)
 }
 
-// persistStatsUsageLocked 必须在持有 statsUsageDeltaCacheLock 写锁时调用；
-// 事务成功后清空 delta cache，失败时完整保留供下次重试。
+// 调用方独占 StoreLock。落库期间新请求写入下一批，失败时把原批次加回。
 func persistStatsUsageLocked(ctx context.Context) error {
-	if err := persistStatsUsageRows(ctx, db.GetDB().WithContext(ctx), statsUsageDeltaCache); err != nil {
+	statsUsageDeltaCacheLock.Lock()
+	pending := statsUsageDeltaCache
+	if len(pending) == 0 {
+		statsUsageDeltaCacheLock.Unlock()
+		return nil
+	}
+	statsUsageDeltaCache = make(map[model.StatsUsageKey]model.StatsUsage)
+	statsUsageDeltaCacheLock.Unlock()
+
+	if err := persistStatsUsageRows(ctx, db.GetDB().WithContext(ctx), pending); err != nil {
+		statsUsageDeltaCacheLock.Lock()
+		for key, usage := range pending {
+			mergeStatsUsageDelta(key, usage)
+		}
+		statsUsageDeltaCacheLock.Unlock()
 		return err
 	}
-	clear(statsUsageDeltaCache)
 	return nil
 }
 
@@ -95,12 +120,8 @@ func persistStatsUsageRows(ctx context.Context, conn *gorm.DB, deltas map[model.
 	if len(deltas) == 0 {
 		return nil
 	}
-	rows := make([]model.StatsUsage, 0, len(deltas))
-	for _, delta := range deltas {
-		rows = append(rows, delta)
-	}
 	err := conn.Transaction(func(tx *gorm.DB) error {
-		for _, delta := range rows {
+		for _, delta := range deltas {
 			updates := map[string]any{
 				"input_token":     gorm.Expr("input_token + ?", delta.InputToken),
 				"output_token":    gorm.Expr("output_token + ?", delta.OutputToken),
@@ -815,9 +836,10 @@ func statsUsageKeyMatches(key model.StatsUsageKey, filter StatsAnalyticsFilter) 
 	return true
 }
 
-// statsUsageDeltaFiltered 返回符合 filter 的 delta 行；调用方必须持有
-// statsUsageDeltaCacheLock 读锁。
+// 调用方持有 StoreLock 读锁，同一次查询的各个维度复用这一份增量快照。
 func statsUsageDeltaFiltered(filter StatsAnalyticsFilter) []model.StatsUsage {
+	statsUsageDeltaCacheLock.RLock()
+	defer statsUsageDeltaCacheLock.RUnlock()
 	out := make([]model.StatsUsage, 0, len(statsUsageDeltaCache))
 	for key, delta := range statsUsageDeltaCache {
 		if statsUsageKeyMatches(key, filter) {
@@ -877,16 +899,16 @@ func StatsAnalyticsGet(ctx context.Context, filter StatsAnalyticsFilter) (StatsA
 	return result, nil
 }
 
-// statsAnalyticsUsageGet merges persistent aggregates with deltas under the usage read lock.
 func statsAnalyticsUsageGet(ctx context.Context, filter StatsAnalyticsFilter) (StatsAnalyticsResponse, error) {
 	var result StatsAnalyticsResponse
-	statsUsageDeltaCacheLock.RLock()
-	defer statsUsageDeltaCacheLock.RUnlock()
+	statsUsageStoreLock.RLock()
+	defer statsUsageStoreLock.RUnlock()
 
 	dbConn := db.GetDB().WithContext(ctx)
 	scope := statsUsageFilterScope(filter)
 
-	series, err := statsUsageSeriesLocked(ctx, filter)
+	deltas := statsUsageDeltaFiltered(filter)
+	series, err := statsUsageSeriesLocked(ctx, filter, deltas)
 	if err != nil {
 		return result, err
 	}
@@ -932,7 +954,7 @@ func statsAnalyticsUsageGet(ctx context.Context, filter StatsAnalyticsFilter) (S
 		byChannelMap[statsUsageEntityKey{ID: row.ChannelID, Name: row.ChannelName}] = row
 	}
 
-	for _, delta := range statsUsageDeltaFiltered(filter) {
+	for _, delta := range deltas {
 		key := delta.Key()
 		row, ok := byModelMap[key.RequestModelName]
 		if !ok {
@@ -1076,8 +1098,8 @@ func StatsAnalyticsDimensionsGetForRange(ctx context.Context, startDate, endDate
 
 func statsAnalyticsUsageDimensionsGet(ctx context.Context, filter StatsAnalyticsFilter) (StatsAnalyticsDimensions, error) {
 	var dims StatsAnalyticsDimensions
-	statsUsageDeltaCacheLock.RLock()
-	defer statsUsageDeltaCacheLock.RUnlock()
+	statsUsageStoreLock.RLock()
+	defer statsUsageStoreLock.RUnlock()
 
 	dbConn := db.GetDB().WithContext(ctx)
 
@@ -1126,10 +1148,8 @@ func statsAnalyticsUsageDimensionsGet(ctx context.Context, filter StatsAnalytics
 		channelSet[statsUsageEntityKey{ID: row.ID, Name: row.Name}] = struct{}{}
 	}
 
-	for key := range statsUsageDeltaCache {
-		if !statsUsageKeyMatches(key, filter) {
-			continue
-		}
+	for _, delta := range statsUsageDeltaFiltered(filter) {
+		key := delta.Key()
 		modelSet[key.RequestModelName] = struct{}{}
 		actualModelSet[key.ActualModelName] = struct{}{}
 		apiKeySet[statsUsageEntityKey{ID: key.APIKeyID, Name: key.APIKeyName}] = struct{}{}

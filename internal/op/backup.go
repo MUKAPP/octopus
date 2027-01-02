@@ -53,10 +53,11 @@ func DBExportAll(ctx context.Context, includeLogs, includeStats bool) (*model.DB
 	}
 
 	if includeStats {
-		// 先持写锁并锁内 flush，保证导出包含未落库的 usage 增量，
-		// 且导出期间不会有新增量写入。
-		statsUsageDeltaCacheLock.Lock()
-		defer statsUsageDeltaCacheLock.Unlock()
+		// 等待在途请求的元数据写完，再落库并导出同一边界的统计。
+		statsUsageStoreLock.Lock()
+		defer statsUsageStoreLock.Unlock()
+		statsUsageBackupLock.Lock()
+		defer statsUsageBackupLock.Unlock()
 		if err := persistStatsUsageLocked(ctx); err != nil {
 			return nil, fmt.Errorf("flush stats_usage: %w", err)
 		}
@@ -119,8 +120,10 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 	res := &model.DBImportResult{RowsAffected: map[string]int64{}}
 
 	// 导入前先持写锁并锁内 flush，避免把本实例未落库的增量重复叠加进导入结果。
-	statsUsageDeltaCacheLock.Lock()
-	defer statsUsageDeltaCacheLock.Unlock()
+	statsUsageStoreLock.Lock()
+	defer statsUsageStoreLock.Unlock()
+	statsUsageBackupLock.Lock()
+	defer statsUsageBackupLock.Unlock()
 	if err := persistStatsUsageLocked(ctx); err != nil {
 		return nil, fmt.Errorf("flush stats_usage before import: %w", err)
 	}
@@ -265,6 +268,11 @@ func DBImportIncremental(ctx context.Context, dump *model.DBDump) (*model.DBImpo
 	})
 	if err != nil {
 		return nil, err
+	}
+	if dump.IncludeStats {
+		statsUsageDeltaCacheLock.Lock()
+		statsUsageTotalCache.source = nil
+		statsUsageDeltaCacheLock.Unlock()
 	}
 	return res, nil
 }

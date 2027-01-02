@@ -19,7 +19,7 @@ type metadataRanks struct {
 	tokens, elapsed                   int64
 }
 
-func sqliteMetadataPerformance(query metadataQueryBuilder, out *StatsAnalyticsDetails) error {
+func scanMetadataPerformance(query metadataQueryBuilder, out *StatsAnalyticsDetails) error {
 	for _, row := range out.ByStream {
 		out.Performance.TotalDurationMS.SampleCount += row.SampleCount
 	}
@@ -32,8 +32,9 @@ func sqliteMetadataPerformance(query metadataQueryBuilder, out *StatsAnalyticsDe
 	names := make([]string, len(dims))
 	dest := make([]any, len(dims))
 	groups := make([]map[string]*metadataRanks, len(dims))
+	conn := query()
 	for i, dim := range dims {
-		columns[i] = dim.expression()
+		columns[i] = dim.scanExpression(conn)
 		dest[i] = &names[i]
 		groups[i] = make(map[string]*metadataRanks, len(*dim.rows))
 		for j := range *dim.rows {
