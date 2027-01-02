@@ -109,12 +109,13 @@ func buildJSONStructurePreview(content []byte, maxBytes int) (string, *model.Rel
 	if scanner.pos >= len(content) {
 		return "", nil, false
 	}
-	writer := &previewWriter{budget: maxBytes, buf: make([]byte, 0, min(maxBytes, len(content)))}
+	// 大型数组的预览通常只有几 KiB，按实际写入量扩容，不为每次预览预留整个上限。
+	writer := &previewWriter{budget: maxBytes, buf: make([]byte, 0, min(maxBytes, len(content), 4096))}
 	writer.writeValue(scanner, "", true, "", 0)
-	stored := string(writer.buf)
-	if stored == "" || !json.Valid([]byte(stored)) {
+	if len(writer.buf) == 0 || !json.Valid(writer.buf) {
 		return "", nil, false
 	}
+	stored := string(writer.buf)
 	return stored, &model.RelayLogContentPreview{
 		OriginalBytes:  len(content),
 		StoredBytes:    len(stored),
@@ -201,7 +202,17 @@ func (s *previewScanner) skipValue() {
 		depth := 0
 		for s.pos < len(s.src) {
 			switch s.src[s.pos] {
-			case '{', '[':
+			case '[':
+				s.pos++
+				if end := s.scalarArrayEnd(); end >= 0 {
+					s.pos = end + 1
+					if depth == 0 {
+						return
+					}
+					continue
+				}
+				depth++
+			case '{':
 				depth++
 				s.pos++
 			case '}', ']':
@@ -225,6 +236,35 @@ func (s *previewScanner) skipValue() {
 	default:
 		s.skipScalar()
 	}
+}
+
+// scalarArrayEnd 仅用于已校验的 JSON。没有字符串或嵌套容器时，首个 ] 就是数组末尾，
+// 逗号数可直接用于计数。遇到混合数组则按普通 JSON 值扫描。
+func (s *previewScanner) scalarArrayEnd() int {
+	tail := s.src[s.pos:]
+	if len(tail) == 0 || !isPreviewScalar(tail[0]) {
+		return -1
+	}
+	// 分段查找，避免在形如 [1,[2,...]] 的深树上为每层都扫描到最内侧的 ]。
+	for pos := s.pos; pos < len(s.src); {
+		part := s.src[pos:min(pos+4096, len(s.src))]
+		end := bytes.IndexByte(part, ']')
+		if end >= 0 {
+			part = part[:end]
+		}
+		if bytes.IndexByte(part, '[') >= 0 || bytes.IndexByte(part, '{') >= 0 || bytes.IndexByte(part, '"') >= 0 {
+			return -1
+		}
+		if end >= 0 {
+			return pos + end
+		}
+		pos += len(part)
+	}
+	return -1
+}
+
+func isPreviewScalar(c byte) bool {
+	return c >= '0' && c <= '9' || c == '-' || c == 't' || c == 'f' || c == 'n'
 }
 
 // isPreviewDiagnosticKey 判断对象键是否为优先保留的小型排障字段。
@@ -537,11 +577,22 @@ func (w *previewWriter) writeArray(s *previewScanner, path string, pathValid boo
 		}
 		total++
 		if broken || attempted >= previewMaxItems {
+			if total == attempted+1 {
+				if end := s.scalarArrayEnd(); end >= 0 {
+					total += bytes.Count(s.src[s.pos:end], []byte(","))
+					s.pos = end
+					break
+				}
+			}
 			s.skipValue()
 			continue
 		}
 		attempted++
-		childPath, childValid := extendPreviewPointer(path, pathValid, strconv.Itoa(total-1))
+		// 数字和布尔值等只会整体写入或丢弃，损失记在父数组，不需要逐项构造路径。
+		childPath, childValid := path, pathValid
+		if !isPreviewScalar(s.src[s.pos]) {
+			childPath, childValid = extendPreviewPointer(path, pathValid, strconv.Itoa(total-1))
+		}
 		entryMark, entryOpen := len(w.buf), w.open
 		entryOmissions, entryDetails := len(w.omissions), w.omittedDetails
 		ok := w.writeLiteral(previewComma(written))

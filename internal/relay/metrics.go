@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -15,6 +16,7 @@ import (
 	"github.com/bestruirui/octopus/internal/price"
 	"github.com/bestruirui/octopus/internal/utils/log"
 	"github.com/looplj/axonhub/llm"
+	"github.com/tidwall/gjson"
 )
 
 // RelayMetrics 负责最终的日志收集与持久化
@@ -41,8 +43,11 @@ type RelayMetrics struct {
 	FirstTokenTime time.Time
 
 	// 请求和最终响应体；InternalResponse 保存实际写回客户端或流式聚合后的 body，不再强制转换成 llm.Response。
-	InternalRequest  *llm.Request
-	InternalResponse []byte
+	InternalRequest      *llm.Request
+	InternalResponse     []byte
+	requestLog           requestLogSnapshot
+	truncatedStreamBytes int
+	streamDropped        map[string]int
 
 	// 统计指标
 	ActualModel        string
@@ -221,12 +226,27 @@ func (m *RelayMetrics) buildRelayLog(err error, duration time.Duration, attempts
 		relayLog.Cost = m.Stats.InputCost + m.Stats.OutputCost
 	}
 
-	if requestBytes := m.requestContent(); requestBytes != nil {
-		relayLog.RequestContent = string(requestBytes)
-	}
+	relayLog.RequestContent = m.requestContent()
 	// 大图在正文裁剪前单独保留，正文仍按原上限和损失规则保存。
 	relayLog.ResponseImages = extractRelayLogImages(m.InternalRequest, m.InternalResponse)
 	relayLog.ResponseContent, relayLog.ResponseContentTruncated, relayLog.ResponseContentPreview = buildRelayLogContent(m.InternalResponse, responseLogMaxBytes)
+	if m.truncatedStreamBytes > 0 && relayLog.ResponseContentPreview != nil {
+		preview := relayLog.ResponseContentPreview
+		preview.OriginalBytes = m.truncatedStreamBytes
+		preview.Reason = previewReasonSizeLimit
+		matched := 0
+		for i := range preview.Omissions {
+			omission := &preview.Omissions[i]
+			if dropped := m.streamDropped[omission.Path]; dropped > 0 {
+				omission.OriginalBytes += dropped
+				matched++
+			}
+		}
+		if matched < len(m.streamDropped) || len(m.streamDropped) == 0 {
+			preview.OmittedDetails += max(1, len(m.streamDropped)-matched)
+		}
+		relayLog.ResponseContentTruncated = true
+	}
 	if err != nil {
 		relayLog.Error = compactRelayMessage(err.Error())
 	}
@@ -269,45 +289,88 @@ func truncateLogContent(content []byte, maxBytes int) (string, bool) {
 	return string(content[:offset]), true
 }
 
-func (m *RelayMetrics) requestContent() []byte {
-	if m.InternalRequest == nil {
-		return nil
-	}
+// requestLogSnapshot 只保存过滤后的不可变正文。进行中日志仍指向原串，重试不修改它。
+type requestLogSnapshot struct {
+	body         string
+	model        string
+	includeUsage bool
+}
 
-	reqJSON, err := json.Marshal(filterRequestForLog(m.InternalRequest))
-	if err != nil {
-		return nil
+func (m *RelayMetrics) requestContent() string {
+	req := m.InternalRequest
+	if req == nil {
+		return ""
 	}
-	if m.ParamOverride == "" && m.ParamAppend == "" {
-		return reqJSON
-	}
-
-	var reqMap map[string]any
-	if err := json.Unmarshal(reqJSON, &reqMap); err != nil {
-		return reqJSON
-	}
-
-	// 日志里的请求体要反映本次实际发给上游的参数覆盖与追加，但失败解析时保留原始可审计内容。
-	if m.ParamOverride != "" {
-		var override map[string]any
-		if err := json.Unmarshal([]byte(m.ParamOverride), &override); err != nil {
-			return reqJSON
+	includeUsage := req.StreamOptions != nil && req.StreamOptions.IncludeUsage
+	if m.requestLog.body == "" {
+		data, err := json.Marshal(filterRequestForLog(req))
+		if err != nil {
+			return ""
 		}
-		maps.Copy(reqMap, override)
-	}
-	if m.ParamAppend != "" {
-		var appendParams map[string]any
-		if err := json.Unmarshal([]byte(m.ParamAppend), &appendParams); err != nil {
-			return reqJSON
-		}
-		mergeParamAppend(reqMap, appendParams)
+		m.requestLog = requestLogSnapshot{body: string(data), model: req.Model, includeUsage: includeUsage}
 	}
 
-	finalJSON, err := json.Marshal(reqMap)
-	if err != nil {
-		return reqJSON
+	// 选路会改写模型，EnsureUsage 会原地打开用量选项，Responses 生图转换会记录输出格式。
+	base := m.requestLog
+	_, imageFormat := req.TransformerMetadata["image_output_format"]
+	if req.Model == base.model && includeUsage == base.includeUsage && !imageFormat && m.ParamOverride == "" && m.ParamAppend == "" {
+		return base.body
 	}
-	return finalJSON
+	changes := make(map[string]any)
+	if req.Model != base.model {
+		changes["model"] = req.Model
+	}
+	if includeUsage != base.includeUsage {
+		changes["stream_options"] = req.StreamOptions
+	}
+	if imageFormat {
+		changes["transformer_metadata"] = req.TransformerMetadata
+	}
+	var override, additions map[string]any
+	if m.ParamOverride != "" && json.Unmarshal([]byte(m.ParamOverride), &override) != nil ||
+		m.ParamAppend != "" && json.Unmarshal([]byte(m.ParamAppend), &additions) != nil {
+		return patchRequestLog(base.body, changes, nil)
+	}
+	maps.Copy(changes, override)
+	return patchRequestLog(base.body, changes, additions)
+}
+
+// patchRequestLog 仅解码参与追加的字段；其余值（尤其 messages）直接复用原 JSON 片段。
+func patchRequestLog(body string, changes, additions map[string]any) string {
+	if len(changes) == 0 && len(additions) == 0 {
+		return body
+	}
+	// 先计算保留的长度，避免覆盖掉大字段后，短日志仍占用原请求大小的缓冲区。
+	var kept []string
+	keptBytes := 0
+	gjson.Parse(body).ForEach(func(key, value gjson.Result) bool {
+		if _, replaced := changes[key.Str]; replaced {
+			return true
+		}
+		if _, merge := additions[key.Str]; merge {
+			changes[key.Str] = value.Value()
+			return true
+		}
+		field := body[key.Index : value.Index+len(value.Raw)]
+		kept = append(kept, field)
+		keptBytes += len(field) + 1
+		return true
+	})
+	mergeParamAppend(changes, additions)
+	patch, err := json.Marshal(changes)
+	if err != nil {
+		return body
+	}
+	// changes 非空，去掉补丁对象的左括号后接在未变字段之后。
+	var out strings.Builder
+	out.Grow(keptBytes + len(patch))
+	out.WriteByte('{')
+	for _, field := range kept {
+		out.WriteString(field)
+		out.WriteByte(',')
+	}
+	out.Write(patch[1:])
+	return out.String()
 }
 
 // filterRequestForLog 去掉 RawRequest 和图片二进制字段，避免 multipart 原始 body 或图片内容落库。

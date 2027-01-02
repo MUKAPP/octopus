@@ -1298,7 +1298,7 @@ func (ra *relayAttempt) writeStreamWithHeartbeatTicker(
 	}
 
 	firstToken := true
-	responseEvents := make([]*httpclient.StreamEvent, 0, 8)
+	var responseLog streamLog
 	type sseReadResult struct {
 		event *httpclient.StreamEvent
 		err   error
@@ -1377,17 +1377,7 @@ func (ra *relayAttempt) writeStreamWithHeartbeatTicker(
 		case r, ok := <-results:
 			if !ok {
 				log.Infof("stream end")
-				if len(responseEvents) == 0 {
-					return nil
-				}
-				// 客户端请求流式时，pipeline 只负责边转边写，不会自动生成完整响应体。
-				// 这里复用同一个 inbound 聚合器把已经写给客户端的事件合成最终 body，日志只落一次最终响应。
-				responseBody, _, err := ra.inAdapter.AggregateStreamChunks(context.WithoutCancel(ctx), responseEvents)
-				if err != nil {
-					log.Warnf("failed to aggregate stream response for log: %v", err)
-					return nil
-				}
-				ra.metrics.InternalResponse = responseBody
+				responseLog.finish(ra.metrics)
 				return nil
 			}
 			if r.err != nil {
@@ -1421,8 +1411,6 @@ func (ra *relayAttempt) writeStreamWithHeartbeatTicker(
 			if len(r.event.Data) == 0 {
 				continue
 			}
-			// 终止帧仍需原样透传并参与最终聚合，但不能被当作首个模型内容事件。
-			responseEvents = append(responseEvents, r.event)
 			hasContent := isRelayStreamEventContent(r.event.Data)
 			if hasContent && firstToken {
 				ra.metrics.FirstTokenTime = time.Now()
@@ -1453,6 +1441,7 @@ func (ra *relayAttempt) writeStreamWithHeartbeatTicker(
 			}
 			if hasContent {
 				ra.streamEventWritten = true
+				responseLog.add(ra.inboundType, r.event)
 			}
 			if isRelayStreamTerminal(r.event) {
 				ra.streamTerminated = true
